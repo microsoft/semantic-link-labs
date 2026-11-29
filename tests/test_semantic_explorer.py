@@ -1409,6 +1409,85 @@ def test_list_semantic_views_lists_only_view_folders(monkeypatch):
     assert sx._list_semantic_views("ws", "lh") == []
 
 
+def test_nested_listing_includes_the_views_of_combined_views(monkeypatch):
+    root = "Context/Semantic Views"
+    lake = _FakeOneLake(
+        files={
+            f"{root}/combo/sales/sales_semantic_view.yaml": _VIEW_SCHEMA,
+            f"{root}/combo/finance/finance_semantic_view.yaml": _VIEW_METRICS,
+            f"{root}/combo/finance/budget/budget.yaml": _VIEW_METRICS,
+            f"{root}/combo/docs/readme.txt": "x",
+            # A view's only YAML file in a subfolder: not a view of its own.
+            f"{root}/single/defs/single.yaml": "x",
+            # A folder holding all the files: its subfolders are the views.
+            f"{root}/wrap/inner/a/a.yaml": "x",
+            f"{root}/wrap/inner/b/b.yaml": "x",
+        }
+    )
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+
+    assert [v["name"] for v in sx._list_semantic_views("ws", "lh")] == [
+        "combo",
+        "single",
+        "wrap",
+    ]
+    views = sx._list_semantic_views("ws", "lh", nested=True)
+    assert [(v["name"], v["depth"], v["parent"]) for v in views] == [
+        ("combo", 0, ""),
+        ("combo/finance", 1, "combo"),
+        ("combo/finance/budget", 2, "combo"),
+        ("combo/sales", 1, "combo"),
+        ("single", 0, ""),
+        ("wrap", 0, ""),
+        ("wrap/inner/a", 1, "wrap"),
+        ("wrap/inner/b", 1, "wrap"),
+    ]
+
+    payload = sx._semantic_view_payload("ws", "lh", "combo/finance")
+    assert payload["view"]["parent"] == "combo"
+    assert not payload["view"]["published"]
+    assert sorted(f["path"] for f in payload["files"]) == [
+        "budget/budget.yaml",
+        "finance_semantic_view.yaml",
+    ]
+    assert sx._semantic_view_payload("ws", "lh", "combo")["view"]["parent"] == ""
+
+
+def test_a_nested_view_cant_be_published_or_restructured(monkeypatch):
+    published = []
+    monkeypatch.setattr(sx, "_publish_view", lambda *a: published.append(a) or [])
+    widget, send = _view_explorer_widget(monkeypatch)
+    assert send(
+        action="open_view",
+        workspace_id="ws-id",
+        lakehouse_id="lh-id",
+        view="combo/finance",
+        request_id=1,
+    )["ok"]
+
+    for i, data in enumerate(
+        [
+            {"action": "save_view", "changes": {}, "publish": True},
+            {"action": "add_view_file", "name": "budget"},
+            {"action": "remove_view_file", "file": "budget/budget.yaml"},
+        ],
+        start=2,
+    ):
+        result = send(request_id=i, **data)
+        assert not result["ok"]
+        assert "part of the 'combo' combined view" in result["error"]
+    assert published == []
+
+    result = send(
+        action="open_view",
+        workspace_id="ws-id",
+        lakehouse_id="lh-id",
+        view="combo/../other",
+        request_id=9,
+    )
+    assert not result["ok"] and "isn't a valid semantic view" in result["error"]
+
+
 def test_views_include_shortcut_folders_and_files(monkeypatch):
     root = "Context/Semantic Views"
     ext = """version: 0.2.0.dev0
@@ -2822,7 +2901,7 @@ def test_batched_actions_run_once_each_in_order(monkeypatch):
     calls = []
     widget, send = _view_explorer_widget(monkeypatch)
     monkeypatch.setattr(
-        sx, "_list_semantic_views", lambda ws, lh: calls.append(lh) or []
+        sx, "_list_semantic_views", lambda ws, lh, **kw: calls.append(lh) or []
     )
 
     def batch(client, *seqs):

@@ -2965,7 +2965,7 @@ function render({ model, el }) {
         if (!viewWs || !viewLh || (!force && viewList.key === viewListKey())) return;
         const key = viewListKey();
         viewList = { key, items: [], loading: true, error: "" };
-        request("list_views", { workspace_id: viewWs, lakehouse_id: viewLh }, (res) => {
+        request("list_views", { workspace_id: viewWs, lakehouse_id: viewLh, nested: true }, (res) => {
             if (viewList.key !== key) return;
             viewList = { key, items: res.ok ? (res.data.items || []) : [], loading: false,
                 error: res.ok ? "" : (res.error || "The semantic views could not be listed.") };
@@ -3079,7 +3079,9 @@ function render({ model, el }) {
                     : (viewList.loading ? "Loading semantic views\u2026" : (viewList.error || "No semantic views")),
                 onChange: (o) => { viewPick = o.value; viewError = null; renderPicker(); },
             });
-            vSel.setOptions(viewList.items.map((v) => ({ value: v.name, label: v.name })), viewPick);
+            // Views combined into another follow it, indented by depth.
+            vSel.setOptions(viewList.items.map((v) => ({ value: v.name, label: v.name.split("/").join(" / "),
+                short: v.name.split("/").pop(), depth: v.depth || 0 })), viewPick);
             vSel.setDisabled(!viewLh || busy);
             row.appendChild(pickerField("Semantic view", vSel.el));
             card.append(row, note, err);
@@ -3092,7 +3094,8 @@ function render({ model, el }) {
                 link.addEventListener("click", () => { viewPickerMode = "new"; viewError = null; renderPicker(); });
                 note.appendChild(link);
             } else {
-                note.textContent = "Semantic views are the folders in the lakehouse\u2019s Context/Semantic Views folder.";
+                note.textContent = "Semantic views are the folders in the lakehouse\u2019s Context/Semantic Views folder; "
+                    + "the views a combined view is made of are listed (indented) under it.";
             }
             const open = button("slls-sx-btn primary", model.get("busy") === "open_view" ? "Opening\u2026" : "Open", "", () => {
                 if (!viewWs || !viewLh || !viewPick || viewBusy()) return;
@@ -3261,7 +3264,7 @@ function render({ model, el }) {
     }
     // YAML files which can be removed from a combined view (not shortcuts).
     function vRemovableFiles() {
-        if (!vMultiFile()) return [];
+        if (!vMultiFile() || vParent()) return [];
         return ((viewData && viewData.files) || []).filter((f) => f.area === "definition" && !f.ignored && !f.shortcut).map((f) => f.path);
     }
     // Where new objects go: the file the tree is filtered to, unless it is
@@ -3294,6 +3297,11 @@ function render({ model, el }) {
         return ((viewData && viewData.files) || []).filter((f) => f.area === "definition" && !f.ignored).map((f) => f.path);
     }
     function vMultiFile() { return viewYamlFiles().length > 1; }
+    // The combined view which an opened nested view is part of ('' for a
+    // top-level view). Only top-level views are published, and they hold the
+    // structure (YAML files added or removed) of the views they combine.
+    function vParent() { return (viewData && viewData.view && viewData.view.parent) || ""; }
+    function vParentNote() { return `Part of the \u201c${vParent()}\u201d combined view; open \u201c${vParent()}\u201d to do this`; }
     function vFileColor(path) {
         const i = viewYamlFiles().indexOf(path);
         return i < 0 ? "" : `var(--sx-src-${i % 10})`;
@@ -3734,7 +3742,7 @@ function render({ model, el }) {
     // away, so staged changes are discarded first; adding a view is followed
     // by a check of the sources.
     function openAddViewFile() {
-        if (vSaving || model.get("busy") || viewData.view.shortcut) return;
+        if (vSaving || model.get("busy") || viewData.view.shortcut || vParent()) return;
         if (viewPendingCount()) {
             confirmDialog(`Adding a YAML file reloads the view and discards ${plural(viewPendingCount(), "pending change")}.`, "Discard", () => {
                 discardViewChanges();
@@ -4133,7 +4141,7 @@ function render({ model, el }) {
         return out;
     }
     function vSave(publish) {
-        if (vSaving || (!viewPendingCount() && !publish)) return;
+        if (vSaving || (!viewPendingCount() && !publish) || (publish && vParent())) return;
         if (publish) {
             const name = viewData.view.name;
             const what = viewPendingCount() ? `Save ${plural(viewPendingCount(), "change")} and publish` : "Publish";
@@ -4142,6 +4150,22 @@ function render({ model, el }) {
             return;
         }
         runViewSave(false);
+    }
+    // Opens the combined view which the opened nested view is part of.
+    function openParentView() {
+        const parent = vParent();
+        if (!parent || vSaving || model.get("busy")) return;
+        const go = () => request("open_view", { workspace_id: viewData.view.workspace_id, lakehouse_id: viewData.view.lakehouse_id, view: parent }, (res) => {
+            if (res.ok) { viewPick = parent; viewOpened(); }
+            else { model.set("status", { message: res.error || "The semantic view could not be opened.", kind: "error" }); model.save_changes(); }
+            renderAll();
+        });
+        if (viewPendingCount()) {
+            confirmDialog(`Opening \u201c${parent}\u201d discards ${plural(viewPendingCount(), "pending change")}.`, "Discard", () => {
+                discardViewChanges();
+                go();
+            });
+        } else go();
     }
     function runViewSave(publish) {
         if (vSaving) return;
@@ -4959,7 +4983,7 @@ function render({ model, el }) {
                 const rect = more.getBoundingClientRect();
                 const items = [];
                 if (count) items.push(["Save", "save", () => vSave(false)]);
-                items.push([count ? "Save and publish" : "Publish", "upload", () => vSave(true)]);
+                items.push([count ? "Save and publish" : "Publish", "upload", () => vSave(true), !!vParent(), false, vParent() ? vParentNote() : ""]);
                 showMenu(rect.left, rect.bottom + 4, items);
             }, "Save options");
             more.setAttribute("aria-haspopup", "menu");
@@ -5124,7 +5148,8 @@ function render({ model, el }) {
         if (!node) return [];
         if (node.type === "view") {
             const items = [add.dataset, add.relationship, add.metric, null,
-                ["Add YAML file", "file", openAddViewFile, off || !!model.get("busy") || !!viewData.view.shortcut]];
+                ["Add YAML file", "file", openAddViewFile, off || !!model.get("busy") || !!viewData.view.shortcut || !!vParent(), false,
+                    !off && vParent() ? vParentNote() : ""]];
             if (vRemovableFiles().length) items.push(["Remove YAML file\u2026", "unlink", () => openRemoveViewFile(vFileFilter), off || !!model.get("busy")]);
             return items;
         }
@@ -5796,8 +5821,9 @@ function render({ model, el }) {
                 }
                 const yf = button("slls-sx-btn small", "YAML file", "plus", openAddViewFile,
                     viewData.view.shortcut ? "This view is a shortcut, which is read-only"
+                        : vParent() ? vParentNote()
                         : vMultiFile() ? "Add a YAML file (a semantic view) to this combined view" : "Add a YAML file, making this a combined view");
-                yf.disabled = !!model.get("busy") || !!viewData.view.shortcut;
+                yf.disabled = !!model.get("busy") || !!viewData.view.shortcut || !!vParent();
                 actions.appendChild(yf);
                 if (vRemovableFiles().length) {
                     const rf = button("slls-sx-btn small", "Remove YAML file", "unlink", () => openRemoveViewFile(vFileFilter),
@@ -5873,12 +5899,17 @@ function render({ model, el }) {
             ["Definition folder", node.folder],
             ...(node.shortcut_source ? [["Shortcut to", h("span", "slls-sx-unpub-text", vSourceLabel(node.shortcut_source))]] : []),
             ["YAML files", `${yamlFiles.length} of 20 \u00b7 ${fmtBytes(yamlFiles.reduce((a, f) => a + f.size, 0))}`],
+            ...(vParent() ? [
+                ["Part of", vLink(`\u201c${vParent()}\u201d combined view`, openParentView)],
+                ["Published", h("span", "none", `With the \u201c${vParent()}\u201d combined view (only top-level views are published)`)],
+            ] : [
             ["Published", !!node.published],
             ["Semantic model", node.published ? node.name : h("span", "none", "Created when the view is published")],
             ["Published output", node.published ? node.output_folder : ""],
             ...(node.published ? [["Unpublished changes", node.unpublished_count
                 ? h("span", "slls-sx-unpub-text", `${node.unpublished_count}${(node.publish_diff || []).length ? " (including the description)" : ""}`)
                 : h("span", "yes", "None \u2014 the published model is up to date")]] : []),
+            ]),
         ])), { dirty: vIsDirty(node) });
         vCard(b, "Files", (body) => {
             const list = h("div", "slls-sx-sublist");
@@ -5892,7 +5923,7 @@ function render({ model, el }) {
                 it.title = (f.ignored ? `${f.path}\nIgnored \u2014 only .yaml files are part of the view` : f.path)
                     + (f.shortcut ? `\nRead-only: ${vSourceText(f.shortcut_source)}` : "");
                 it.addEventListener("click", () => openViewFiles(f.path));
-                if (write && vMultiFile() && !f.ignored && !f.shortcut) {
+                if (write && vMultiFile() && !f.ignored && !f.shortcut && !vParent()) {
                     const rm = button("slls-sx-iconbtn", "", "unlink", (ev) => { ev.stopPropagation(); openRemoveViewFile(f.path); },
                         "Remove from the combined view (it becomes a semantic view of its own)");
                     rm.disabled = !!model.get("busy");
@@ -6920,11 +6951,11 @@ function render({ model, el }) {
         showMenu(x, y, menuItems(node, folder));
     }
     function menuButton(item, onPick) {
-        const [label, icon, fn, disabled, danger] = item;
+        const [label, icon, fn, disabled, danger, disabledTitle] = item;
         const b = h("button", "slls-sx-menu-item" + (danger ? " danger" : ""));
         b.type = "button";
         b.append(iconEl(icon, ""), document.createTextNode(label));
-        if (disabled) { b.disabled = true; b.title = "Switch to edit mode to make changes"; }
+        if (disabled) { b.disabled = true; b.title = disabledTitle || "Switch to edit mode to make changes"; }
         b.addEventListener("click", () => { onPick(); fn(); });
         return b;
     }
@@ -17038,23 +17069,98 @@ def _relative_path(path: str, folder: str) -> str:
     return path.replace(prefix, "", 1) if path.startswith(prefix) else ""
 
 
-def _list_semantic_views(workspace_id: str, lakehouse_id: str) -> List[dict]:
+def _list_semantic_views(
+    workspace_id: str, lakehouse_id: str, nested: bool = False
+) -> List[dict]:
     """The views of a lakehouse: the folders directly under Context/Semantic
-    Views, including shortcuts to folders."""
+    Views, including shortcuts to folders.
 
-    paths = _onelake_list_deep(workspace_id, lakehouse_id, _VIEWS_FOLDER)
-    views = []
+    With ``nested``, each view is followed by the views it combines: its
+    subfolders holding some (not all) of its YAML files, at any depth. Their
+    ``name`` is their path under Context/Semantic Views (e.g. 'sales/finance'),
+    with ``depth`` (levels below the listed view they are part of) and
+    ``parent`` (the top-level view folder, the only one which can be
+    published)."""
+
+    paths = _onelake_list_deep(
+        workspace_id, lakehouse_id, _VIEWS_FOLDER, recursive=nested
+    )
+    folders: Dict[str, dict] = {}
+    # The number of YAML files in each folder, including its subfolders.
+    yaml_counts: Dict[str, int] = {}
     for p in paths or []:
         name = _relative_path(p["path"], _VIEWS_FOLDER)
-        if p["is_dir"] and name and "/" not in name:
-            views.append(
-                {
-                    "name": name,
-                    "modified": p["modified"],
-                    "shortcut": bool(p.get("shortcut")),
-                }
-            )
-    return sorted(views, key=lambda v: v["name"].lower())
+        if not name:
+            continue
+        if p["is_dir"]:
+            folders[name] = p
+        elif name.lower().endswith(".yaml"):
+            parts = name.split("/")[:-1]
+            for i in range(1, len(parts) + 1):
+                key = "/".join(parts[:i])
+                yaml_counts[key] = yaml_counts.get(key, 0) + 1
+
+    def item(name: str, depth: int) -> dict:
+        entry = {
+            "name": name,
+            "modified": folders[name]["modified"],
+            "shortcut": bool(folders[name].get("shortcut")),
+        }
+        if nested:
+            entry["depth"] = depth
+            entry["parent"] = name.split("/", 1)[0] if depth else ""
+        return entry
+
+    def children(folder: str) -> List[str]:
+        prefix = folder + "/" if folder else ""
+        return sorted(
+            (
+                f
+                for f in folders
+                if f.startswith(prefix) and f != folder and "/" not in f[len(prefix) :]
+            ),
+            key=str.lower,
+        )
+
+    views: List[dict] = []
+
+    def add_nested(folder: str, depth: int) -> None:
+        for child in children(folder):
+            count = yaml_counts.get(child, 0)
+            if count and count < yaml_counts.get(folder, 0):
+                views.append(item(child, depth + 1))
+                add_nested(child, depth + 1)
+            elif count:
+                # The same files as its parent (e.g. a view's only YAML file
+                # in a subfolder): not a view of its own, but its subfolders
+                # may be.
+                add_nested(child, depth)
+
+    for top in children(""):
+        views.append(item(top, 0))
+        if nested:
+            add_nested(top, 0)
+    return views
+
+
+def _view_parent(view_name: str) -> str:
+    """The top-level view folder which a nested view (e.g. 'sales/finance') is
+    part of; '' for a top-level view."""
+
+    return view_name.split("/", 1)[0] if "/" in view_name else ""
+
+
+def _require_top_level_view(view_name: str, what: str) -> None:
+    """Fabric publishes only the top-level view folders, which also hold the
+    combined views' structure: a nested view can't be published or have YAML
+    files added or removed."""
+
+    parent = _view_parent(view_name)
+    if parent:
+        raise ValueError(
+            f"'{view_name}' is part of the '{parent}' combined view, so {what}. "
+            f"Open the '{parent}' semantic view instead."
+        )
 
 
 def _view_starter_yaml(name: str) -> str:
@@ -18127,11 +18233,19 @@ def _semantic_view_payload(
             }
         )
 
-    # Published output: the compiled TMDL of the generated semantic model.
+    # Published output: the compiled TMDL of the generated semantic model. A
+    # nested view isn't published on its own (its combined view is).
     output_folder = f"{_VIEWS_OUTPUT_FOLDER}/{view_name}"
     tmdl_texts = []
     for p in sorted(
-        _onelake_list(workspace_id, lakehouse_id, output_folder, recursive=True) or [],
+        (
+            []
+            if _view_parent(view_name)
+            else _onelake_list(
+                workspace_id, lakehouse_id, output_folder, recursive=True
+            )
+        )
+        or [],
         key=lambda p: p["path"].lower(),
     ):
         if p["is_dir"] or not p["path"].lower().endswith(".tmdl"):
@@ -18323,6 +18437,8 @@ def _semantic_view_payload(
     return {
         "view": {
             "name": view_name,
+            # The combined view a nested view is part of ('' if top-level).
+            "parent": _view_parent(view_name),
             "description": merged["description"],
             "folder": folder,
             "output_folder": output_folder,
@@ -20599,6 +20715,7 @@ def semantic_explorer(
                 views = _list_semantic_views(
                     str(data.get("workspace_id") or ""),
                     str(data.get("lakehouse_id") or ""),
+                    nested=bool(data.get("nested")),
                 )
                 _reply(data, True, {"items": views})
                 return
@@ -20610,6 +20727,8 @@ def semantic_explorer(
                     raise ValueError(
                         "Select a workspace, a lakehouse and a semantic view."
                     )
+                if any(part in ("", ".", "..") for part in view_name.split("/")):
+                    raise ValueError(f"'{view_name}' isn't a valid semantic view.")
                 _load_view(workspace_id, lakehouse_id, view_name)
                 widget.status = {}
                 _reply(data, True)
@@ -20631,6 +20750,7 @@ def semantic_explorer(
                 if not ctx["view"]:
                     raise ValueError("Select a semantic view first.")
                 workspace_id, lakehouse_id, view_name = ctx["view"]
+                _require_top_level_view(view_name, "YAML files can't be added to it")
                 name = str(data.get("name") or "").strip()
                 target, path, nest = _plan_view_yaml_file(
                     workspace_id,
@@ -20675,6 +20795,9 @@ def semantic_explorer(
                 if not ctx["view"]:
                     raise ValueError("Select a semantic view first.")
                 workspace_id, lakehouse_id, view_name = ctx["view"]
+                _require_top_level_view(
+                    view_name, "semantic views can't be added to it"
+                )
                 source_ws = str(data.get("workspace_id") or "")
                 source_lh = str(data.get("lakehouse_id") or "")
                 source_view = str(data.get("view") or "").strip()
@@ -20736,6 +20859,9 @@ def semantic_explorer(
                 if not ctx["view"]:
                     raise ValueError("Select a semantic view first.")
                 workspace_id, lakehouse_id, view_name = ctx["view"]
+                _require_top_level_view(
+                    view_name, "YAML files can't be removed from it"
+                )
                 path = str(data.get("file") or "")
                 new_name = _remove_view_yaml_file(
                     workspace_id, lakehouse_id, view_name, path, data.get("name")
@@ -20757,6 +20883,8 @@ def semantic_explorer(
                 ) or (changes.get("description") is not None)
                 publish = bool(data.get("publish"))
                 workspace_id, _, view_name = ctx["view"]
+                if publish:
+                    _require_top_level_view(view_name, "it is published with that view")
                 # Publishing reports its progress as steps (save -> publish ->
                 # refresh) which the status bar draws as a stepper.
                 steps = []

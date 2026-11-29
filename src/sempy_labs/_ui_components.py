@@ -1467,6 +1467,7 @@ SEARCH_SELECT_CSS: str = """\
 }
 .slls-ss-opt:hover, .slls-ss-opt.slls-ss-active { background: var(--ui-surface-2); }
 .slls-ss-opt.slls-ss-selected { color: var(--ui-accent); font-weight: 500; }
+.slls-ss-branch { color: var(--ui-text-tertiary); margin-right: 6px; font-weight: 400; }
 .slls-ss-empty { padding: 9px 10px; font-size: 12.5px; color: var(--ui-text-tertiary); }
 """
 
@@ -1475,7 +1476,10 @@ SEARCH_SELECT_CSS: str = """\
 # picker. ``options`` accepts ``placeholder``, ``searchPlaceholder``,
 # ``ariaLabel``, ``emptyLabel`` and ``onChange``; the returned controller
 # exposes ``el``, ``value``, ``label``, ``focus()``, ``setOptions(items, value)``,
-# ``setEmptyLabel(text)`` and ``setDisabled(flag)``.
+# ``setEmptyLabel(text)`` and ``setDisabled(flag)``. Items are
+# ``{value, label}``; for a hierarchy, an item's ``depth`` (> 0) indents it
+# under the item before it, showing its ``short`` label (the full ``label`` is
+# shown when filtering and on the button).
 SEARCH_SELECT_JS: str = """\
 const __sllsSsOpen = new Set();
 document.addEventListener("click", () => { for (const close of __sllsSsOpen) close(); });
@@ -1597,7 +1601,15 @@ function createSearchSelect(config) {
             row.className = "slls-ss-opt" + (option.value === value ? " slls-ss-selected" : "");
             row.setAttribute("role", "option");
             row.setAttribute("aria-selected", String(option.value === value));
-            row.textContent = option.label;
+            // Unfiltered, nested options are indented under their parent and
+            // show their short label; filtered, the full label gives context.
+            if (option.depth > 0 && !term) {
+                row.style.paddingLeft = `${10 + 16 * option.depth}px`;
+                const branch = document.createElement("span");
+                branch.className = "slls-ss-branch";
+                branch.textContent = "\\u2514";
+                row.append(branch, document.createTextNode(option.short || option.label));
+            } else row.textContent = option.label;
             row.title = option.label;
             row.addEventListener("click", () => commit(option));
             list.appendChild(row);
