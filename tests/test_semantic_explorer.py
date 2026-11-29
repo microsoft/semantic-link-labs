@@ -2523,6 +2523,45 @@ metrics:
     ]
 
 
+def test_relationships_on_the_same_columns_are_duplicates():
+    second = """
+version: 0.2.0.dev0
+name: finance
+relationships:
+  - name: customers_to_sales
+    from: Customers
+    to: Sales
+    from_columns: [Customer_ID]
+    to_columns: [customer_id]
+  - name: sales_to_customers_by_name
+    from: sales
+    to: customers
+    from_columns: [customer_name]
+    to_columns: [customer_id]
+"""
+    import yaml
+
+    merged = sx._merge_view_documents(
+        [
+            ("schema.yaml", yaml.safe_load(_VIEW_SCHEMA)),
+            ("finance/finance.yaml", yaml.safe_load(second)),
+        ]
+    )
+
+    dupes = [i for i in merged["issues"] if "same columns" in i["message"]]
+    assert dupes == [
+        {
+            "level": "error",
+            "message": "Relationships 'sales_to_customers', 'customers_to_sales' "
+            "all relate 'sales'[customer_id] and 'customers'[customer_id] "
+            "(finance/finance.yaml, schema.yaml); only one relationship can use "
+            "the same columns.",
+            "file": "finance/finance.yaml",
+            "object": {"type": "relationship", "name": "customers_to_sales"},
+        }
+    ]
+
+
 def test_removing_a_yaml_file_makes_it_a_view_of_its_own(monkeypatch):
     read_payload = sx._semantic_view_payload
     root = "Context/Semantic Views"

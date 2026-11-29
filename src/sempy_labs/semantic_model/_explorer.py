@@ -3401,9 +3401,40 @@ function render({ model, el }) {
                 for (const o of group) {
                     const files = [...new Set(group.filter((x) => x !== o).map((x) => x.file || "inferred when published"))];
                     const where = vMultiFile() ? ` (in ${files.join(", ")})` : "";
-                    out.push({ o, group, label, changed: changed(o),
+                    out.push({ o, group, label, what: "name", changed: changed(o),
                         msg: `Another ${label.toLowerCase()} is named \u201c${text(o.name)}\u201d${where}. ${label} names must be unique.` });
                 }
+            }
+        }
+        // Only one relationship can join the same two columns, in either
+        // direction.
+        const relEnds = (r) => [[r.from, r.from_column], [r.to, r.to_column]].map(([t, c]) => `${text(t).toLowerCase()}\u0000${text(c).toLowerCase()}`);
+        const relGroupsOf = (rels) => {
+            const groups = new Map();
+            for (const r of rels) {
+                if (![r.from, r.from_column, r.to, r.to_column].every(text)) continue;
+                const k = relEnds(r).sort().join("\u0001");
+                if (!groups.has(k)) groups.set(k, []);
+                groups.get(k).push(r);
+            }
+            return [...groups.values()].filter((g) => g.length > 1);
+        };
+        // Relationships which already shared their columns when saved stay
+        // warnings, even if a dataset rename has since updated their ends.
+        const savedDupes = new Set(relGroupsOf((vBase && vBase.relationships) || []).flat().map((b) => b.id));
+        const relChanged = (r) => {
+            const b = vBaseOf(r);
+            return !b || (!savedDupes.has(b.id) && relEnds(r).sort().join("\u0001") !== relEnds(b).sort().join("\u0001"));
+        };
+        for (const group of relGroupsOf(vLive("relationships"))) {
+            for (const r of group) {
+                const others = group.filter((x) => x !== r);
+                const files = [...new Set(others.map((x) => x.file || "inferred when published"))];
+                const where = vMultiFile() ? ` (in ${files.join(", ")})` : "";
+                const names = others.map((x) => `\u201c${text(x.name) || "(unnamed)"}\u201d`).join(", ");
+                out.push({ o: r, group, label: "Relationship", what: "columns", changed: relChanged(r),
+                    msg: `${others.length === 1 ? "Relationship" : "Relationships"} ${names}${where} already ${others.length === 1 ? "relates" : "relate"} `
+                        + `these columns. Only one relationship can use the same columns.` });
             }
         }
         return out;
@@ -5326,10 +5357,14 @@ function render({ model, el }) {
         if (!groups.length) return;
         box.appendChild(iconEl("alert", ""));
         const text = h("span", "");
-        text.appendChild(document.createTextNode(`Duplicate name${groups.length === 1 ? "" : "s"} (names must be unique): `));
+        const names = groups.filter((d) => d.what === "name").length, cols = groups.length - names;
+        text.appendChild(document.createTextNode(!cols ? `Duplicate name${names === 1 ? "" : "s"} (names must be unique): `
+            : !names ? `Relationship${cols === 1 ? "" : "s"} on the same columns (only one relationship can use them): `
+            : "Duplicates (names must be unique; only one relationship can use the same columns): "));
         groups.forEach((d, i) => {
             if (i) text.appendChild(document.createTextNode(", "));
-            const link = vLink(`${d.label.toLowerCase()} \u201c${String(d.o.name).trim()}\u201d (${d.group.length})`, () => {
+            const what = d.what === "columns" ? vRelLabel(d.o) : `\u201c${String(d.o.name).trim()}\u201d`;
+            const link = vLink(`${d.label.toLowerCase()} ${what} (${d.group.length})`, () => {
                 const at = d.group.findIndex((o) => o.key === vSelected);
                 vReveal(d.group[(at + 1) % d.group.length].key);
             });
@@ -17674,6 +17709,34 @@ def _merge_view_documents(documents: List[Tuple[str, object]]) -> dict:
                 group[1]["file"],
                 {"type": label, "name": group[0]["name"]},
             )
+    # Only one relationship can join the same two columns, in either direction.
+    rel_groups: Dict[Tuple[Tuple[str, str], ...], List[dict]] = {}
+    for rel in relationships:
+        if len(rel["from_columns"]) != 1 or len(rel["to_columns"]) != 1:
+            continue
+        rel_ends = (
+            (rel["from"].lower(), rel["from_columns"][0].lower()),
+            (rel["to"].lower(), rel["to_columns"][0].lower()),
+        )
+        if not all(part for end in rel_ends for part in end):
+            continue
+        rel_groups.setdefault(tuple(sorted(rel_ends)), []).append(rel)
+    for group in rel_groups.values():
+        if len(group) < 2:
+            continue
+        first = group[0]
+        files = sorted({r["file"] for r in group})
+        where = f" ({', '.join(files)})" if len(files) > 1 else ""
+        names = ", ".join(f"'{r['name']}'" for r in group)
+        issue(
+            "error",
+            f"Relationships {names} all relate '{first['from']}'"
+            f"[{first['from_columns'][0]}] and '{first['to']}'"
+            f"[{first['to_columns'][0]}]{where}; only one relationship can use "
+            "the same columns.",
+            group[1]["file"],
+            {"type": "relationship", "name": group[1]["name"]},
+        )
     table_names = {d["name"].lower() for d in datasets}
     for met in metrics:
         if met["name"].lower() in table_names:
@@ -18497,7 +18560,7 @@ def _check_semantic_view(
 ) -> dict:
     """Checks a view as it would be with the staged ``changes`` saved (nothing
     is written): the problems found when the view is read (invalid YAML,
-    missing properties, duplicate names, ...) and whether the datasets' source
+    missing properties, duplicate names or relationships, ...) and whether the datasets' source
     tables are in the lakehouse, listed again. Returns ``issues`` and
     ``lakehouse_tables``."""
 
@@ -20245,7 +20308,8 @@ def semantic_explorer(
     diagram of its datasets and relationships, colour-coded by the YAML file
     which defines them. Dataset,
     relationship and metric names must be unique across all of a view's YAML
-    files: duplicates are flagged, and edits which create one can't be saved.
+    files, and only one relationship can join the same two columns: duplicates
+    are flagged, and edits which create one can't be saved.
 
     Parameters
     ----------
