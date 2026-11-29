@@ -316,7 +316,7 @@ def download_attachments(
         The path of the saved .zip file relative to the lakehouse (i.e. 'Files/feedback-{feedback_id}-attachments.zip').
     """
 
-    if not allow_download_without_sensitivity_label:
+    if allow_download_without_sensitivity_label is not True:
         raise ValueError(
             f"{icons.red_dot} Downloaded attachments don't preserve Microsoft sensitivity labels or protections. "
             "Set 'allow_download_without_sensitivity_label' to True to acknowledge this and download the attachments."
