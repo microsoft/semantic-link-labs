@@ -5,27 +5,58 @@ from uuid import UUID
 from sempy._utils._log import log
 from sempy_labs._helper_functions import (
     resolve_workspace_name_and_id,
+    resolve_item_id,
     resolve_item_name_and_id,
     _base_api,
     _build_url,
+    _get_fabric_context_setting,
+    _is_valid_uuid,
 )
 import sempy_labs._icons as icons
 
 
 def _resolve_playbook(
-    playbook: str | UUID, workspace: Optional[str | UUID]
+    playbook: str | UUID,
+    workspace: Optional[str | UUID],
+    playbook_name: Optional[str] = None,
 ) -> Tuple[str, str, str]:
     """
-    Returns the workspace name, the Playbook name and the base URL of the Playbook's sections API.
+    Returns the workspace label, the Playbook name (the root of section paths) and the base URL of the Playbook's sections API.
+
+    Callers may only hold a role on a Playbook section (no workspace or item role), so IDs are used as-is and the
+    Playbook name is taken from 'playbook_name' (or 'playbook' when it is a name) instead of being looked up.
+    Names still require workspace access to resolve to IDs. The workspace label is the workspace name when it is
+    known without a lookup, otherwise the workspace ID.
     """
 
-    workspace_name, workspace_id = resolve_workspace_name_and_id(workspace)
-    playbook_name, playbook_id = resolve_item_name_and_id(
-        item=playbook, type="Playbook", workspace=workspace_id
-    )
+    if workspace is None:
+        workspace_id = workspace_label = _get_fabric_context_setting(
+            name="trident.workspace.id"
+        )
+    elif _is_valid_uuid(str(workspace)):
+        workspace_id = workspace_label = str(workspace)
+    else:
+        workspace_label, workspace_id = resolve_workspace_name_and_id(workspace)
+
+    if _is_valid_uuid(str(playbook)):
+        playbook_id = str(playbook)
+        if playbook_name is None:
+            playbook_name, _ = resolve_item_name_and_id(
+                item=playbook_id, type="Playbook", workspace=workspace_id
+            )
+    else:
+        if playbook_name is not None and playbook_name != playbook:
+            raise ValueError(
+                f"{icons.red_dot} The 'playbook_name' parameter ('{playbook_name}') does not match the 'playbook' name ('{playbook}'). "
+                "Specify 'playbook_name' only when 'playbook' is an ID."
+            )
+        playbook_name = str(playbook)
+        playbook_id = resolve_item_id(
+            item=playbook, type="Playbook", workspace=workspace_id
+        )
 
     return (
-        workspace_name,
+        workspace_label,
         playbook_name,
         f"/v1/workspaces/{workspace_id}/playbooks/{playbook_id}/sections",
     )
@@ -73,6 +104,7 @@ def get_section(
     playbook: str | UUID,
     section: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ) -> pd.DataFrame:
     """
     Shows the description and immediate child sections of a section of the specified Playbook.
@@ -93,6 +125,11 @@ def get_section(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
 
     Returns
     -------
@@ -108,7 +145,9 @@ def get_section(
         "Child Sections": "list",
     }
 
-    _, playbook_name, sections_url = _resolve_playbook(playbook, workspace)
+    _, playbook_name, sections_url = _resolve_playbook(
+        playbook, workspace, playbook_name
+    )
     path = _section_path(playbook_name, section)
 
     response = _base_api(
@@ -142,6 +181,7 @@ def create_or_update_section(
     description: Optional[str] = None,
     rename_from: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Creates, updates or renames a section of the specified Playbook.
@@ -168,6 +208,11 @@ def create_or_update_section(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     section = _validate_section(section)
@@ -180,7 +225,9 @@ def create_or_update_section(
             f"{icons.red_dot} The 'description' parameter cannot exceed 4000 characters."
         )
 
-    workspace_name, playbook_name, sections_url = _resolve_playbook(playbook, workspace)
+    workspace_name, playbook_name, sections_url = _resolve_playbook(
+        playbook, workspace, playbook_name
+    )
     path = _section_path(playbook_name, section)
 
     headers = None
@@ -221,6 +268,7 @@ def delete_section(
     section: str,
     recursive: bool = False,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Deletes a section of the specified Playbook.
@@ -242,11 +290,18 @@ def delete_section(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     section = _validate_section(section)
 
-    workspace_name, playbook_name, sections_url = _resolve_playbook(playbook, workspace)
+    workspace_name, playbook_name, sections_url = _resolve_playbook(
+        playbook, workspace, playbook_name
+    )
     path = _section_path(playbook_name, section)
 
     params = {"resource": "section"}

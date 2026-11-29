@@ -42,10 +42,15 @@ def _validate_principal_id(principal_id: str | UUID) -> str:
 
 
 def _role_assignments_url(
-    playbook: str | UUID, section: Optional[str], workspace: Optional[str | UUID]
+    playbook: str | UUID,
+    section: Optional[str],
+    workspace: Optional[str | UUID],
+    playbook_name: Optional[str] = None,
 ):
 
-    workspace_name, playbook_name, sections_url = _resolve_playbook(playbook, workspace)
+    workspace_name, playbook_name, sections_url = _resolve_playbook(
+        playbook, workspace, playbook_name
+    )
     path = _encode_path(_section_path(playbook_name, section))
 
     return workspace_name, playbook_name, f"{sections_url}/roleAssignments/{path}"
@@ -56,6 +61,7 @@ def list_section_role_assignments(
     playbook: str | UUID,
     section: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ) -> pd.DataFrame:
     """
     Shows the role assignments made directly on a section of the specified Playbook. Inherited access is not returned.
@@ -77,6 +83,11 @@ def list_section_role_assignments(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
 
     Returns
     -------
@@ -91,7 +102,7 @@ def list_section_role_assignments(
         "Role": "string",
     }
 
-    _, _, url = _role_assignments_url(playbook, section, workspace)
+    _, _, url = _role_assignments_url(playbook, section, workspace, playbook_name)
 
     responses = _base_api(request=url, uses_pagination=True, client="fabric_sp")
 
@@ -122,6 +133,7 @@ def add_section_role_assignment(
     role: Literal["User", "Curator"],
     section: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Adds a direct role assignment on a section of the specified Playbook for a user, security group, service principal or managed identity.
@@ -149,6 +161,11 @@ def add_section_role_assignment(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     principal_id = _validate_principal_id(principal_id)
@@ -163,7 +180,7 @@ def add_section_role_assignment(
         )
 
     workspace_name, playbook_name, url = _role_assignments_url(
-        playbook, section, workspace
+        playbook, section, workspace, playbook_name
     )
 
     _base_api(
@@ -190,6 +207,7 @@ def update_section_role_assignment(
     role: Literal["User", "Curator"],
     section: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Updates the role of a direct role assignment on a section of the specified Playbook.
@@ -215,13 +233,18 @@ def update_section_role_assignment(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     principal_id = _validate_principal_id(principal_id)
     role = _validate_role(role)
 
     workspace_name, playbook_name, url = _role_assignments_url(
-        playbook, section, workspace
+        playbook, section, workspace, playbook_name
     )
 
     _base_api(
@@ -243,6 +266,7 @@ def delete_section_role_assignment(
     principal_id: str | UUID,
     section: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Deletes a direct role assignment on a section of the specified Playbook.
@@ -265,12 +289,17 @@ def delete_section_role_assignment(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     principal_id = _validate_principal_id(principal_id)
 
     workspace_name, playbook_name, url = _role_assignments_url(
-        playbook, section, workspace
+        playbook, section, workspace, playbook_name
     )
 
     _base_api(

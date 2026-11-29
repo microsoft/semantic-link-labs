@@ -37,6 +37,7 @@ def list_groups(
     playbook: str | UUID,
     section: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ) -> pd.DataFrame:
     """
     Shows the groups within a section of the specified Playbook, in the section's group order.
@@ -57,6 +58,11 @@ def list_groups(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
 
     Returns
     -------
@@ -69,7 +75,9 @@ def list_groups(
         "Group Path": "string",
     }
 
-    _, playbook_name, sections_url = _resolve_playbook(playbook, workspace)
+    _, playbook_name, sections_url = _resolve_playbook(
+        playbook, workspace, playbook_name
+    )
     url = f"{sections_url}/{_encode_path(_group_path(playbook_name, section))}"
 
     rows = []
@@ -107,6 +115,7 @@ def get_group(
     group: str,
     section: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ) -> pd.DataFrame:
     """
     Shows the description and contexts of a group within a section of the specified Playbook.
@@ -128,6 +137,11 @@ def get_group(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
 
     Returns
     -------
@@ -144,7 +158,9 @@ def get_group(
         "Contexts": "list",
     }
 
-    _, playbook_name, sections_url = _resolve_playbook(playbook, workspace)
+    _, playbook_name, sections_url = _resolve_playbook(
+        playbook, workspace, playbook_name
+    )
     path = _group_path(playbook_name, section, group)
 
     response = _base_api(
@@ -179,6 +195,7 @@ def create_or_update_group(
     description: Optional[str] = None,
     rename_from: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Creates, updates or renames a group within a section of the specified Playbook.
@@ -206,6 +223,11 @@ def create_or_update_group(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     _validate_group_name(group)
@@ -216,7 +238,9 @@ def create_or_update_group(
             f"{icons.red_dot} The 'description' parameter cannot exceed 4000 characters."
         )
 
-    workspace_name, playbook_name, sections_url = _resolve_playbook(playbook, workspace)
+    workspace_name, playbook_name, sections_url = _resolve_playbook(
+        playbook, workspace, playbook_name
+    )
     path = _group_path(playbook_name, section, group)
 
     headers = None
@@ -255,6 +279,7 @@ def delete_group(
     section: Optional[str] = None,
     recursive: bool = False,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Deletes a group within a section of the specified Playbook.
@@ -279,11 +304,18 @@ def delete_group(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     _validate_group_name(group)
 
-    workspace_name, playbook_name, sections_url = _resolve_playbook(playbook, workspace)
+    workspace_name, playbook_name, sections_url = _resolve_playbook(
+        playbook, workspace, playbook_name
+    )
     path = _group_path(playbook_name, section, group)
 
     params = {"resource": "group"}

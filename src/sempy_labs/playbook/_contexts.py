@@ -81,12 +81,15 @@ def _context_url(
     context: str,
     section: Optional[str],
     workspace: Optional[str | UUID],
+    playbook_name: Optional[str] = None,
 ):
 
     _validate_group_name(group)
     _validate_context_name(context)
 
-    workspace_name, playbook_name, sections_url = _resolve_playbook(playbook, workspace)
+    workspace_name, playbook_name, sections_url = _resolve_playbook(
+        playbook, workspace, playbook_name
+    )
     path = _group_path(playbook_name, section, group, context)
 
     return workspace_name, playbook_name, path, f"{sections_url}/{_encode_path(path)}"
@@ -193,6 +196,7 @@ def get_context(
     section: Optional[str] = None,
     include_content: bool = False,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ) -> pd.DataFrame:
     """
     Shows a context held by a group within a section of the specified Playbook.
@@ -219,6 +223,11 @@ def get_context(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
 
     Returns
     -------
@@ -227,7 +236,9 @@ def get_context(
         'Content Type' is only populated when include_content is True.
     """
 
-    _, _, path, url = _context_url(playbook, group, context, section, workspace)
+    _, _, path, url = _context_url(
+        playbook, group, context, section, workspace, playbook_name
+    )
 
     params = {"resource": "context"}
     if include_content:
@@ -253,6 +264,7 @@ def get_context_content(
     section: Optional[str] = None,
     decode: bool = True,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ) -> dict | bytes:
     """
     Downloads the stored content of an uploaded-content context held by a group within a section of the specified Playbook.
@@ -282,6 +294,11 @@ def get_context_content(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
 
     Returns
     -------
@@ -289,7 +306,9 @@ def get_context_content(
         The files in the context's ZIP package, or the ZIP package itself if decode is set to False.
     """
 
-    _, _, _, url = _context_url(playbook, group, context, section, workspace)
+    _, _, _, url = _context_url(
+        playbook, group, context, section, workspace, playbook_name
+    )
 
     response = _base_api(request=f"{url}?resource=content", client="fabric_sp")
     package = _response_to_zip_bytes(response)
@@ -324,6 +343,7 @@ def create_or_update_context(
     ] = None,
     reference: Optional[dict] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Creates a context in a group within a section of the specified Playbook, or replaces an existing context entirely.
@@ -364,6 +384,11 @@ def create_or_update_context(
         The Fabric workspace name or ID of the Playbook.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     _validate_summary(summary)
@@ -383,7 +408,7 @@ def create_or_update_context(
         payload["reference"] = _build_reference(reference)
 
     workspace_name, playbook_name, _, url = _context_url(
-        playbook, group, context, section, workspace
+        playbook, group, context, section, workspace, playbook_name
     )
 
     response = _base_api(
@@ -408,6 +433,7 @@ def update_context(
     summary: str,
     section: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Updates the summary of a context held by a group within a section of the specified Playbook.
@@ -434,12 +460,17 @@ def update_context(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     _validate_summary(summary)
 
     workspace_name, playbook_name, _, url = _context_url(
-        playbook, group, context, section, workspace
+        playbook, group, context, section, workspace, playbook_name
     )
 
     _base_api(
@@ -462,6 +493,7 @@ def delete_context(
     context: str,
     section: Optional[str] = None,
     workspace: Optional[str | UUID] = None,
+    playbook_name: Optional[str] = None,
 ):
     """
     Deletes a context held by a group within a section of the specified Playbook. The section and group remain unchanged.
@@ -485,10 +517,15 @@ def delete_context(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    playbook_name : str, default=None
+        The display name of the Playbook (the root of section paths). Only used when 'playbook' is an ID.
+        Specify it, with the Playbook and workspace as IDs, to skip workspace and item lookups; this is required
+        when the caller only has a role on a section of the Playbook (no workspace role).
+        Defaults to None which looks up the Playbook name.
     """
 
     workspace_name, playbook_name, _, url = _context_url(
-        playbook, group, context, section, workspace
+        playbook, group, context, section, workspace, playbook_name
     )
 
     _base_api(
