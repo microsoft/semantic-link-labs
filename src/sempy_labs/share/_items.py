@@ -693,6 +693,8 @@ def preview_share(
 
     df = pd.DataFrame(rows, columns=list(columns.keys()))
     for column in ["Shared Date Time", "Expiration Date Time"]:
-        df[column] = pd.to_datetime(df[column], utc=True, errors="coerce")
+        df[column] = pd.to_datetime(
+            df[column], format="ISO8601", utc=True, errors="coerce"
+        )
 
     return df

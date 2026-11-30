@@ -44,7 +44,9 @@ def _recipients_to_dataframe(recipients: list) -> pd.DataFrame:
 
     df = pd.DataFrame(rows, columns=list(_recipient_columns.keys()))
     for column in ["Added Date Time", "Invitation Accepted Date Time"]:
-        df[column] = pd.to_datetime(df[column], utc=True, errors="coerce")
+        df[column] = pd.to_datetime(
+            df[column], format="ISO8601", utc=True, errors="coerce"
+        )
 
     return df
 

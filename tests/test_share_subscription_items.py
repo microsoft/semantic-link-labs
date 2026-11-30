@@ -89,7 +89,7 @@ def test_list_policies_handles_flat_and_nested_expiration(api):
                 {
                     "id": "p2",
                     "type": "ShareExpiration",
-                    "properties": {"expirationDateTime": "2027-02-01T00:00:00Z"},
+                    "properties": {"expirationDateTime": "2027-02-01T00:00:00.5Z"},
                 },
             ]
         }
@@ -100,7 +100,7 @@ def test_list_policies_handles_flat_and_nested_expiration(api):
     assert api.calls[0]["request"] == f"{SUB_URL}/sharePolicies?beta=True"
     assert df["Expiration Date Time"].tolist() == [
         pd.Timestamp("2027-01-15T00:00:00Z"),
-        pd.Timestamp("2027-02-01T00:00:00Z"),
+        pd.Timestamp("2027-02-01T00:00:00.5Z"),
     ]
 
 

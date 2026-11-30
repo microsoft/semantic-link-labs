@@ -426,7 +426,7 @@ def list_share_subscription_assets(
 
     df = pd.DataFrame(rows, columns=list(columns.keys()))
     df["Added Date Time"] = pd.to_datetime(
-        df["Added Date Time"], utc=True, errors="coerce"
+        df["Added Date Time"], format="ISO8601", utc=True, errors="coerce"
     )
 
     return df
@@ -490,7 +490,7 @@ def list_share_subscription_policies(
 
     df = pd.DataFrame(rows, columns=list(columns.keys()))
     df["Expiration Date Time"] = pd.to_datetime(
-        df["Expiration Date Time"], utc=True, errors="coerce"
+        df["Expiration Date Time"], format="ISO8601", utc=True, errors="coerce"
     )
 
     return df

@@ -38,7 +38,7 @@ def _policies_to_dataframe(policies: list) -> pd.DataFrame:
 
     df = pd.DataFrame(rows, columns=list(_policy_columns.keys()))
     df["Expiration Date Time"] = pd.to_datetime(
-        df["Expiration Date Time"], utc=True, errors="coerce"
+        df["Expiration Date Time"], format="ISO8601", utc=True, errors="coerce"
     )
 
     return df

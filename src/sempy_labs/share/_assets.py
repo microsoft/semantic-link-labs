@@ -38,7 +38,7 @@ def _assets_to_dataframe(assets: list) -> pd.DataFrame:
 
     df = pd.DataFrame(rows, columns=list(_asset_columns.keys()))
     df["Added Date Time"] = pd.to_datetime(
-        df["Added Date Time"], utc=True, errors="coerce"
+        df["Added Date Time"], format="ISO8601", utc=True, errors="coerce"
     )
 
     return df

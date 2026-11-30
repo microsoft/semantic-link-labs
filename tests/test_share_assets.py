@@ -34,15 +34,29 @@ def api(monkeypatch):
 
 
 def test_list_share_assets(api):
-    api.result = [{"value": [ASSET]}]
+    api.result = [
+        {
+            "value": [
+                ASSET,
+                {**ASSET, "addedDateTime": "2026-07-14T09:05:44.123Z"},
+            ]
+        }
+    ]
 
     df = assets.list_share_assets("Sales Share")
 
     assert api.calls[0]["request"] == f"{SHARE_URL}/assets?beta=True"
-    assert df[["Item Name", "Item Type", "Item Id", "Share As"]].values.tolist() == [
-        ["Sales LH", "Lakehouse", ITEM_ID, "MirroredOneLake"]
+    assert df[["Item Name", "Item Type", "Item Id", "Share As"]].values.tolist()[0] == [
+        "Sales LH",
+        "Lakehouse",
+        ITEM_ID,
+        "MirroredOneLake",
     ]
-    assert df["Added Date Time"].iloc[0] == pd.Timestamp("2026-08-01T14:30:00Z")
+    # Mixed-precision timestamps must all parse (none coerced to NaT).
+    assert df["Added Date Time"].tolist() == [
+        pd.Timestamp("2026-08-01T14:30:00Z"),
+        pd.Timestamp("2026-07-14T09:05:44.123Z"),
+    ]
 
 
 def test_add_single_asset_by_id(api):
