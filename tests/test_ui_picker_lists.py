@@ -204,6 +204,21 @@ def test_a_single_rest_workspace_also_consults_list_workspaces(
     ]
 
 
+def test_workspaces_merge_rest_and_semantic_link_by_id(ui, monkeypatch, fake_fabric):
+    # Each source sees a workspace the other misses; neither may be dropped.
+    monkeypatch.setattr(
+        ui, "_picker_items_from_api", lambda request: [{"id": "A", "name": "Alpha"}]
+    )
+    fake_fabric.list_workspaces = lambda: pd.DataFrame(
+        {"Id": ["b", "a"], "Name": ["Beta", "Alpha"]}
+    )
+
+    assert ui.list_picker_workspaces() == [
+        {"id": "A", "name": "Alpha"},
+        {"id": "b", "name": "Beta"},
+    ]
+
+
 def test_checked_workspaces_report_why_they_could_not_be_listed(
     ui, monkeypatch, fake_fabric
 ):

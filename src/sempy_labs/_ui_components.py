@@ -1813,8 +1813,12 @@ def _list_picker_workspaces_checked(
             listed = _picker_items_from_df(
                 fabric.list_workspaces(), ["Id", "ID"], ["Name"]
             )
-            if len(listed) > len(rows):
-                rows = listed
+            # Merge by ID: the two sources can return different workspaces.
+            seen = {row["id"].lower() for row in rows}
+            for row in listed:
+                if row["id"].lower() not in seen:
+                    seen.add(row["id"].lower())
+                    rows.append(row)
         except Exception as e:
             errors.append(f"list_workspaces: {e}")
     if not rows:
