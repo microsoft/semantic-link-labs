@@ -1347,8 +1347,11 @@ class _FakeOneLake:
 
             # '/<workspace>/<item>/<path>'
             source = unquote(headers["x-ms-rename-source"]).split("/", 3)[3]
-            if rel in self.files or rel in self.folders:
+            exists = rel in self.files or rel in self.folders
+            if exists and headers.get("If-None-Match") == "*":
                 return _FakeResponse(409)
+            if "If-Match" in headers and headers["If-Match"] != self.etag(rel):
+                return _FakeResponse(412)
 
             def moved(p):
                 return p.replace(source, rel, 1)
@@ -1356,6 +1359,8 @@ class _FakeOneLake:
             def inside(p):
                 return p == source or p.startswith(source + "/")
 
+            # A file replaces an existing destination file.
+            self.files.pop(rel, None)
             self.files = {
                 (moved(k) if inside(k) else k): v for k, v in self.files.items()
             }
@@ -1386,6 +1391,9 @@ class _FakeOneLake:
             if any(p.startswith(rel + "/") for p in [*self.files, *self.folders]):
                 return _FakeResponse(409)
             self.folders.discard(rel)
+            return _FakeResponse(200)
+        if method == "DELETE" and rel in self.files:
+            del self.files[rel]
             return _FakeResponse(200)
         return _FakeResponse(200)
 
@@ -2742,6 +2750,31 @@ def test_save_semantic_view_refuses_to_overwrite_changed_files(monkeypatch):
     )
 
 
+def test_failed_writes_keep_the_original_file(monkeypatch):
+    path = "Context/Semantic Views/sales/schema.yaml"
+    lake = _FakeOneLake(files={path: "version: 0.2.0.dev0\nname: sales\n"})
+    original = lake.files[path]
+    etag = lake.etag(path)
+
+    def failing_append(method, workspace_id, path="", params=None, **kwargs):
+        if (params or {}).get("action") == "append":
+            return _FakeResponse(503)
+        return lake(method, workspace_id, path, params, **kwargs)
+
+    monkeypatch.setattr(sx, "_onelake_request", failing_append)
+    with pytest.raises(ValueError, match="HTTP 503"):
+        sx._onelake_write_file("ws", "lh", path, b"name: new\n", etag)
+    assert lake.files == {path: original}
+
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+    with pytest.raises(ValueError, match="changed by someone else"):
+        sx._onelake_write_file("ws", "lh", path, b"name: new\n", '"stale"')
+    assert lake.files == {path: original}
+
+    sx._onelake_write_file("ws", "lh", path, b"name: new\n", etag)
+    assert lake.files == {path: b"name: new\n"}
+
+
 def test_crlf_view_files_are_read_with_lf_line_endings(monkeypatch):
     lake = _FakeOneLake(
         files={
@@ -3095,6 +3128,17 @@ def test_dax_layout_differences_are_not_unpublished_changes():
     assert sx._same_dax("SUM('sales'[net_amount])", "SUM(\n\t'sales'[net_amount]\n)")
     assert sx._same_dax("[A] + [B]", "[A]+[B]")
     assert not sx._same_dax("SUM('sales'[net_amount])", "SUM('sales'[amount])")
+    # Whitespace inside string literals and quoted or bracketed names counts.
+    assert not sx._same_dax('"a - b"', '"a-b"')
+    assert not sx._same_dax('"A  B"', '"A B"')
+    assert not sx._same_dax("SUM('my  sales'[x])", "SUM('my sales'[x])")
+    assert not sx._same_dax("[Net  Amount]", "[Net Amount]")
+    assert sx._same_dax('IF( [A] > 0 , "a - b" )', 'IF([A]>0,\n  "a - b")')
+    assert sx._same_dax('"say ""hi  there"""', '"say ""hi  there"""')
+    assert not sx._same_dax('"say ""hi  there"""', '"say ""hi there"""')
+    # A line comment ends at the line break.
+    assert sx._same_dax("[A] -- don't\n+ [B]", "[A]  --  don't\n  + [B]")
+    assert not sx._same_dax("[A] -- note\n+ [B]", "[A] -- note + [B]")
 
 
 def test_refresh_manager_sidebar_runs_on_the_explorers_prefixed_traits(monkeypatch):

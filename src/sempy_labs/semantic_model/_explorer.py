@@ -2288,25 +2288,30 @@ function render({ model, el }) {
         }
         const lowered = renames.map((r) => String(r.oldName).toLowerCase());
         const mentions = (expr) => { const l = String(expr).toLowerCase(); return lowered.some((n) => l.includes(n)); };
-        const stage = (node, original, contextTable, rowContext) => {
-            if (!original || !mentions(original)) return;
-            const ek = editKey(node.key, "Expression");
-            if (staging.edits[ek]) return;
-            const rewritten = rewriteDax(original, renames, contextTable, rowContext);
-            if (rewritten === original) return;
-            staging.edits[ek] = {
-                key: node.key, target: targetOf(node), property: "Expression", label: "Expression",
-                objectType: node.type, oldValue: original, newValue: rewritten, cascade: true,
-            };
+        // Every DAX expression an object has (Expression, FormatStringExpression,
+        // DetailRowsExpression), staged under its own property.
+        const stage = (node, contextTable, rowContext) => {
+            for (const x of node.expressions || []) {
+                if (x.target || !isDaxProp(node, x.prop)) continue;
+                const original = originalValue(node, x.prop);
+                if (!original || !mentions(original)) continue;
+                const ek = editKey(node.key, x.prop);
+                if (staging.edits[ek]) continue;
+                const rewritten = rewriteDax(original, renames, contextTable, rowContext);
+                if (rewritten === original) continue;
+                staging.edits[ek] = {
+                    key: node.key, target: targetOf(node), property: x.prop, label: x.label,
+                    objectType: node.type, oldValue: original, newValue: rewritten, cascade: true,
+                };
+            }
         };
         for (const t of data.tables || []) {
-            for (const m of t.measures || []) {
-                stage(m, originalValue(m, "Expression"), t.name, false);
-            }
-            for (const it of t.calculation_items || []) stage(it, originalValue(it, "Expression"), t.name, false);
-            for (const c of t.columns || []) if (c.column_type === "Calculated") stage(c, originalValue(c, "Expression"), t.name, true);
-            for (const p of t.partitions || []) if (p.source_type === "Calculated") stage(p, originalValue(p, "Expression"), t.name, false);
+            for (const m of t.measures || []) stage(m, t.name, false);
+            for (const it of t.calculation_items || []) stage(it, t.name, false);
+            for (const c of t.columns || []) stage(c, t.name, true);
+            for (const p of t.partitions || []) stage(p, t.name, false);
         }
+        for (const f of data.functions || []) stage(f, "", false);
         for (const role of data.roles || []) {
             const ek = editKey(role.key, "RlsFilters");
             if (staging.edits[ek]) continue;
@@ -18475,11 +18480,37 @@ def _same_text(a, b) -> Optional[bool]:
 
 def _same_dax(a, b) -> bool:
     # Layout (line breaks, TMDL indentation, spaces next to brackets and
-    # operators) doesn't change the DAX.
+    # operators) doesn't change the DAX, but whitespace inside string literals
+    # and quoted or bracketed names does, so those are compared as written.
     def compact(text):
-        return re.sub(r" ?([^\w\s]) ?", r"\1", _normalized_text(text))
+        text = str(text or "")
+        parts, position = [], 0
+
+        def code(segment):
+            return re.sub(r" ?([^\w\s]) ?", r"\1", _normalized_text(segment))
+
+        for match in _DAX_VERBATIM.finditer(text):
+            parts.append(code(text[position : match.start()]))
+            token = match.group(0)
+            if token.startswith(("--", "//")):
+                # A line comment ends at the line break, which is kept.
+                token = _normalized_text(token) + "\n"
+            elif token.startswith("/*"):
+                token = _normalized_text(token)
+            parts.append(token)
+            position = match.end()
+        parts.append(code(text[position:]))
+        return "".join(parts)
 
     return compact(a) == compact(b)
+
+
+# DAX string literals, quoted table names, bracketed names and comments.
+_DAX_VERBATIM = re.compile(
+    r'"(?:[^"]|"")*"|\'(?:[^\']|\'\')*\'|\[(?:[^\]]|\]\])*\]'
+    r"|--[^\n]*|//[^\n]*|/\*.*?\*/",
+    re.S,
+)
 
 
 def _view_source(source) -> str:
@@ -19018,42 +19049,44 @@ def _refresh_view_model(workspace_id: str, view_name: str) -> None:
 def _onelake_write_file(
     workspace_id: str, item_id: str, path: str, content: bytes, etag: str = ""
 ) -> None:
-    """Overwrites a file; with an ETag, only if it hasn't changed since."""
+    """Overwrites a file; with an ETag, only if it hasn't changed since.
 
-    full_path = f"{item_id}/{path}"
-    response = _onelake_request(
-        "PUT",
-        workspace_id,
-        full_path,
-        params={"resource": "file"},
-        headers={"If-Match": etag} if etag else None,
-    )
-    if response.status_code == 412:
-        raise ValueError(
-            f"'{path}' was changed by someone else. Reload the view and make your "
-            "changes again."
-        )
-    if response.status_code not in (200, 201):
-        _onelake_raise(response, f"write '{path}'")
-    if content:
+    Creating a file over an existing one empties it, so the content is
+    written to a temporary file next to it, which then replaces the file
+    (conditionally on the ETag): if anything fails, the file is unchanged."""
+
+    import uuid
+    from urllib.parse import quote
+
+    folder, _, name = path.rpartition("/")
+    temp = f"{folder + '/' if folder else ''}.{name}.{uuid.uuid4().hex}.tmp"
+    try:
+        _onelake_create_file(workspace_id, item_id, temp, content)
+        headers = {
+            "x-ms-rename-source": f"/{quote(workspace_id)}/{quote(f'{item_id}/{temp}')}"
+        }
+        if etag:
+            headers["If-Match"] = etag
         response = _onelake_request(
-            "PATCH",
+            "PUT",
             workspace_id,
-            full_path,
-            params={"action": "append", "position": "0"},
-            data=content,
-            headers={"Content-Type": "application/octet-stream"},
+            f"{item_id}/{path}",
+            params={"mode": "legacy"},
+            headers=headers,
         )
-        if response.status_code not in (200, 202):
+        if response.status_code == 412:
+            raise ValueError(
+                f"'{path}' was changed by someone else. Reload the view and make "
+                "your changes again."
+            )
+        if response.status_code not in (200, 201):
             _onelake_raise(response, f"write '{path}'")
-    response = _onelake_request(
-        "PATCH",
-        workspace_id,
-        full_path,
-        params={"action": "flush", "position": str(len(content))},
-    )
-    if response.status_code != 200:
-        _onelake_raise(response, f"write '{path}'")
+    except BaseException:
+        try:
+            _onelake_request("DELETE", workspace_id, f"{item_id}/{temp}")
+        except Exception:
+            pass
+        raise
 
 
 def _lakehouse_tables(workspace_id: str, lakehouse_id: str) -> List[str]:
