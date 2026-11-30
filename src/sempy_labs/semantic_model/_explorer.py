@@ -1726,7 +1726,7 @@ function render({ model, el }) {
         ["calculationGroups", "Calculation groups", "calculation_group"],
         ["calculationItems", "Calculation items", "calculation_item"],
         ["columns", "Columns", "column"],
-        ["cultures", "Cultures", "globe"],
+        ["cultures", "Cultures", "culture"],
         ["expressions", "Expressions", "code"],
         ["functions", "Functions", "zap"],
         ["hierarchies", "Hierarchies", "hierarchy"],
@@ -1747,7 +1747,7 @@ function render({ model, el }) {
         ["functions", "Functions", "zap"],
         ["perspectives", "Perspectives", "perspective"],
         ["roles", "Roles", "shield_check"],
-        ["cultures", "Cultures", "globe"],
+        ["cultures", "Cultures", "culture"],
     ];
     const ENUM_FALLBACK = {
         DataType: ["Automatic", "String", "Int64", "Double", "DateTime", "Decimal", "Boolean", "Binary", "Unknown", "Variant"],
@@ -6224,7 +6224,7 @@ function render({ model, el }) {
             case "function": return "zap";
             case "perspective": return "perspective";
             case "role": return "shield_check";
-            case "culture": return "globe";
+            case "culture": return "culture";
             default: return "folder";
         }
     }
@@ -6698,7 +6698,7 @@ function render({ model, el }) {
             const cultures = data.cultures || [];
             if (cultures.length) {
                 const r = h("div", "slls-sx-filter-row");
-                r.appendChild(iconEl("globe", ""));
+                r.appendChild(iconEl("culture", ""));
                 const sel = h("select", "slls-sx-select");
                 sel.title = "View as translation";
                 sel.setAttribute("aria-label", "View as translation");
@@ -6883,7 +6883,7 @@ function render({ model, el }) {
                 sub.push(["Perspective", "perspective", () => addObject("perspective", null)]);
                 sub.push(["Expression", "code", () => addObject("expression", null)]);
                 sub.push(["Function", "zap", () => addObject("function", null)]);
-                sub.push(["Culture\u2026", "globe", () => addObject("culture", null)]);
+                sub.push(["Culture\u2026", "culture", () => addObject("culture", null)]);
             }
         }
         return sub.length ? { label: "Add", icon: "plus", submenu: sub, disabled: readOnly } : null;
@@ -6898,7 +6898,7 @@ function render({ model, el }) {
             if (folder === "perspectives") items.push(["Add perspective", "perspective", () => addObject("perspective", null), !write]);
             if (folder === "expressions") items.push(["Add expression", "code", () => addObject("expression", null), !write]);
             if (folder === "functions") items.push(["Add function", "zap", () => addObject("function", null), !write]);
-            if (folder === "cultures") items.push(["Add culture\u2026", "globe", () => addObject("culture", null), !write]);
+            if (folder === "cultures") items.push(["Add culture\u2026", "culture", () => addObject("culture", null), !write]);
             if (folder === "relationships") items.push(["Add relationship\u2026", "relationship", () => openRelationshipManager(), !write]);
             return items;
         }
@@ -7818,7 +7818,7 @@ function render({ model, el }) {
         return { code };
     }
     function openAddCulture() {
-        const m = modal("Add culture", "globe");
+        const m = modal("Add culture", "culture");
         const listId = "slls-sx-cultures-" + Math.random().toString(36).slice(2);
         const row = h("div", "slls-sx-prompt-row");
         const input = h("input", "slls-sx-input");
@@ -14416,7 +14416,7 @@ from sempy_labs._ui_components import (  # noqa: E402
 _EXPLORER_ICON_NAMES = (
     "table", "calculated_table", "calculation_group", "field_parameter", "date_table",
     "column", "calculated_column", "measure", "hierarchy", "level", "calculation_item",
-    "partition", "relationship", "perspective", "shield_check", "globe", "code", "zap",
+    "partition", "relationship", "perspective", "shield_check", "culture", "code", "zap",
     "database", "folder", "caret_right", "chevron_down", "search", "swap", "refresh",
     "expand_rows", "collapse_rows", "panel_collapse", "panel_expand", "list_tree",
     "sliders", "sun", "moon", "fullscreen", "fullscreen_exit", "pencil", "eye", "eye_off",
