@@ -3276,6 +3276,55 @@ def test_find_unused_objects_follows_the_explorers_model(monkeypatch):
     assert detected == ["ds1", "ds2"] and host.fuo_reports_checked
 
 
+def test_direct_lake_migration_starts_afresh_on_the_explorers_model(monkeypatch):
+    import traitlets
+    import sempy_labs.tom
+    from sempy_labs.semantic_model import _direct_lake_migration as dlm
+
+    listed = []
+    monkeypatch.setattr(
+        dlm,
+        "_list_picker_workspaces",
+        lambda ws_id, ws_name: listed.append(ws_id) or [{"id": "ws1", "name": "WS"}],
+    )
+
+    def offline(**kwargs):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(sempy_labs.tom, "connect_semantic_model", offline)
+    host, view = _prefixed_host("dlm_", dlm._dl_migration_traits(traitlets))
+    on_run, follow_model = dlm._dl_migration_attach(
+        view, "WS", "ws1", "Sales", "ds1", load=False
+    )
+    host.observe(on_run, names=["dlm_run"])
+
+    # Embedded, nothing is fetched until the wizard is shown.
+    assert listed == [] and host.dlm_connected
+    assert host.dlm_new_model_name == "Sales (Direct Lake)"
+
+    host.dlm_new_model_name = "Edited"
+    host.dlm_screen = "preview"
+    for _ in range(2):
+        host.dlm_pending_action = {
+            "action": "analyze",
+            "reset": True,
+            "include_workspaces": True,
+        }
+        host.dlm_run += 1
+    # The workspaces are loaded once; each showing starts the wizard over.
+    assert listed == ["ws1"]
+    assert (host.dlm_screen, host.dlm_new_model_name) == (
+        "analyze",
+        "Sales (Direct Lake)",
+    )
+    assert "offline" in host.dlm_status["message"]
+
+    follow_model("WS 2", "ws2", "Finance", "ds2")
+    assert (host.dlm_dataset_id, host.dlm_target_workspace_id) == ("ds2", "ws2")
+    assert host.dlm_new_model_name == "Finance (Direct Lake)"
+    assert host.dlm_connect_done == 1
+
+
 def test_new_cultures_are_validated_and_functions_need_level_1702(
     fake_clr, monkeypatch
 ):

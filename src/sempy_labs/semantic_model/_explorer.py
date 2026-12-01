@@ -22,6 +22,10 @@ from sempy_labs.semantic_model._bpa import (
     _WIDGET_CSS as _BPA_CSS,
     _WIDGET_JS as _BPA_JS,
 )
+from sempy_labs.semantic_model._direct_lake_migration import (
+    _WIDGET_CSS as _DL_MIGRATION_CSS,
+    _WIDGET_JS as _DL_MIGRATION_JS,
+)
 from sempy_labs.semantic_model._find_unused_objects import (
     _WIDGET_CSS as _FUO_CSS,
     _WIDGET_JS as _FUO_JS,
@@ -501,6 +505,7 @@ pre.slls-sx-dialect {
 .slls-sx-lv-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .slls-sx-lv-host > .slls-lv { flex: 1 1 auto; }
 .slls-sx-modal.slls-sx-fuo-dialog { width: min(560px, 100%); }
+.slls-sx-modal .slls-sx-dlmig-body { padding: 0; overflow: auto; }
 .slls-sx-fuo-dialog > .slls-sx-modal-head { display: none; }
 .slls-sx-fuo-dialog > .slls-sx-modal-body { padding: 0; }
 .slls-sx-rm-label svg { width: 13px; height: 13px; }
@@ -2659,7 +2664,7 @@ function render({ model, el }) {
         if (!pickerOpen && loaded()) {
             const tools = button("slls-sx-btn", "Tools", "more", () => {
                 const r = tools.getBoundingClientRect();
-                showMenu(r.left, r.bottom + 4, TOOLS.map((t) => [t.label, t.icon, t.open]));
+                showMenu(r.left, r.bottom + 4, TOOLS.map((t) => [t.label, t.icon, t.open, t.disabled ? t.disabled() : false, false, t.disabledTitle || ""]));
             }, "Model tools");
             tools.setAttribute("aria-haspopup", "menu");
             header.appendChild(tools);
@@ -6887,13 +6892,17 @@ function render({ model, el }) {
         const trait = (k) => (k === "dark_mode" ? k : prefix + k);
         const event = (ev) => { const i = ev.indexOf(":"); return i < 0 ? ev : ev.slice(0, i + 1) + trait(ev.slice(i + 1)); };
         const own = (k) => Object.prototype.hasOwnProperty.call(hooks, k);
+        const listeners = [];
         return {
             get: (k) => (own(k) ? hooks[k] : model.get(trait(k))),
             set: (k, v) => { if (!own(k)) model.set(trait(k), v); },
-            on: (ev, f) => model.on(event(ev), f),
+            on: (ev, f) => { listeners.push([event(ev), f]); model.on(event(ev), f); },
             off: (ev, f) => model.off(event(ev), f),
             save_changes: () => model.save_changes(),
             widget_manager: model.widget_manager,
+            // For a tool rendered anew each time it is shown: drops the
+            // listeners of the previous rendering.
+            dispose: () => { for (const [ev, f] of listeners.splice(0)) model.off(ev, f); },
         };
     }
     // An object named by a tool ({ type, table, hierarchy, name }).
@@ -7071,6 +7080,54 @@ function render({ model, el }) {
             sllsLineageView.render({ model: embeddedModel("lv_", { embedded: true }), el: lvHost });
         }
         m.body.appendChild(lvHost);
+    }
+
+    // ---- Direct Lake migration (window) ----
+    // The migration wizard (sempy_labs.semantic_model.migrate_to_direct_lake)
+    // on the open model, started afresh each time (as in the Tools app); it
+    // reads the saved model. A model which already uses Direct Lake can't be
+    // migrated.
+    function modelUsesDirectLake() {
+        return (data.tables || []).some((t) => (t.partitions || []).some((p) => p.source_type === "Entity"));
+    }
+    function openDirectLakeMigration() {
+        const m = toolWindow("Direct lake migration", "database_zap", "slls-sx-dlmig-body");
+        toolSubtitle(m, `${model.get("dataset_name") || ""} \u00b7 ${model.get("workspace_name") || ""}`);
+        const host = h("div", "slls-sx-dlmig-host");
+        m.body.appendChild(host);
+        const dlmModel = embeddedModel("dlm_", {
+            embedded: true,
+            open_model: (workspaceId, datasetId, name) => { m.close(); openModelInExplorer(workspaceId, datasetId, name); },
+            converted: () => reloadAfterConversion(),
+        });
+        sllsDirectLakeMigration.render({ model: dlmModel, el: host });
+        m.onClose = () => dlmModel.dispose();
+    }
+    // Opens another semantic model in the explorer, as the picker does.
+    function openModelInExplorer(workspaceId, datasetId, name) {
+        const go = () => request("connect", { workspace_id: workspaceId, dataset_id: datasetId }, (res) => {
+            if (res.ok) {
+                pickerOpen = false;
+                staging = { edits: {}, ops: [], creates: [] };
+                undoStack = []; redoStack = []; history = [];
+                selectedKey = modelKey();
+                expanded = new Set(["model", "folder:tables"]);
+            }
+            renderAll();
+        });
+        if (pendingCount()) {
+            confirmDialog(`Opening \u201c${name || "the new model"}\u201d discards ${plural(pendingCount(), "pending change")}.`, "Open", go);
+        } else go();
+    }
+    // The model was converted to Direct Lake in place: its metadata is reloaded.
+    function reloadAfterConversion() {
+        const go = () => request("reload", {}, (res) => {
+            if (res.ok) { staging = { edits: {}, ops: [], creates: [] }; undoStack = []; redoStack = []; }
+            renderAll();
+        });
+        if (pendingCount()) {
+            confirmDialog(`The model was converted to Direct Lake. Reload it to show the change? This discards ${plural(pendingCount(), "pending change")}.`, "Reload", go);
+        } else go();
     }
 
     // ---- Find unused objects (settings dialog, results sidebar) ----
@@ -8883,24 +8940,26 @@ function render({ model, el }) {
     // Tools menu + Field parameter manager
     // ------------------------------------------------------------------
     const TOOLS = [
-        { label: "Backup, copy, restore", icon: "database_backup", open: () => openBackupRestore() },
         { label: "Best practice analyzer", icon: "best_practice_analyzer", open: () => openBpaSidebar() },
+        { label: "Vertipaq analyzer", icon: "vertipaq", open: () => openVertipaqAnalyzer() },
         { label: "Create .vpax file", icon: "file_box", open: () => openCreateVpax() },
-        { label: "Data dictionary", icon: "book", open: () => openDataDictionary() },
-        { label: "DAXLib package manager", icon: "package", open: () => openDaxLibManager() },
-        { label: "Description manager", icon: "file", open: () => openDescriptionManager() },
-        { label: "Field parameter manager", icon: "field_parameter", open: () => openFieldParameterManager() },
-        { label: "Find unused objects", icon: "scan_search", open: () => openFindUnusedObjects() },
-        { label: "Lineage view", icon: "workflow", open: () => openLineageView() },
-        { label: "Perspective editor", icon: "perspective", open: () => openPerspectiveEditor() },
-        { label: "Query scale-out manager", icon: "server", open: () => openQueryScaleOutManager() },
-        { label: "Refresh manager", icon: "refresh", open: () => openRefreshManagerSidebar() },
         { label: "Relationship diagram", icon: "network", open: () => openRelationshipDiagram() },
         { label: "Relationship manager", icon: "git_branch", open: () => openRelationshipManager() },
+        { label: "Refresh manager", icon: "refresh", open: () => openRefreshManagerSidebar() },
         { label: "Security manager", icon: "shield_check", open: () => openSecurityManager() },
+        { label: "Lineage view", icon: "workflow", open: () => openLineageView() },
+        { label: "Find unused objects", icon: "scan_search", open: () => openFindUnusedObjects() },
+        { label: "Field parameter manager", icon: "field_parameter", open: () => openFieldParameterManager() },
+        { label: "Description manager", icon: "file", open: () => openDescriptionManager() },
+        { label: "Direct lake migration", icon: "database_zap", open: () => openDirectLakeMigration(),
+            disabled: () => modelUsesDirectLake(), disabledTitle: "This model already uses Direct Lake, so it can't be migrated" },
+        { label: "Warm direct lake cache", icon: "flame", open: () => openWarmCache() },
+        { label: "DAXLib package manager", icon: "package", open: () => openDaxLibManager() },
+        { label: "Data dictionary", icon: "book", open: () => openDataDictionary() },
+        { label: "Perspective editor", icon: "perspective", open: () => openPerspectiveEditor() },
         { label: "Translation manager", icon: "languages", open: () => openTranslationManager() },
-        { label: "VertiPaq Analyzer", icon: "vertipaq", open: () => openVertipaqAnalyzer() },
-        { label: "Warm Direct Lake cache", icon: "flame", open: () => openWarmCache() },
+        { label: "Query scale-out manager", icon: "server", open: () => openQueryScaleOutManager() },
+        { label: "Backup, copy, restore", icon: "database_backup", open: () => openBackupRestore() },
     ];
     // Open tool windows redraw when the explorer re-renders (mode switch,
     // staged change, save, reload); while typing only their actions refresh.
@@ -13206,7 +13265,7 @@ function render({ model, el }) {
     // ------------------------------------------------------------------
     let warmColumns = null;
     function openWarmCache() {
-        const m = toolWindow("Warm Direct Lake cache", "flame");
+        const m = toolWindow("Warm direct lake cache", "flame");
         let loading = false, warming = false, error = null, notice = null;
         let search = "", residentFilter = "all", sortKey = "temperature", sortDir = "desc";
         const expandedTables = new Set();
@@ -13722,7 +13781,7 @@ function render({ model, el }) {
         { key: "Uncompressed Size", label: "Uncompressed Size", kind: "bytes", bar: true, delta: true },
     ];
     function openVertipaqAnalyzer() {
-        const m = toolWindow("VertiPaq Analyzer", "vertipaq");
+        const m = toolWindow("Vertipaq analyzer", "vertipaq");
         const modelKey = () => `${model.get("active_workspace_id") || ""}|${model.get("active_dataset_id") || ""}`;
         if (vpaCache.key !== modelKey()) vpaCache = { key: modelKey(), data: null, delta: {} };
         let tab = "tables", loading = false, error = null, sourceDetails = false;
@@ -14780,6 +14839,8 @@ _WIDGET_CSS = (
     + _LINEAGE_VIEW_CSS
     + "\n"
     + _FUO_CSS
+    + "\n"
+    + _DL_MIGRATION_CSS
 )
 
 _WIDGET_JS = (
@@ -14813,6 +14874,10 @@ _WIDGET_JS = (
     + "\n})();\n"
     + "\nconst sllsFindUnusedObjects = (() => {\n"
     + _FUO_JS.replace("export default { render };", "return { render };")
+    + "\n})();\n"
+    # The Direct Lake migration wizard (shown in a window).
+    + "\nconst sllsDirectLakeMigration = (() => {\n"
+    + _DL_MIGRATION_JS.replace("export default { render };", "return { render };")
     + "\n})();\n"
 )
 
@@ -20707,7 +20772,7 @@ def semantic_explorer(
     reference it. Changes are staged locally (with undo / redo and a change
     history) and are only written to the semantic model on Save.
 
-    The Tools menu's VertiPaq Analyzer shows the model's storage statistics
+    The Tools menu's Vertipaq analyzer shows the model's storage statistics
     (from :func:`sempy_labs.vertipaq_analyzer`) in sortable, filterable tabs
     with data bars and, for Direct Lake over lakehouse models, can merge in
     Delta Analyzer statistics. The Data dictionary lists the model's tables,
@@ -20737,6 +20802,14 @@ def semantic_explorer(
     (workspace monitoring over a time frame, or the downstream reports) and
     lists the used and unused objects in the sidebar, where clicking an object
     reveals it in the model tree and Highlight marks the listed objects there.
+
+    The Tools menu's Direct lake migration (see
+    :func:`sempy_labs.semantic_model.migrate_to_direct_lake`) opens the
+    migration wizard in a window on the open (saved) model, starting afresh each
+    time: it analyzes the model and creates a new Direct Lake model or converts
+    this one in place. A new model can then be opened in the explorer, and after
+    an in-place conversion the model is reloaded. It is unavailable for a model
+    which already uses Direct Lake.
 
     The semantic model picker can also create a new, empty semantic model
     (compatibility level 1706) in a workspace and open it in the explorer.
@@ -20819,6 +20892,10 @@ def semantic_explorer(
     )
     from sempy_labs.semantic_model._bpa import _bpa_attach, _bpa_core, _bpa_traits
     from sempy_labs.semantic_model._find_unused_objects import _fuo_attach, _fuo_traits
+    from sempy_labs.semantic_model._direct_lake_migration import (
+        _dl_migration_attach,
+        _dl_migration_traits,
+    )
     from sempy_labs.semantic_model._lineage_view import (
         _lineage_view_attach,
         _lineage_view_traits,
@@ -20915,6 +20992,7 @@ def semantic_explorer(
         {
             **{f"lv_{n}": t for n, t in _lineage_view_traits(traitlets).items()},
             **{f"fuo_{n}": t for n, t in _fuo_traits(traitlets).items()},
+            **{f"dlm_{n}": t for n, t in _dl_migration_traits(traitlets).items()},
         },
     )
 
@@ -20998,9 +21076,18 @@ def semantic_explorer(
         state["workspace_id"],
     )
     widget.observe(fuo_on_run, names=["fuo_run"])
+    dlm_on_run, dlm_follow_model = _dl_migration_attach(
+        _PrefixedTraits(widget, "dlm_", ("dark_mode",)),
+        state["workspace_name"],
+        state["workspace_id"],
+        state["dataset_name"],
+        state["dataset_id"],
+        load=False,
+    )
+    widget.observe(dlm_on_run, names=["dlm_run"])
 
     def _follow_model_in_tools() -> None:
-        for follow in (lv_follow_model, fuo_follow_model):
+        for follow in (lv_follow_model, fuo_follow_model, dlm_follow_model):
             try:
                 follow(
                     widget.workspace_name,
