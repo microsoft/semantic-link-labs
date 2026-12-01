@@ -5010,15 +5010,22 @@ function render({ model, el }) {
             const title = vSaving ? "Saving changes to the YAML files\u2026"
                 : !count ? "No changes to save"
                 : blocking.length ? `Fix before saving: ${blocking.join("; ")}`
-                : `Save ${plural(count, "change")} to the YAML files`;
+                : `Save ${plural(count, "change")} to the YAML file(s) only`;
             const s = button("slls-sx-btn icon slls-sx-split-main", "", vSaving ? "refresh" : "save", () => vSave(false), title);
             if (vSaving) s.querySelector("svg").classList.add("slls-sx-spin");
             s.disabled = !count || vSaving || !!model.get("busy");
             const more = button("slls-sx-btn icon slls-sx-split-more", "", "chevron_down", () => {
                 const rect = more.getBoundingClientRect();
                 const items = [];
-                if (count) items.push(["Save", "save", () => vSave(false)]);
-                items.push([count ? "Save and publish" : "Publish", "upload", () => vSave(true), !!vParent(), false, vParent() ? vParentNote() : ""]);
+                if (count) {
+                    items.push(["Save", "save", () => vSave(false), false, false, "",
+                        "Saves the changes to the YAML file(s) only."]);
+                }
+                items.push([count ? "Save and publish" : "Publish", "upload", () => vSave(true), !!vParent(), false,
+                    vParent() ? vParentNote() : "",
+                    count
+                        ? "Saves the changes to the YAML file(s), publishes them to the .tmdl file in the SystemContext folder, and refreshes the downstream semantic model."
+                        : "Publishes the YAML file(s) to the .tmdl file in the SystemContext folder, and refreshes the downstream semantic model."]);
                 showMenu(rect.left, rect.bottom + 4, items);
             }, "Save options");
             more.setAttribute("aria-haspopup", "menu");
@@ -7252,11 +7259,12 @@ function render({ model, el }) {
         showMenu(x, y, menuItems(node, folder));
     }
     function menuButton(item, onPick) {
-        const [label, icon, fn, disabled, danger, disabledTitle] = item;
+        const [label, icon, fn, disabled, danger, disabledTitle, title] = item;
         const b = h("button", "slls-sx-menu-item" + (danger ? " danger" : ""));
         b.type = "button";
         b.append(iconEl(icon, ""), document.createTextNode(label));
         if (disabled) { b.disabled = true; b.title = disabledTitle || "Switch to edit mode to make changes"; }
+        else if (title) b.title = title;
         b.addEventListener("click", () => { onPick(); fn(); });
         return b;
     }

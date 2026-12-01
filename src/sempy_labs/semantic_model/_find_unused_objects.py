@@ -1436,6 +1436,16 @@ function render({ model, el }) {
         const data = model.get("data") || [];
         return data.filter((o) => view === "used" ? o.u > 0 : (view === "unused" ? o.u === 0 : true));
     }
+    function renderHighlightBtn() {
+        const hl = root.querySelector('[data-r="highlight"]');
+        if (!hl) return;
+        const which = view === "all" ? "all the listed" : `the ${view}`;
+        hl.classList.toggle("fuo-active", highlightOn);
+        hl.setAttribute("aria-pressed", String(highlightOn));
+        hl.title = highlightOn
+            ? "Highlighting the listed objects in the model tree. Click to turn it off."
+            : `Highlight ${which} objects in the model tree, so they stand out there.`;
+    }
     function sendHighlight() {
         const fn = hook("highlight");
         if (!fn) return;
@@ -1905,10 +1915,10 @@ function render({ model, el }) {
         const hl = root.querySelector('[data-r="highlight"]');
         if (hl) hl.addEventListener("click", () => {
             highlightOn = !highlightOn;
-            hl.classList.toggle("fuo-active", highlightOn);
-            hl.setAttribute("aria-pressed", String(highlightOn));
+            renderHighlightBtn();
             sendHighlight();
         });
+        renderHighlightBtn();
         renderSubtitle();
         renderToggle();
         renderTree();
@@ -1944,6 +1954,7 @@ function render({ model, el }) {
             view = v;
             renderToggle();
             renderTree();
+            renderHighlightBtn();
             sendHighlight();
         }));
     }
