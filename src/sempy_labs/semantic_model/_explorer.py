@@ -18952,48 +18952,6 @@ def _staged_view_files(
     return texts, count, comments_kept, current
 
 
-# Fabric times a notebook session out from the Livy endpoint on the session's
-# own host: the Livy server (PySpark) or the Jupyter proxy's Livy-compatible API
-# (Python notebooks). Only statements submitted through it and its reset-timeout
-# call count as activity; kernel/widget traffic doesn't. The native API of the
-# Python notebook proxy is the fallback.
-_FABRIC_SESSION_APIS = (
-    ("http://127.0.0.1:8998", "/sessions"),
-    ("http://127.0.0.1:8000", "/api/sessions"),
-)
-
-
-def _reset_fabric_session_timeout() -> int:
-    """Resets the idle timeout of the notebook's Fabric session(s); returns
-    how many were reset (0 outside a Fabric notebook)."""
-
-    import json
-    import urllib.request
-
-    def _call(method: str, url: str) -> bytes:
-        req = urllib.request.Request(url, method=method)
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            return resp.read()
-
-    for base, path in _FABRIC_SESSION_APIS:
-        try:
-            sessions = json.loads(_call("GET", base + path) or b"{}")
-        except Exception:
-            continue
-        reset = 0
-        for session in (sessions or {}).get("sessions") or []:
-            if not isinstance(session, dict) or session.get("id") is None:
-                continue
-            try:
-                _call("PUT", f"{base}{path}/{session['id']}/reset-timeout")
-                reset += 1
-            except Exception:
-                pass
-        if reset:
-            return reset
-    return 0
-
-
 def _keep_alive_ping() -> dict:
     """The kernel side of the explorer's keep-alive (every 5 minutes while it
     is on): resets the Fabric session's idle timeout. Returns the time it ran
@@ -19001,9 +18959,11 @@ def _keep_alive_ping() -> dict:
 
     import datetime
 
+    from sempy_labs._ui_components import reset_fabric_session_timeout
+
     return {
         "at": datetime.datetime.now().strftime("%H:%M:%S"),
-        "reset": _reset_fabric_session_timeout(),
+        "reset": reset_fabric_session_timeout(),
     }
 
 

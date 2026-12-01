@@ -1778,6 +1778,56 @@ def run_widget_task(target, args: Sequence = ()):
     return None
 
 
+# Fabric times a notebook session out from the Livy endpoint on the session's
+# own host: the Livy server (PySpark) or the Jupyter proxy's Livy-compatible API
+# (Python notebooks). Only statements submitted through it and its reset-timeout
+# call count as activity; kernel/widget traffic doesn't. The native API of the
+# Python notebook proxy is the fallback.
+_FABRIC_SESSION_APIS = (
+    ("http://127.0.0.1:8998", "/sessions"),
+    ("http://127.0.0.1:8000", "/api/sessions"),
+)
+
+
+def reset_fabric_session_timeout() -> int:
+    """Resets the idle timeout of the notebook's Fabric session(s).
+
+    Work started from a widget does not count as notebook activity, so a long
+    widget action must call this periodically to keep the session alive.
+
+    Returns
+    -------
+    int
+        The number of sessions reset (0 outside a Fabric notebook).
+    """
+
+    import json
+    import urllib.request
+
+    def _call(method: str, url: str) -> bytes:
+        req = urllib.request.Request(url, method=method)
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.read()
+
+    for base, path in _FABRIC_SESSION_APIS:
+        try:
+            sessions = json.loads(_call("GET", base + path) or b"{}")
+        except Exception:
+            continue
+        reset = 0
+        for session in (sessions or {}).get("sessions") or []:
+            if not isinstance(session, dict) or session.get("id") is None:
+                continue
+            try:
+                _call("PUT", f"{base}{path}/{session['id']}/reset-timeout")
+                reset += 1
+            except Exception:
+                pass
+        if reset:
+            return reset
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Workspace / semantic model picker data
 # ---------------------------------------------------------------------------

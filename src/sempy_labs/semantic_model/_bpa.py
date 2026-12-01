@@ -10,7 +10,7 @@ from sempy_labs._ui_components import (
     list_picker_datasets as _list_picker_datasets,
     list_picker_workspaces as _list_picker_workspaces,
     render_attribution_html as _ui_render_attribution_html,
-    run_widget_task as _run_widget_task,
+    reset_fabric_session_timeout as _reset_fabric_session_timeout,
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
@@ -19,6 +19,16 @@ from sempy_labs._ui_components import (
 # The maximum number of models a single bulk scan may target. Keeps the run time
 # and the comparison report readable.
 _MAX_BULK_MODELS = 10
+
+# An analysis runs as a series of short steps, each a separate widget message, so
+# the notebook can take the user's Cancel between them. This is how long a step
+# keeps evaluating rules before reporting progress.
+_SCAN_STEP_SECONDS = 0.5
+
+# Work started from a widget is not notebook activity, so Fabric could end the
+# session part-way through a long analysis. Its idle timeout is reset this often
+# while an analysis runs.
+_KEEP_ALIVE_SECONDS = 240
 
 
 _WIDGET_CSS = (
@@ -118,8 +128,14 @@ _WIDGET_CSS = (
     max-width: none; max-height: none; margin: 0; border: none; border-radius: 0; box-shadow: none; overflow-y: auto; }
 
 /* ---------------- Header ---------------- */
-.slls-bpa-header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
-.slls-bpa-titlewrap { display: flex; flex-direction: column; min-width: 0; }
+/* The right padding keeps the wrapping header clear of the pinned theme /
+   full-screen buttons (two 32px buttons and the gap between them). */
+.slls-bpa-header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap;
+    position: relative; min-height: 44px; padding-right: 84px; }
+.slls-bpa-head-pin { position: absolute; top: 0; right: 0; height: 44px; display: flex; align-items: center; gap: 8px; }
+/* Capped beside the 40px title icon, so a narrow header truncates the title
+   rather than wrapping it below the icon. */
+.slls-bpa-titlewrap { display: flex; flex-direction: column; min-width: 0; max-width: calc(100% - 52px); }
 .slls-bpa-head-spacer { flex: 1 1 auto; }
 .slls-bpa-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.15; display: flex; align-items: center; gap: 10px; }
 .slls-bpa-title-icon {
@@ -563,6 +579,15 @@ _WIDGET_CSS = (
 )
 _WIDGET_CSS += _ui_scoped_header_css(".slls-bpa")
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-bpa")
+# The shared press feedback shrinks a button about its centre. On a full-width
+# row that pulls the edges (the caret / severity icon) out from under the
+# pointer, so the press and release land on different elements and the click
+# is lost. These rows keep the darkening but not the shrink.
+_WIDGET_CSS += """
+.slls-bpa button.slls-bpa-group-toggle:not(:disabled):active,
+.slls-bpa button.slls-bpa-tree-head:not(:disabled):active,
+.slls-bpa button.slls-bpa-bulk-row:not(:disabled):active { transform: none; }
+"""
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-bpa")
 
 
@@ -1088,11 +1113,7 @@ function render({ model, el }) {
         };
     }
 
-    // Set while a scan is the action in flight, so that quick background calls
-    // (loading models, loading rules) do not raise the progress bar.
-    let scanRunning = false;
     function runAction(action, extra) {
-        scanRunning = action === "run_scan" || action === "run_bulk";
         model.set("pending_action", Object.assign({ action }, extra || {}));
         model.set("run", (model.get("run") || 0) + 1);
         model.save_changes();
@@ -1191,7 +1212,12 @@ function render({ model, el }) {
     });
     model.on("change:dark_mode", renderThemeBtn);
     renderThemeBtn();
-    header.appendChild(themeBtn);
+    // The theme and full-screen buttons are pinned to the top-right corner, so
+    // they stay there however narrow the analyzer is and the rest wraps.
+    const headPin = document.createElement("div");
+    headPin.className = "slls-bpa-head-pin";
+    header.appendChild(headPin);
+    headPin.appendChild(themeBtn);
 
     // ------------------------------------------------------------------
     // Fullscreen
@@ -1252,7 +1278,7 @@ function render({ model, el }) {
         else if (fsMode) setFullscreen(false);
     }
     renderFullscreenBtn();
-    header.appendChild(fullscreenBtn);
+    headPin.appendChild(fullscreenBtn);
 
     // Sits directly under the header and holds the staged-fixes pill.
     const topSlot = document.createElement("div");
@@ -1295,13 +1321,168 @@ function render({ model, el }) {
             setStatus(s.message || "", s.kind);
         }
     });
+    // ------------------------------------------------------------------
+    // Analyses
+    // An analysis runs in the notebook as a series of short steps. Each progress
+    // report is answered with the next step, or with a cancel, so the notebook
+    // receives the user's Cancel between two steps. The frontend therefore always
+    // knows whether an analysis is running, and never waits on the notebook
+    // forever: when it stops responding (e.g. its session ended) the analysis
+    // can be abandoned.
+    // ------------------------------------------------------------------
+    const SCAN_RESEND_MS = 15000;   // silence before the last message is resent
+    const SCAN_STALL_MS = 45000;    // silence before the user is told
+    const SCAN_CANCEL_MS = 6000;    // silence after Cancel before giving up waiting
+    const SCAN_SESSION_MS = 4000;   // silence after the connection dropped
+    let scan = null;
+    let scanTimer = null;
+    let scanCounter = 0;
+    // Analyses given up on, whose late progress reports are answered with a cancel.
+    const abandonedScans = new Set();
+    // Set when an analysis was given up on while the notebook was still busy, so
+    // the analyzer is usable again before the notebook catches up.
+    let busyReleased = false;
+
+    function isBusy() {
+        return scan !== null || (model.get("busy") === true && !busyReleased);
+    }
+    function renderBusy() {
+        root.classList.toggle("slls-bpa-busy", isBusy());
+    }
     model.on("change:busy", () => {
-        if (model.get("busy") === true) root.classList.add("slls-bpa-busy");
-        else root.classList.remove("slls-bpa-busy");
+        if (model.get("busy") !== true) busyReleased = false;
+        renderBusy();
     });
 
+    function sendScanMessage(action, extra) {
+        scan.lastMessage = [action, extra];
+        scan.activeAt = Date.now();
+        runAction(action, extra);
+    }
+
+    function startScan(action, extra, label) {
+        if (scan) abandonScan();
+        scanCounter += 1;
+        const job = `${Date.now().toString(36)}-${scanCounter}-${Math.random().toString(36).slice(2, 8)}`;
+        scan = {
+            job,
+            label: label || "",
+            progress: null,
+            seq: null,
+            activeAt: 0,
+            resentAt: 0,
+            cancelling: false,
+            cancelAt: 0,
+            stalled: false,
+            disconnectedAt: 0,
+        };
+        busyReleased = false;
+        sendScanMessage(action, Object.assign({ job }, extra));
+        if (scanTimer === null) scanTimer = window.setInterval(checkScan, 1000);
+        renderBusy();
+        renderProgress();
+    }
+
+    function endScan() {
+        scan = null;
+        if (scanTimer !== null) { window.clearInterval(scanTimer); scanTimer = null; }
+        renderBusy();
+        renderProgress();
+    }
+
+    function abandonScan() {
+        if (!scan) return;
+        abandonedScans.add(scan.job);
+        if (model.get("busy") === true) busyReleased = true;
+        endScan();
+    }
+
+    function cancelScan() {
+        if (!scan || scan.cancelling) return;
+        scan.cancelling = true;
+        scan.cancelAt = Date.now();
+        // Sent right away: the notebook handles it as soon as the step in
+        // progress is done, and keeps whatever the analysis found so far.
+        sendScanMessage("scan_cancel", { job: scan.job });
+        renderProgress();
+    }
+
+    function onScanProgress() {
+        const p = model.get("progress") || {};
+        if (!p.job) return;
+        if (scan && p.job === scan.job) {
+            scan.stalled = false;
+            scan.activeAt = Date.now();
+            if (p.ended) { endScan(); return; }
+            if (p.seq !== scan.seq) {
+                scan.seq = p.seq;
+                scan.progress = p;
+                if (!scan.cancelling) sendScanMessage("scan_step", { job: scan.job, seq: p.seq });
+            }
+            renderProgress();
+        } else if (abandonedScans.has(p.job)) {
+            if (p.ended) abandonedScans.delete(p.job);
+            else runAction("scan_cancel", { job: p.job });
+        }
+    }
+    model.on("change:progress", onScanProgress);
+
+    // The notebook's kernel, when the host exposes it (JupyterLab, VS Code).
+    function kernelGone() {
+        try {
+            const manager = model.widget_manager;
+            const kernel = manager && manager.kernel;
+            if (!kernel) return false;
+            if (kernel.isDisposed) return true;
+            return ["dead", "restarting", "autorestarting"].indexOf(kernel.status) >= 0;
+        } catch (e) {
+            return false;
+        }
+    }
+    model.on("comm_live_update", () => {
+        if (scan) scan.disconnectedAt = Date.now();
+    });
+
+    function checkScan() {
+        if (!scan) return;
+        const now = Date.now();
+        const silent = now - scan.activeAt;
+        const sessionLost = kernelGone()
+            || (scan.disconnectedAt && scan.activeAt <= scan.disconnectedAt
+                && now - scan.disconnectedAt > SCAN_SESSION_MS);
+        if (sessionLost) {
+            abandonScan();
+            setStatus(
+                "The notebook session ended, so the analysis stopped. Run the cell again to restart the analyzer.",
+                "error",
+            );
+            return;
+        }
+        if (scan.cancelling) {
+            if (now - scan.cancelAt > SCAN_CANCEL_MS && silent > SCAN_CANCEL_MS) {
+                abandonScan();
+                setStatus(
+                    "Analysis cancelled. The notebook is not responding; if its session has ended, run the cell again.",
+                    "info",
+                );
+            }
+            return;
+        }
+        if (silent > SCAN_RESEND_MS && now - scan.resentAt > SCAN_RESEND_MS) {
+            // The reply may have been lost: the message is resent. The notebook
+            // ignores it if it already handled it, and reports its progress again.
+            scan.resentAt = now;
+            runAction(scan.lastMessage[0], scan.lastMessage[1]);
+        }
+        const stalled = silent > SCAN_STALL_MS;
+        if (stalled !== scan.stalled) {
+            scan.stalled = stalled;
+            renderProgress();
+        }
+    }
+
     // ------------------------------------------------------------------
-    // Scan progress (multi-model runs)
+    // Scan progress
     // ------------------------------------------------------------------
     const progress = document.createElement("div");
     progress.className = "slls-bpa-progress";
@@ -1316,11 +1497,14 @@ function render({ model, el }) {
     const cancelRunBtn = makeButton("Cancel", "slls-bpa-btn-sm slls-bpa-progress-cancel", ICON.close);
     cancelRunBtn.title = "Stop the analysis";
     cancelRunBtn.addEventListener("click", () => {
-        // The scan stops at its next checkpoint and keeps whatever it has found.
-        cancelRunBtn.disabled = true;
-        cancelRunBtn.lastChild.textContent = "Cancelling\u2026";
-        model.set("cancel_requested", true);
-        model.save_changes();
+        if (!scan) return;
+        // Waiting on a notebook which stopped responding is pointless.
+        if (scan.stalled) {
+            abandonScan();
+            setStatus("Analysis cancelled.", "info");
+            return;
+        }
+        cancelScan();
     });
     progressHead.appendChild(cancelRunBtn);
     progress.appendChild(progressHead);
@@ -1329,49 +1513,62 @@ function render({ model, el }) {
     const progressFill = document.createElement("div");
     progressFill.className = "slls-bpa-progress-fill";
     progressFill.setAttribute("role", "progressbar");
+    progressFill.setAttribute("aria-valuemin", "0");
+    progressFill.setAttribute("aria-valuemax", "100");
     progressTrack.appendChild(progressFill);
     progress.appendChild(progressTrack);
     root.appendChild(progress);
 
     function renderProgress() {
-        const p = model.get("progress") || {};
-        const total = Number(p.total) || 0;
-        const running = scanRunning && model.get("busy") === true;
-        if (!total && !running) {
+        if (!scan) {
             progress.classList.remove("show");
             return;
         }
         progress.classList.add("show");
-        if (!total) {
-            // A single model, or a run that has not reported a step count yet:
-            // there is nothing to count, so the bar just sweeps.
-            progressLabel.textContent = p.current
-                ? `Analyzing ${p.current}\u2026`
-                : "Analyzing\u2026";
+        cancelRunBtn.disabled = scan.cancelling;
+        cancelRunBtn.lastChild.textContent = scan.cancelling ? "Cancelling\u2026" : "Cancel";
+
+        const p = scan.progress || {};
+        const name = p.current || scan.label;
+        const models = Number(p.model_total) || 0;
+        const index = Math.min(Number(p.model_index) || 0, models);
+        const rules = Number(p.rule_total) || 0;
+        const ruleShare = rules ? Math.min(Number(p.rule_done) || 0, rules) / rules : 0;
+        const bulk = p.bulk === true || models > 1;
+
+        if (scan.cancelling) {
+            progressLabel.textContent = "Cancelling the analysis\u2026";
+        } else if (scan.stalled) {
+            progressLabel.textContent = "Waiting for the notebook to respond\u2026";
+        } else if (p.phase === "scanning") {
+            progressLabel.textContent = name ? `Analyzing ${name}\u2026` : "Analyzing\u2026";
+        } else {
+            progressLabel.textContent = name ? `Connecting to ${name}\u2026` : "Starting the analysis\u2026";
+        }
+
+        let share = null;
+        if (bulk && models) {
+            share = (index + ruleShare) / models;
+            progressCount.textContent = `${Math.min(index + 1, models)} of ${models}`;
+        } else if (p.phase === "scanning" && rules) {
+            share = ruleShare;
+            progressCount.textContent = `${Math.round(share * 100)}%`;
+        } else {
             progressCount.textContent = "";
+        }
+
+        if (share === null) {
+            // Nothing to measure yet (connecting to the model): the bar sweeps.
             progressFill.classList.add("slls-bpa-progress-pending");
             progressFill.style.width = "";
+            progressFill.removeAttribute("aria-valuenow");
             return;
         }
-        const done = Math.min(Number(p.done) || 0, total);
         progressFill.classList.remove("slls-bpa-progress-pending");
-        progressLabel.textContent = p.current
-            ? `Analyzing ${p.current}\u2026`
-            : "Analyzing semantic models\u2026";
-        progressCount.textContent = `${done} of ${total}`;
-        progressFill.style.width = `${Math.round((done / total) * 100)}%`;
-        progressFill.setAttribute("aria-valuenow", String(done));
-        progressFill.setAttribute("aria-valuemin", "0");
-        progressFill.setAttribute("aria-valuemax", String(total));
+        const pct = Math.round(share * 100);
+        progressFill.style.width = `${pct}%`;
+        progressFill.setAttribute("aria-valuenow", String(pct));
     }
-    model.on("change:progress", renderProgress);
-    model.on("change:busy", () => {
-        if (model.get("busy") === true) {
-            cancelRunBtn.disabled = false;
-            cancelRunBtn.lastChild.textContent = "Cancel";
-        }
-        renderProgress();
-    });
 
     // ==================================================================
     // SELECT SCREEN
@@ -1752,18 +1949,18 @@ function render({ model, el }) {
         closeSelectPicker();
         resetFilters();
         if (bulkMode) {
-            runAction("run_bulk", {
+            startScan("run_bulk", {
                 targets: [...bulkSelection.values()],
                 disabled_rules: [...disabledRules],
             });
         } else {
-            runAction("run_scan", {
+            startScan("run_scan", {
                 workspace_id: wsSelect.value,
                 workspace_name: wsSelect.label,
                 dataset_id: dsSelect.value,
                 dataset_name: dsSelect.label,
                 disabled_rules: [...disabledRules],
-            });
+            }, dsSelect.label);
         }
     }
 
@@ -2273,18 +2470,18 @@ function render({ model, el }) {
         resetFilters();
         const screen = model.get("screen");
         if (screen === "bulk") {
-            runAction("run_bulk", {
+            startScan("run_bulk", {
                 targets: [...bulkSelection.values()],
                 disabled_rules: [...disabledRules],
             });
         } else {
-            runAction("run_scan", {
+            startScan("run_scan", {
                 workspace_id: model.get("workspace_id"),
                 workspace_name: model.get("workspace_name"),
                 dataset_id: model.get("dataset_id"),
                 dataset_name: model.get("dataset_name"),
                 disabled_rules: [...disabledRules],
-            });
+            }, model.get("dataset_name"));
         }
     }
 
@@ -3679,6 +3876,7 @@ function render({ model, el }) {
     renderWorkspaces();
     renderDatasets();
     updateSelectState();
+    renderBusy();
     renderProgress();
     renderStaged();
     activeViolations = model.get("violations") || [];
@@ -3687,8 +3885,17 @@ function render({ model, el }) {
     // The workspace / semantic model lists are fetched after this first render
     // (through the run/observe channel) so that the widget appears immediately
     // instead of waiting for the tenant workspace list.
+    // The rules are part of the initial state; they are requested along with
+    // the lists only if they did not arrive. One action is sent, as two sent
+    // back-to-back can be merged into one by the widget messaging.
+    const needRules = (model.get("rules") || []).length === 0;
     if ((model.get("workspaces") || []).length === 0) {
-        runAction("load_lists", { workspace_id: model.get("workspace_id") || "" });
+        runAction("load_lists", {
+            workspace_id: model.get("workspace_id") || "",
+            include_rules: needRules,
+        });
+    } else if (needRules) {
+        runAction("load_rules", {});
     }
 }
 export default { render };
@@ -3887,13 +4094,16 @@ def bpa(
 
     import pandas as pd
     import sempy.fabric as fabric
+    import collections
     import threading
+    import time
 
     from sempy_labs._helper_functions import (
         resolve_workspace_name_and_id,
         resolve_dataset_name_and_id,
     )
     from sempy_labs.semantic_model._bpa_engine import (
+        ModelScan,
         RuleTranslator,
         apply_fixes,
         normalize_rules,
@@ -3979,8 +4189,8 @@ def bpa(
         defaults = _default_rules(workspace_id, dataset_id)
         return normalize_rules(ruleset["custom"], defaults)
 
-    # Building the catalog initializes the Analysis Services client, which is slow.
-    # It is warmed after display so opening the rule editor does not pay that cost.
+    # Building the catalog is cheap: the rule predicates only load the Analysis
+    # Services client once they are evaluated.
     _catalog_cache = {}
     _catalog_lock = threading.Lock()
 
@@ -4002,19 +4212,6 @@ def bpa(
             rules = _build_rules(workspace_id, dataset_id)
             rules_cache[key] = rules
         return rules
-
-    def _cancelled():
-        """
-        Reports whether the user asked to stop the run that is in progress.
-
-        This only sees a cancel request on hosts which deliver comm messages while
-        a cell is executing. Deliberately no attempt is made to pump the kernel's
-        event loop from here: doing so blocks waiting for the next message, which
-        hangs the run and can re-enter the action handler.
-        """
-
-        widget = _widget_ref.get("value")
-        return bool(widget is not None and widget.cancel_requested)
 
     def _translation_defaults(rules=None):
         """
@@ -4042,13 +4239,8 @@ def bpa(
             # The connection is read-only, so the annotations are never saved.
             if extended:
                 tom.set_vertipaq_annotations()
-            violations = scan_model(
-                tom, rules, disabled_rules, should_cancel=_cancelled
-            )
+            violations = scan_model(tom, rules, disabled_rules)
         return translator.localize_violations(violations, _translation_defaults(rules))
-
-    # Set once the widget exists; the dataframe path below runs without one.
-    _widget_ref = {}
 
     _VIOLATION_COLUMNS = [
         "Category",
@@ -4188,18 +4380,21 @@ def bpa(
         pending_action = traitlets.Dict().tag(sync=True)
         run = traitlets.Int(0).tag(sync=True)
         busy = traitlets.Bool(False).tag(sync=True)
-        cancel_requested = traitlets.Bool(False).tag(sync=True)
         dark_mode = traitlets.Bool(False).tag(sync=True)
         language = traitlets.Unicode("").tag(sync=True)
         languages = traitlets.List().tag(sync=True)
         ui_strings = traitlets.Dict().tag(sync=True)
 
-    # Rule metadata for the editor. When the defaults are used it is loaded on
-    # demand (see the "load_rules" action) so that nothing expensive happens before
-    # the workspace picker is on screen.
+    # Rule metadata for the rule editor and the rule count. It is cheap to build,
+    # so it is part of the initial widget state: an update sent while the widget
+    # is first rendering can be lost on some hosts.
     _initial_disabled = []
     if rules is None:
-        _initial_rules = []
+        try:
+            _initial_rules = _rules_payload(normalize_rules(None, _catalog()))
+        except Exception:
+            # Loaded on demand instead (see the "load_rules" action).
+            _initial_rules = []
     elif isinstance(rules, pd.DataFrame):
         _initial_rules = _rules_payload(rules)
     else:
@@ -4233,23 +4428,13 @@ def bpa(
         languages=_language_options(translator.language),
         ui_strings=ui_strings(translator.language),
     )
-    _widget_ref["value"] = widget
 
     def _handle_load_rules(payload):
         if widget.rules:
+            # Resent, so a frontend which missed the rules receives them.
+            widget.send_state("rules")
             return
         widget.rules = _rules_payload(normalize_rules(ruleset["custom"], _catalog()))
-
-    def _warm_rule_editor_rules():
-        """Builds and publishes rule metadata without blocking initial display."""
-
-        try:
-            payload = _rules_payload(normalize_rules(ruleset["custom"], _catalog()))
-            if not widget.rules:
-                widget.rules = payload
-        except Exception:
-            # The on-demand action reports failures if the editor is opened.
-            pass
 
     def _handle_list_datasets(payload):
         widget.datasets = _list_datasets_payload(payload.get("workspace_id"))
@@ -4257,6 +4442,12 @@ def bpa(
     def _handle_load_lists(payload):
         """Initial (deferred) load of the workspace and semantic model lists."""
 
+        if payload.get("include_rules"):
+            try:
+                _handle_load_rules(payload)
+            except Exception:
+                # Reported when the rule editor asks for them again.
+                pass
         workspace_id = str(payload.get("workspace_id") or "")
         if workspace_id:
             # The current workspace and its models are published first, so a
@@ -4293,31 +4484,172 @@ def bpa(
             "kind": "success",
         }
 
-    def _handle_run_scan(payload):
-        workspace_id = payload.get("workspace_id") or widget.workspace_id
-        dataset_id = payload.get("dataset_id") or widget.dataset_id
-        if not dataset_id:
+    # ------------------------------------------------------------------
+    # Analyses
+    # ------------------------------------------------------------------
+    # An analysis is a job which the frontend advances one short step at a time
+    # ("scan_step"), each step being a separate widget message. The notebook
+    # handles one message at a time, so this is what lets it receive the user's
+    # Cancel ("scan_cancel") while an analysis runs. The frontend names each job
+    # so that a repeated or late message never touches another analysis.
+    _job = {"value": None}
+    _keep_alive = {"at": 0.0}
+
+    def _keep_session_alive(force=False):
+        now = time.monotonic()
+        if not force and now - _keep_alive["at"] < _KEEP_ALIVE_SECONDS:
+            return
+        _keep_alive["at"] = now
+        try:
+            _reset_fabric_session_timeout()
+        except Exception:
+            pass
+
+    def _publish_progress(job):
+        job["seq"] += 1
+        scan = job["scan"]
+        widget.progress = {
+            "job": job["id"],
+            "seq": job["seq"],
+            "bulk": job["bulk"],
+            "phase": "scanning" if scan is not None else "connecting",
+            "current": job["targets"][job["index"]]["dataset_name"],
+            "model_index": job["index"],
+            "model_total": len(job["targets"]),
+            "rule_done": scan.done if scan is not None else 0,
+            "rule_total": scan.total if scan is not None else 0,
+        }
+
+    def _close_connection(job):
+        stack, job["stack"] = job["stack"], None
+        job["scan"] = None
+        if stack is not None:
+            try:
+                stack.close()
+            except Exception:
+                pass
+
+    def _report_ended(job_id):
+        ended = {"job": job_id, "ended": True}
+        if widget.progress == ended:
+            # Sent again: the frontend may have missed it.
+            widget.send_state("progress")
+        else:
+            widget.progress = ended
+
+    def _end_job(job_id):
+        """Discards the analysis in progress and tells the frontend it is over."""
+
+        job = _job["value"]
+        _job["value"] = None
+        if job is not None:
+            _close_connection(job)
+        if job_id:
+            _report_ended(job_id)
+
+    def _target_entry(target):
+        return {
+            "workspace_id": str(target.get("workspace_id") or ""),
+            "workspace_name": str(target.get("workspace_name") or ""),
+            "dataset_id": str(target.get("dataset_id") or ""),
+            "dataset_name": str(target.get("dataset_name") or ""),
+            "violations": [],
+            "error": "",
+        }
+
+    def _start_job(payload, targets, bulk):
+        previous = _job["value"]
+        if previous is not None:
+            _end_job(None)
+        job_id = str(payload.get("job") or "")
+        _job["value"] = {
+            "id": job_id,
+            "seq": 0,
+            "bulk": bulk,
+            "targets": [_target_entry(t) for t in targets],
+            "disabled_rules": payload.get("disabled_rules"),
+            "index": 0,
+            "results": [],
+            "rules": None,
+            "scan": None,
+            "stack": None,
+        }
+        _keep_session_alive(force=True)
+        _publish_progress(_job["value"])
+
+    def _connect_target(job):
+        """Opens the current model and prepares its scan; the slowest step."""
+
+        import contextlib
+
+        entry = job["targets"][job["index"]]
+        stack = contextlib.ExitStack()
+        try:
+            rules = _rules_for(entry["workspace_id"], entry["dataset_id"])
+            tom = stack.enter_context(
+                _connect(entry["dataset_id"], entry["workspace_id"], True)
+            )
+            # The connection is read-only, so the annotations are never saved.
+            if extended:
+                tom.set_vertipaq_annotations()
+            job["rules"] = rules
+            job["stack"] = stack
+            job["scan"] = ModelScan(tom, rules, job["disabled_rules"])
+        except Exception as e:
+            stack.close()
+            if not job["bulk"]:
+                raise
+            entry["error"] = f"Could not analyze this model: {e}"
+            _finish_target(job)
+
+    def _finish_target(job):
+        entry = job["targets"][job["index"]]
+        scan = job["scan"]
+        if scan is not None:
+            entry["violations"] = translator.localize_violations(
+                scan.violations(), _translation_defaults(job["rules"])
+            )
+        _close_connection(job)
+        job["results"].append(entry)
+        job["index"] += 1
+
+    def _complete_job(job, cancelled):
+        # A cancelled scan keeps the violations it found before it was stopped.
+        if cancelled and job["scan"] is not None and job["scan"].done > 0:
+            _finish_target(job)
+        _end_job(job["id"])
+        results = job["results"]
+        total = len(job["targets"])
+
+        if not results:
+            widget.status = {"message": "Analysis cancelled.", "kind": "info"}
+            return
+
+        if job["bulk"]:
+            widget.bulk_results = results
+            widget.screen = "bulk"
+            widget.render_token += 1
+            total_violations = sum(len(r["violations"]) for r in results)
             widget.status = {
-                "message": "Select a semantic model to analyze.",
-                "kind": "error",
+                "message": (
+                    ("Analysis cancelled after " if cancelled else "Analyzed ")
+                    + f"{len(results)} of {total} semantic model(s); "
+                    f"{total_violations} violation(s) found."
+                ),
+                "kind": "info",
             }
             return
 
-        widget.workspace_id = str(workspace_id)
-        widget.workspace_name = str(
-            payload.get("workspace_name") or widget.workspace_name
-        )
-        widget.dataset_id = str(dataset_id)
-        widget.dataset_name = str(payload.get("dataset_name") or widget.dataset_name)
-        widget.progress = {"done": 0, "total": 0, "current": widget.dataset_name}
-
-        violations = _scan(workspace_id, dataset_id, payload.get("disabled_rules"))
-        widget.progress = {}
-        widget.violations = violations
+        entry = results[0]
+        widget.workspace_id = entry["workspace_id"]
+        widget.workspace_name = entry["workspace_name"]
+        widget.dataset_id = entry["dataset_id"]
+        widget.dataset_name = entry["dataset_name"]
+        widget.violations = entry["violations"]
         widget.fix_preview = {}
         widget.screen = "results"
         widget.render_token += 1
-        if widget.cancel_requested:
+        if cancelled:
             widget.status = {
                 "message": (
                     "Analysis cancelled; showing the violations found before it "
@@ -4326,60 +4658,103 @@ def bpa(
                 "kind": "info",
             }
 
+    def _resume_job(payload):
+        """
+        Handles a repeated start message: the frontend resends it when no progress
+        arrived in time, in case the reply was lost.
+        """
+
+        job = _job["value"]
+        job_id = str(payload.get("job") or "")
+        if job_id and job is not None and job["id"] == job_id:
+            widget.send_state("progress")
+            return True
+        return False
+
+    def _handle_run_scan(payload):
+        if _resume_job(payload):
+            return
+        workspace_id = payload.get("workspace_id") or widget.workspace_id
+        dataset_id = payload.get("dataset_id") or widget.dataset_id
+        if not dataset_id:
+            _end_job(str(payload.get("job") or ""))
+            widget.status = {
+                "message": "Select a semantic model to analyze.",
+                "kind": "error",
+            }
+            return
+
+        target = {
+            "workspace_id": workspace_id,
+            "workspace_name": payload.get("workspace_name") or widget.workspace_name,
+            "dataset_id": dataset_id,
+            "dataset_name": payload.get("dataset_name") or widget.dataset_name,
+        }
+        _start_job(payload, [target], bulk=False)
+
     def _handle_run_bulk(payload):
+        if _resume_job(payload):
+            return
         targets = payload.get("targets") or []
         if not targets:
+            _end_job(str(payload.get("job") or ""))
             widget.status = {
                 "message": "Add at least one semantic model to analyze.",
                 "kind": "error",
             }
             return
 
-        targets = targets[:_MAX_BULK_MODELS]
-        disabled_rules = payload.get("disabled_rules")
-        total = len(targets)
-        results = []
-        for index, target in enumerate(targets):
-            if _cancelled():
-                break
-            entry = {
-                "workspace_id": str(target.get("workspace_id") or ""),
-                "workspace_name": str(target.get("workspace_name") or ""),
-                "dataset_id": str(target.get("dataset_id") or ""),
-                "dataset_name": str(target.get("dataset_name") or ""),
-                "violations": [],
-                "error": "",
-            }
-            # Reported before the scan so the progress bar names the model
-            # currently being analyzed.
-            widget.progress = {
-                "done": index,
-                "total": total,
-                "current": entry["dataset_name"],
-            }
-            try:
-                entry["violations"] = _scan(
-                    entry["workspace_id"], entry["dataset_id"], disabled_rules
-                )
-            except Exception as e:
-                entry["error"] = f"Could not analyze this model: {e}"
-            results.append(entry)
+        _start_job(payload, targets[:_MAX_BULK_MODELS], bulk=True)
 
-        widget.progress = {"done": total, "total": total, "current": ""}
-        widget.bulk_results = results
-        widget.screen = "bulk"
-        widget.render_token += 1
-        widget.progress = {}
-        total_violations = sum(len(r["violations"]) for r in results)
-        cancelled = widget.cancel_requested
-        widget.status = {
-            "message": (
-                ("Analysis cancelled after " if cancelled else "Analyzed ")
-                + f"{len(results)} of {total} semantic model(s); "
-                f"{total_violations} violation(s) found."
-            ),
-            "kind": "info",
-        }
+    def _handle_scan_step(payload):
+        job = _job["value"]
+        job_id = str(payload.get("job") or "")
+        if job is None or job["id"] != job_id:
+            # The analysis is over (or the notebook restarted): say so, so that
+            # the frontend stops waiting for it.
+            if job_id:
+                _report_ended(job_id)
+            return
+        if payload.get("seq") != job["seq"]:
+            # A step which was already taken (the message was resent): the
+            # progress is sent again, unchanged, in case its reply was lost.
+            widget.send_state("progress")
+            return
+
+        _keep_session_alive()
+        deadline = time.monotonic() + _SCAN_STEP_SECONDS
+        targets = job["targets"]
+        while job["index"] < len(targets):
+            if job["scan"] is None:
+                _connect_target(job)
+                if job["scan"] is not None:
+                    # Connecting is slow: report it before evaluating any rule.
+                    break
+            else:
+                scan = job["scan"]
+                # At least one rule per step, so every step makes progress.
+                scan.evaluate_next_rule()
+                while not scan.finished and time.monotonic() < deadline:
+                    scan.evaluate_next_rule()
+                if not scan.finished:
+                    break
+                _finish_target(job)
+            if time.monotonic() >= deadline:
+                break
+
+        if job["index"] >= len(targets):
+            _complete_job(job, cancelled=False)
+        else:
+            _publish_progress(job)
+
+    def _handle_scan_cancel(payload):
+        job = _job["value"]
+        job_id = str(payload.get("job") or "")
+        if job is None or job["id"] != job_id:
+            if job_id:
+                _report_ended(job_id)
+            return
+        _complete_job(job, cancelled=True)
 
     def _handle_preview_fix(payload):
         rule_name = payload.get("rule_name")
@@ -4596,9 +4971,9 @@ def bpa(
         "run_bulk": _handle_run_bulk,
         "preview_fix": _handle_preview_fix,
         "apply_staged_fixes": _handle_apply_staged_fixes,
+        "scan_step": _handle_scan_step,
+        "scan_cancel": _handle_scan_cancel,
     }
-
-    _running = [False]
 
     # Lightweight lookups which fill a picker in the background: they must not
     # dim / block the user interface.
@@ -4608,32 +4983,58 @@ def bpa(
         "load_workspace_datasets",
         "load_rules",
     }
+    _job_actions = {"run_scan", "run_bulk", "scan_step", "scan_cancel"}
+
+    def _dispatch(payload):
+        action = payload.get("action")
+        background = action in _background_actions
+        if not background:
+            widget.busy = True
+            if action not in ("scan_step", "scan_cancel"):
+                widget.status = {}
+        try:
+            handlers[action](payload)
+        except Exception as e:
+            if action in _job_actions:
+                job = _job["value"]
+                _end_job(
+                    job["id"] if job is not None else str(payload.get("job") or "")
+                )
+            widget.status = {"message": f"Error: {e}", "kind": "error"}
+        finally:
+            if not background:
+                # Stays busy between the steps of an analysis.
+                widget.busy = _job["value"] is not None
+
+    # Actions are handled one after the other, in the order they arrive. Some
+    # hosts deliver a widget message while another is still being handled (from
+    # inside it, or on another thread); such a message is queued and handled
+    # next, never dropped, so no action is left waiting for a reply.
+    _queue = collections.deque()
+    _queue_lock = threading.Lock()
+    _draining = [False]
 
     def _on_run(_change):
         payload = dict(widget.pending_action or {})
-        action = payload.get("action")
-        handler = handlers.get(action)
-        if handler is None:
+        if payload.get("action") not in handlers:
             return
-        # A handler must never be entered from inside another one, otherwise the
-        # busy state and the traitlet updates interleave.
-        if _running[0]:
-            return
-
-        background = action in _background_actions
-        _running[0] = True
-        if not background:
-            widget.busy = True
-            widget.status = {}
-        widget.cancel_requested = False
+        with _queue_lock:
+            _queue.append(payload)
+            if _draining[0]:
+                return
+            _draining[0] = True
         try:
-            handler(payload)
-        except Exception as e:
-            widget.status = {"message": f"Error: {e}", "kind": "error"}
-        finally:
-            widget.busy = False
-            widget.cancel_requested = False
-            _running[0] = False
+            while True:
+                with _queue_lock:
+                    if not _queue:
+                        _draining[0] = False
+                        return
+                    payload = _queue.popleft()
+                _dispatch(payload)
+        except BaseException:
+            with _queue_lock:
+                _draining[0] = False
+            raise
 
     widget.observe(_on_run, names=["run"])
 
@@ -4645,5 +5046,3 @@ def bpa(
             widget.status = {"message": f"Error: {e}", "kind": "error"}
 
     display(widget)
-    if not widget.rules:
-        _run_widget_task(_warm_rule_editor_rules)

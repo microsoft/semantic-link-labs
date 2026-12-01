@@ -709,19 +709,69 @@ def scan_model(
         type, object name, description and url.
     """
 
-    disabled = set(disabled_rule_ids or [])
-    violations: List[dict] = []
-
-    if tom.model.Tables.Count == 0:
-        return violations
-
-    for _, r in rules.iterrows():
+    scan = ModelScan(tom, rules, disabled_rule_ids)
+    while not scan.finished:
         if should_cancel is not None and should_cancel():
             break
-        rule_name = str(r["Rule Name"])
-        if _rule_id(rule_name) in disabled:
-            continue
+        scan.evaluate_next_rule()
+    return scan.violations()
 
+
+class ModelScan:
+    """
+    A scan of a connected semantic model which is evaluated one rule at a time, so
+    that the caller can report progress and stop between rules.
+
+    Parameters
+    ----------
+    tom : TOMWrapper
+        A connected semantic model.
+    rules : pandas.DataFrame
+        A rules dataframe in the shape produced by
+        :func:`sempy_labs.model_bpa_rules`.
+    disabled_rule_ids : Iterable[str], default=None
+        Rule ids (see :func:`rules_payload`) which should be skipped.
+    """
+
+    def __init__(
+        self,
+        tom,
+        rules: pd.DataFrame,
+        disabled_rule_ids: Optional[Iterable[str]] = None,
+    ):
+        disabled = set(disabled_rule_ids or [])
+        self._tom = tom
+        self._found: List[dict] = []
+        self._rules = []
+        if tom.model.Tables.Count > 0:
+            self._rules = [
+                r
+                for _, r in rules.iterrows()
+                if _rule_id(str(r["Rule Name"])) not in disabled
+            ]
+        self.done = 0
+
+    @property
+    def total(self) -> int:
+        """The number of rules the scan evaluates."""
+
+        return len(self._rules)
+
+    @property
+    def finished(self) -> bool:
+        """Whether every rule has been evaluated."""
+
+        return self.done >= len(self._rules)
+
+    def evaluate_next_rule(self) -> None:
+        """Evaluates the next rule against every object in its scope."""
+
+        if self.finished:
+            return
+        r = self._rules[self.done]
+        self.done += 1
+        tom = self._tom
+        rule_name = str(r["Rule Name"])
         expression = r["Expression"]
         scopes = r["Scope"]
         if isinstance(scopes, str):
@@ -739,7 +789,7 @@ def scan_model(
                     continue
                 if not hit:
                     continue
-                violations.append(
+                self._found.append(
                     {
                         "category": str(r["Category"]),
                         "ruleName": rule_name,
@@ -753,17 +803,19 @@ def scan_model(
                     }
                 )
 
-    violations.sort(
-        key=lambda v: (
-            SEVERITY_ORDER.get(v["severity"], 9),
-            CATEGORY_ORDER.get(v["category"], 99),
-            v["ruleName"].lower(),
-            v["objectType"].lower(),
-            v["objectName"].lower(),
-        )
-    )
+    def violations(self) -> List[dict]:
+        """The violations found so far, sorted by severity, category and rule."""
 
-    return violations
+        return sorted(
+            self._found,
+            key=lambda v: (
+                SEVERITY_ORDER.get(v["severity"], 9),
+                CATEGORY_ORDER.get(v["category"], 99),
+                v["ruleName"].lower(),
+                v["objectType"].lower(),
+                v["objectName"].lower(),
+            ),
+        )
 
 
 def _violating_objects(tom, rules: pd.DataFrame, rule_name: str):
