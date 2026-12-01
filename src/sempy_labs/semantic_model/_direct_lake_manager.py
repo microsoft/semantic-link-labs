@@ -4319,6 +4319,52 @@ def _list_source_columns(
         return {"error": str(e)}
 
 
+def _list_source_tables(workspace_id, source_type, source_id, use_sql_endpoint=False):
+    """Return ``{"items": [{"schema", "table"}, ...]}`` for the given source.
+
+    For Lakehouse sources this uses
+    :func:`sempy_labs.lakehouse.get_lakehouse_tables`; for other source
+    types (Warehouse, SQLDatabase, MirroredDatabase, etc.) it queries
+    ``INFORMATION_SCHEMA.TABLES`` through :class:`sempy_labs._sql.ConnectBase`.
+    Returns ``{"error": "..."}`` if listing fails.
+    """
+    from sempy_labs._sql import ConnectBase
+
+    try:
+        if source_type == "Lakehouse":
+            from sempy_labs.lakehouse import get_lakehouse_tables
+
+            dfT = get_lakehouse_tables(lakehouse=source_id, workspace=workspace_id)
+            items = []
+            for _, r in dfT.iterrows():
+                schema = str(r.get("Schema Name") or "")
+                table = str(r.get("Table Name") or "")
+                if not table:
+                    continue
+                items.append({"schema": schema, "table": table})
+        else:
+            with ConnectBase(
+                item=source_id, type=source_type, workspace=workspace_id
+            ) as conn:
+                df = conn.query(
+                    "SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
+                    "WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW') "
+                    "ORDER BY TABLE_SCHEMA, TABLE_NAME"
+                )
+            items = []
+            if df is not None and not df.empty:
+                for _, r in df.iterrows():
+                    schema = str(r.get("TABLE_SCHEMA") or "")
+                    table = str(r.get("TABLE_NAME") or "")
+                    if not table:
+                        continue
+                    items.append({"schema": schema, "table": table})
+        items.sort(key=lambda x: ((x["schema"] or "").lower(), x["table"].lower()))
+        return {"items": items}
+    except Exception as e:
+        return {"error": str(e)}
+
+
 @log
 def direct_lake_manager(
     dataset: Optional[str | UUID] = None,
@@ -4389,52 +4435,7 @@ def direct_lake_manager(
 
     _list_source_items_payload = _list_source_items
 
-    def _list_source_tables_payload(
-        workspace_id, source_type, source_id, use_sql_endpoint=False
-    ):
-        """Return ``{"items": [{"schema", "table"}, ...]}`` for the given source.
-
-        For Lakehouse sources this uses
-        :func:`sempy_labs.lakehouse.get_lakehouse_tables`; for other source
-        types (Warehouse, SQLDatabase, MirroredDatabase, etc.) it queries
-        ``INFORMATION_SCHEMA.TABLES`` through :class:`sempy_labs._sql.ConnectBase`.
-        Returns ``{"error": "..."}`` if listing fails.
-        """
-        from sempy_labs._sql import ConnectBase
-
-        try:
-            if source_type == "Lakehouse":
-                from sempy_labs.lakehouse import get_lakehouse_tables
-
-                dfT = get_lakehouse_tables(lakehouse=source_id, workspace=workspace_id)
-                items = []
-                for _, r in dfT.iterrows():
-                    schema = str(r.get("Schema Name") or "")
-                    table = str(r.get("Table Name") or "")
-                    if not table:
-                        continue
-                    items.append({"schema": schema, "table": table})
-            else:
-                with ConnectBase(
-                    item=source_id, type=source_type, workspace=workspace_id
-                ) as conn:
-                    df = conn.query(
-                        "SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
-                        "WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW') "
-                        "ORDER BY TABLE_SCHEMA, TABLE_NAME"
-                    )
-                items = []
-                if df is not None and not df.empty:
-                    for _, r in df.iterrows():
-                        schema = str(r.get("TABLE_SCHEMA") or "")
-                        table = str(r.get("TABLE_NAME") or "")
-                        if not table:
-                            continue
-                        items.append({"schema": schema, "table": table})
-            items.sort(key=lambda x: ((x["schema"] or "").lower(), x["table"].lower()))
-            return {"items": items}
-        except Exception as e:
-            return {"error": str(e)}
+    _list_source_tables_payload = _list_source_tables
 
     _list_source_columns_payload = _list_source_columns
 

@@ -3601,3 +3601,186 @@ def test_report_fixes_rewrite_the_references_to_a_renamed_object(monkeypatch):
         )
         == []
     )
+
+
+def _table_creation_tom(fake_clr):
+    refreshed = []
+
+    def table():
+        t = _Obj(
+            "Table",
+            Columns=_Coll(),
+            Measures=_Coll(),
+            Hierarchies=_Coll(),
+            Partitions=_Coll(),
+            CalculationGroup=None,
+            Description="",
+            IsHidden=False,
+        )
+        t.RequestRefresh = lambda kind: refreshed.append((t.Name, kind))
+        return t
+
+    class _CalculatedColumn(_Obj):
+        ExpressionContext = None
+
+        def __init__(self):
+            super().__init__("Column", Type="Calculated", SortByColumn=None)
+
+    fake_clr.Table = table
+    fake_clr.CalculatedColumn = _CalculatedColumn
+    fake_clr.DataColumn = lambda: _Obj("Column", DataType=None, SortByColumn=None)
+    fake_clr.ExpressionContext = _EnumType(
+        "ExpressionContext", ["Standard", "UserContext"]
+    )
+    fake_clr.RefreshType = types.SimpleNamespace(Calculate="Calculate")
+    fake_clr.ModeType = types.SimpleNamespace(
+        Import="Import", DirectQuery="DirectQuery", DirectLake="DirectLake"
+    )
+    fake_clr.MPartitionSource = lambda: types.SimpleNamespace(Expression="", kind="M")
+    fake_clr.EntityPartitionSource = lambda: types.SimpleNamespace(
+        EntityName="", SchemaName="", ExpressionSource=None, kind="Entity"
+    )
+    fake_clr.NamedExpression = lambda: _Obj("Expression", Name="", Expression="")
+    fake_clr.ExpressionKind = types.SimpleNamespace(M="M")
+    return refreshed
+
+
+def test_new_calculated_table_is_calculated_on_save(fake_clr):
+    refreshed = _table_creation_tom(fake_clr)
+    model = _build_model()
+    creates = [
+        {
+            "type": "table",
+            "kind": "calculated_table",
+            "name": "Years",
+            "props": {"Expression": "VALUES(Dates[Date])", "IsHidden": True},
+        }
+    ]
+
+    sx._apply_changes(_tom(model), creates, [], [])
+
+    years = model.Tables["Years"]
+    [partition] = years.Partitions
+    assert (str(partition.SourceType), partition.Source.Expression) == (
+        "Calculated",
+        "VALUES(Dates[Date])",
+    )
+    assert years.IsHidden is True
+    assert refreshed == [("Years", "Calculate")]
+    creates[0]["props"] = {"Expression": " "}
+    creates[0]["name"] = "Empty"
+    with pytest.raises(ValueError, match="needs a DAX expression"):
+        sx._apply_changes(_tom(model), creates, [], [])
+
+
+def test_new_tables_read_a_model_or_new_source_in_each_storage_mode(
+    fake_clr, monkeypatch
+):
+    import sempy_labs.directlake._generate_shared_expression as gse
+
+    _table_creation_tom(fake_clr)
+    monkeypatch.setattr(
+        gse,
+        "generate_shared_expression",
+        lambda item, item_type, workspace, use_sql_endpoint: f"onelake {item}",
+    )
+    model = _build_model()
+    customers = _direct_lake_table(model)
+    tom = _tom(model)
+    tom.get_direct_lake_sources = lambda: [
+        {
+            "expressionName": "DatabaseQuery",
+            "itemType": "Lakehouse",
+            "workspaceId": "ws1",
+            "itemId": "lh1",
+        }
+    ]
+    lake = {"kind": "new", "sourceType": "Lakehouse", "workspaceId": "ws2"}
+    creates = [
+        {
+            "type": "table",
+            "kind": "data",
+            "name": "Orders",
+            "source": {
+                "kind": "existing",
+                "expressionName": "DatabaseQuery",
+                "mode": "DirectLake",
+                "schema": "sales",
+                "entity": "orders",
+            },
+        },
+        {
+            "type": "column",
+            "kind": "data",
+            "name": "Id",
+            "table": "Orders",
+            "props": {"SourceColumn": "id", "DataType": "Int64"},
+        },
+        {
+            "type": "table",
+            "kind": "data",
+            "name": "Stock",
+            "source": dict(
+                lake,
+                itemId="lh2",
+                itemName="My Lake!",
+                mode="DirectLake",
+                entity="stock",
+            ),
+        },
+        {
+            "type": "table",
+            "kind": "data",
+            "name": "Shops",
+            "source": dict(lake, itemId="lh2", mode="DirectLake", entity="shops"),
+        },
+        {
+            "type": "table",
+            "kind": "data",
+            "name": "Rates",
+            "source": dict(lake, itemId="lh3", mode="Import", entity="rates"),
+        },
+    ]
+
+    sx._apply_changes(tom, creates, [], [])
+
+    orders = model.Tables["Orders"]
+    [part] = orders.Partitions
+    assert (part.Mode, part.Source.EntityName, part.Source.SchemaName) == (
+        "DirectLake",
+        "orders",
+        "sales",
+    )
+    assert part.Source.ExpressionSource is model.Expressions["DatabaseQuery"]
+    assert orders.SourceLineageTag == "[sales].[orders]"
+    id_column = orders.Columns["Id"]
+    assert (id_column.SourceColumn, str(id_column.DataType)) == ("id", "Int64")
+    # A new source gets one shared expression, reused by its other tables.
+    stock_source = model.Tables["Stock"].Partitions[0].Source.ExpressionSource
+    assert (stock_source.Name, stock_source.Expression) == ("DL_My Lake", "onelake lh2")
+    assert model.Tables["Shops"].Partitions[0].Source.ExpressionSource is stock_source
+    rates = model.Tables["Rates"].Partitions[0]
+    assert rates.Mode == "Import"
+    assert 'Workspace{[lakehouseId="lh3"]}' in rates.Source.Expression
+    assert 'Name="rates", ItemKind="Table", Schema="dbo"' in rates.Source.Expression
+    with pytest.raises(ValueError, match="already exists"):
+        sx._apply_changes(tom, creates[:1], [], [])
+    assert customers.Columns.ContainsName("Name")
+
+
+def test_calculated_columns_on_direct_lake_tables_use_the_user_context(fake_clr):
+    _table_creation_tom(fake_clr)
+    model = _build_model()
+    _direct_lake_table(model)
+    creates = [
+        {"type": "column", "name": "Label", "table": "Customers"},
+        {"type": "column", "name": "Double", "table": "Sales"},
+    ]
+
+    sx._apply_changes(_tom(model), creates, [], [])
+
+    label = model.Tables["Customers"].Columns["Label"]
+    assert str(label.ExpressionContext) == "UserContext"
+    # The property needs compatibility level 1705.
+    assert model.Database.CompatibilityLevel == 1705
+    assert model.Tables["Sales"].Columns["Double"].ExpressionContext is None

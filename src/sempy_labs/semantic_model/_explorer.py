@@ -751,6 +751,34 @@ pre.slls-sx-dialect {
 .slls-sx-menu-parent.on { background: var(--ui-surface-2); }
 .slls-sx-menu-chev { margin-left: auto; display: inline-flex; }
 .slls-sx-dls-fields { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 12px 0; }
+.slls-sx-modal.slls-sx-addt { width: min(1040px, 96%); height: min(720px, 94%); }
+.slls-sx-addt > .slls-sx-modal-body { display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.slls-sx-addt-top { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; flex-shrink: 0; }
+.slls-sx-addt-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.slls-sx-addt-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ui-text-tertiary); }
+.slls-sx-addt-col .slls-sx-seg { align-self: flex-start; }
+.slls-sx-addt-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.slls-sx-addt-hint { font-size: 12px; color: var(--ui-text-secondary); line-height: 1.4; }
+.slls-sx-addt-panes { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; }
+.slls-sx-addt-pane { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--ui-border); border-radius: 10px; overflow: hidden; }
+.slls-sx-addt-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--ui-border); background: var(--ui-surface-2);
+    font-size: 12px; font-weight: 600; color: var(--ui-text-secondary); min-height: 44px; }
+.slls-sx-addt-head > span { white-space: nowrap; }
+.slls-sx-addt-head .slls-sx-search { margin-left: auto; width: 220px; max-width: 60%; }
+.slls-sx-addt-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 8px; }
+.slls-sx-addt-empty { padding: 18px 8px; text-align: center; font-size: 12.5px; color: var(--ui-text-tertiary); }
+.slls-sx-addt-sel { border: 1px solid var(--ui-border); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+.slls-sx-addt-sel-head { display: flex; align-items: center; gap: 6px; }
+.slls-sx-addt-sel-head .slls-sx-input { flex: 1 1 auto; min-width: 0; padding: 5px 8px; font-size: 12.5px; }
+.slls-sx-addt-sel-head .slls-sx-input.invalid { border-color: var(--ui-danger); }
+.slls-sx-addt-meta { font-size: 11.5px; color: var(--ui-text-tertiary); white-space: nowrap; }
+.slls-sx-addt-src { font-family: var(--sx-mono); font-size: 11px; color: var(--ui-text-tertiary); margin: 2px 0 0 34px; }
+.slls-sx-addt-issue { display: block; font-size: 11.5px; color: var(--ui-danger-text); margin: 2px 0 0 34px; }
+.slls-sx-addt-issue:empty { display: none; }
+.slls-sx-addt-cols { margin: 6px 0 2px 30px; padding-top: 4px; border-top: 1px solid var(--ui-border); }
+.slls-sx-addt-cols .slls-sx-sync-row.all .name { font-weight: 600; }
+.slls-sx-addt .slls-sx-modal-foot .slls-sx-addt-foot-note { margin-right: auto; font-size: 12px; color: var(--ui-text-tertiary); }
+@media (max-width: 760px) { .slls-sx-addt-top, .slls-sx-addt-panes { grid-template-columns: 1fr; } }
 .slls-sx-sync-sec { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--ui-border); border-radius: var(--sx-radius-sm); }
 .slls-sx-sync-title { font-size: 12.5px; font-weight: 600; }
 .slls-sx-sync-hint { margin: 2px 0 6px; font-size: 11.5px; color: var(--ui-text-tertiary); }
@@ -1478,7 +1506,8 @@ pre.slls-sx-dialect {
     border: none; border-radius: 6px; background: transparent; color: var(--ui-text-secondary);
     font-size: 12px; font-weight: 500; cursor: pointer;
 }
-.slls-sx-seg button:hover { color: var(--ui-text); }
+.slls-sx-seg button:hover:not(:disabled) { color: var(--ui-text); }
+.slls-sx-seg button:disabled:not(.on) { opacity: 0.45; cursor: not-allowed; }
 .slls-sx-seg button.on { background: var(--ui-accent); color: var(--ui-on-accent); }
 .slls-sx-seg button svg { width: 13px; height: 13px; }
 .slls-sx-dep-root { font-weight: 600; }
@@ -1825,6 +1854,10 @@ function render({ model, el }) {
     const NEW_EXPRESSION = "let\n    Source = \"\"\nin\n    Source";
     const NEW_M_PARTITION = "let\n    Source = #table({}, {})\nin\n    Source";
     const NEW_FUNCTION = "() => BLANK()";
+    const NEW_CALCULATED_TABLE = "ROW(\"Value\", 1)";
+    const MODE_LABEL = { DirectLake: "Direct Lake", Import: "Import", DirectQuery: "DirectQuery", Dual: "Dual" };
+    const DL_CALC_COLUMN_NOTE = "Calculated columns in Direct Lake (preview) are evaluated at query time in the querying user\u2019s "
+        + "context (ExpressionContext = UserContext); they are not materialized and can\u2019t be used in relationships.";
 
     // ------------------------------------------------------------------
     // State
@@ -2074,6 +2107,9 @@ function render({ model, el }) {
         } else if (c.type === "column") {
             const dataColumn = c.kind === "data";
             node.column_type = dataColumn ? "Data" : "Calculated";
+            // Calculated columns on Direct Lake tables (preview) are evaluated
+            // in the querying user's context.
+            if (!dataColumn && parent && usesDirectLake(parent)) node.expression_context = "UserContext";
             node.props.push(P("IsHidden", "Hidden", "General", "bool", { value: false }),
                 P("DataType", "Data type", "General", "enum", { enum: enumOf("DataType"), value: "String" }),
                 P("DisplayFolder", "Display folder", "Formatting", "text"), P("FormatString", "Format string", "Formatting", "text"),
@@ -2095,10 +2131,19 @@ function render({ model, el }) {
             node.expressions = [{ prop: "Expression", label: "Expression", lang: "dax", value: "SELECTEDMEASURE()" },
                 { prop: "FormatStringExpression", label: "Format string expression", lang: "dax", value: "" }];
         } else if (c.type === "table") {
-            node.kind = "calculation_group";
+            // c.kind: "calculated_table", "data" (from a data source) or none
+            // (a calculation group).
+            node.kind = c.kind === "calculated_table" ? "calculated_table" : c.kind === "data" ? "table" : "calculation_group";
             node.table = "";
             node.props.push(P("IsHidden", "Hidden", "General", "bool", { value: false }));
             node.columns = []; node.measures = []; node.hierarchies = []; node.calculation_items = []; node.partitions = [];
+            if (c.kind === "calculated_table") {
+                node.expressions = [{ prop: "Expression", label: "Expression", lang: "dax", value: NEW_CALCULATED_TABLE }];
+            }
+            if (c.kind === "data" && c.source) {
+                node.mode = c.source.mode;
+                node.source = c.source;
+            }
         } else if (c.type === "fieldParameter") {
             node.type = "table";
             node.kind = "field_parameter";
@@ -2241,7 +2286,8 @@ function render({ model, el }) {
         return node.type === "table" && (node.partitions || []).some((p) => edited.has(p.key));
     }
     function pendingCount() {
-        return Object.keys(staging.edits).length + staging.ops.length + staging.creates.length;
+        // A new table's source columns count as part of adding the table.
+        return Object.keys(staging.edits).length + staging.ops.length + staging.creates.filter((c) => !c.fromSource).length;
     }
     function objectLabel(node) {
         if (node.type === "table" || !node.table) return displayLabel(node);
@@ -2462,7 +2508,7 @@ function render({ model, el }) {
             base = "New item";
             taken = [...(parent.calculation_items || []), ...newNodes("calculationItem", parent.key)].map(effName);
         } else if (type === "table") {
-            base = "Calculation group";
+            base = kindOpt === "calculated_table" ? "New calculated table" : "Calculation group";
             taken = tables.map(effName);
         } else {
             const folder = FOLDER_OF_TYPE[type];
@@ -2484,7 +2530,8 @@ function render({ model, el }) {
         if (upgrade) created.props.upgradeCompatibility = true;
         staging.creates.push(created);
         if (type === "partition") expanded.add(parent.key + "#partitions");
-        if (type === "table") {
+        if (type === "table" && kindOpt === "calculated_table") created.props.Expression = NEW_CALCULATED_TABLE;
+        else if (type === "table") {
             staging.creates.push({ id: id + "-item", type: "calculationItem", parentKey: "new:" + id, name: "Item", props: {} });
             expanded.add("new:" + id);
         }
@@ -2521,8 +2568,14 @@ function render({ model, el }) {
                         + (c.props.upgradeCompatibility ? ` and upgrade to compatibility level ${DAXLIB_MIN_COMPAT}` : "") });
                 continue;
             }
+            if (c.fromSource) continue;
             const node = syntheticNode(c);
-            const title = c.type === "table" ? `Add calculation group '${c.name}'`
+            const sourceColumns = staging.creates.filter((x) => x.fromSource && x.parentKey === "new:" + c.id).length;
+            const title = c.type === "table" && c.kind === "calculated_table" ? `Add calculated table '${c.name}'`
+                : c.type === "table" && c.kind === "data" ? `Add table '${c.name}' (${MODE_LABEL[c.source.mode] || c.source.mode}, `
+                    + `from ${c.source.itemName ? c.source.itemName + " \u00b7 " : ""}${c.source.schema ? c.source.schema + "." : ""}${c.source.entity}, `
+                    + `${plural(sourceColumns, "column")})`
+                : c.type === "table" ? `Add calculation group '${c.name}'`
                 : c.type === "fieldParameter" ? `Add field parameter '${c.name}'`
                 : `Add ${TYPE_LABEL[c.type].toLowerCase()} ${objectLabel(node)}`
                     + (c.type === "function" && c.props.upgradeCompatibility ? ` and upgrade to compatibility level ${DAXLIB_MIN_COMPAT}` : "");
@@ -2560,13 +2613,14 @@ function render({ model, el }) {
             const parent = c.parentKey ? getNode(c.parentKey) : null;
             const table = parent ? (parent.isNew ? effName(parent) : parent.name) : "";
             const props = Object.assign({}, c.props);
-            if (renames.length && ["measure", "column", "calculationItem", "fieldParameter", "function"].includes(c.type)) {
+            if (renames.length && (["measure", "column", "calculationItem", "fieldParameter", "function"].includes(c.type) || c.kind === "calculated_table")) {
                 for (const prop of DAX_PROPS) {
                     if (props[prop]) props[prop] = rewriteDax(String(props[prop]), renames, parent ? parent.name : "", c.type === "column");
                 }
             }
             const spec = { type: c.type, name: c.name, table, props };
             if (c.kind) spec.kind = c.kind;
+            if (c.source) spec.source = c.source;
             return spec;
         });
         const deleted = new Set(staging.ops.filter((o) => o.op === "delete").map((o) => o.key));
@@ -7540,6 +7594,12 @@ function render({ model, el }) {
     function ctxOutside(ev) {
         if (ctxMenu && !ctxMenu.contains(ev.target) && !(ctxFlyout && ctxFlyout.contains(ev.target))) closeContextMenu();
     }
+    // Whether a table (saved, or new from a data source) reads Direct Lake.
+    function usesDirectLake(node) {
+        if (!node || node.type !== "table") return false;
+        if (node.isNew) { const c = createFor(node); return !!(c && c.source && c.source.mode === "DirectLake"); }
+        return (node.partitions || []).some((p) => p.source_type === "Entity");
+    }
     function isDirectLakeTable(node) {
         return !!node && node.type === "table" && !node.isNew && (node.partitions || []).some((p) => p.source_type === "Entity");
     }
@@ -7564,12 +7624,18 @@ function render({ model, el }) {
             const directLake = isDirectLakeTable(node);
             if (!calcGroup) sub.push(["Measure", "measure", () => addObject("measure", node)]);
             if (!calcGroup && !calculated && !node.isNew) sub.push(["Column", "column", () => addObject("column", node, { kind: "data" })]);
-            // Calculated columns aren't supported on Direct Lake tables.
-            if (!calcGroup && !directLake) sub.push(["Calculated column", "calculated_column", () => addObject("column", node)]);
+            if (!calcGroup) {
+                sub.push(usesDirectLake(node)
+                    ? ["Calculated column (preview)", "calculated_column", () => addObject("column", node), false, false, "", DL_CALC_COLUMN_NOTE]
+                    : ["Calculated column", "calculated_column", () => addObject("column", node)]);
+            }
             if (!calcGroup && !node.isNew && liveColumns(node).length) sub.push(["Hierarchy", "hierarchy", () => addObject("hierarchy", node)]);
             if (!calcGroup && !calculated && !directLake && !node.isNew) sub.push(["M partition", "partition", () => addObject("partition", node)]);
             if (calcGroup) sub.push(["Calculation item", "calculation_item", () => addObject("calculationItem", node)]);
         } else if ((node && node.type === "model") || folder === "tables") {
+            sub.push(["Table from a data source\u2026", "table", () => openAddTables(), false, false, "",
+                "Add tables from a lakehouse, warehouse or other Fabric source"]);
+            sub.push(["Calculated table", "calculated_table", () => addObject("table", null, { kind: "calculated_table" })]);
             sub.push(["Calculation group", "calculation_group", () => addObject("table", null)]);
             sub.push(["Field parameter", "field_parameter", () => openFieldParameterManager({ startNew: true })]);
             if (node && node.type === "model") {
@@ -8267,6 +8333,11 @@ function render({ model, el }) {
         if (node.type !== "model" && node.type !== "level" && node.type !== "relationship" && isHidden(node)) typeEl.appendChild(h("span", "slls-sx-pill", "Hidden"));
         if (node.type === "relationship" && !value(node, "IsActive")) typeEl.appendChild(h("span", "slls-sx-pill", "Inactive"));
         if (node.type === "table" && node.mode) typeEl.appendChild(h("span", "slls-sx-pill", node.mode === "DirectLake" ? "Direct Lake" : node.mode));
+        if (node.expression_context === "UserContext") {
+            const pill = h("span", "slls-sx-pill", "User context \u00b7 preview");
+            pill.title = DL_CALC_COLUMN_NOTE;
+            typeEl.appendChild(pill);
+        }
         if (hasOp(node, "sync_columns")) typeEl.appendChild(h("span", "slls-sx-pill warn", "Pending column sync"));
         if (hasOp(node, "convert_to_import")) typeEl.appendChild(h("span", "slls-sx-pill warn", "Pending convert to import"));
         titles.appendChild(typeEl);
@@ -8280,9 +8351,10 @@ function render({ model, el }) {
             stat(tables.reduce((a, t) => a + (t.measures || []).length, 0), "measures");
             stat((data.relationships || []).length, "relationships");
         } else if (node.type === "table") {
-            stat((node.columns || []).length, "columns");
-            stat((node.measures || []).length, "measures");
-            stat((node.hierarchies || []).length, "hierarchies");
+            // New (staged) fields count too, as in the tree.
+            stat((node.columns || []).length + newNodes("column", node.key).length, "columns");
+            stat((node.measures || []).length + newNodes("measure", node.key).length, "measures");
+            stat((node.hierarchies || []).length + newNodes("hierarchy", node.key).length, "hierarchies");
             stat((node.partitions || []).length, "partitions");
         } else if (node.type === "role") {
             stat(jsonValue(node, "Members", []).length, "members");
@@ -8303,10 +8375,16 @@ function render({ model, el }) {
             }
         }
         if (mode === "write" && !saving) {
+            if (node.type === "model") {
+                actions.appendChild(button("slls-sx-btn small", "Table", "plus", () => openAddTables(), "Add tables from a data source"));
+                actions.appendChild(button("slls-sx-btn small", "Calculated table", "plus",
+                    () => addObject("table", null, { kind: "calculated_table" }), "Add a calculated table"));
+            }
             if (node.type === "table" && !isDeleted(node)) {
                 actions.appendChild(button("slls-sx-btn small", "Measure", "plus", () => addObject("measure", node), "Add a measure to this table"));
                 if (node.kind === "calculation_group") actions.appendChild(button("slls-sx-btn small", "Item", "plus", () => addObject("calculationItem", node), "Add a calculation item"));
-                else actions.appendChild(button("slls-sx-btn small", "Column", "plus", () => addObject("column", node), "Add a calculated column"));
+                else actions.appendChild(button("slls-sx-btn small", "Column", "plus", () => addObject("column", node),
+                    usesDirectLake(node) ? "Add a calculated column. " + DL_CALC_COLUMN_NOTE : "Add a calculated column"));
             }
             if (["table", "column", "measure", "hierarchy", "function"].includes(node.type) && !isDeleted(node)) {
                 const hidden = isHidden(node);
@@ -8706,6 +8784,366 @@ function render({ model, el }) {
     // ------------------------------------------------------------------
     // Direct Lake: edit a source, sync a table's columns, convert to import
     // ------------------------------------------------------------------
+    // ---- Add tables from a data source (as in the Tools app) ----
+    // Tables of a model source (a Direct Lake shared expression) or of a new
+    // Fabric source, in Direct Lake, Import or DirectQuery mode, with the
+    // chosen columns; staged as new tables with new data columns.
+    const ADD_MODE_HINT = {
+        DirectLake: "Reads the data directly from OneLake \u2014 no data is copied.",
+        Import: "Loads a copy of the data into the model; refresh the model to load it.",
+        DirectQuery: "Queries the source live at report time.",
+    };
+    // As in the Tools app: no data tables or any Direct Lake table means
+    // Direct Lake, only DirectQuery tables means DirectQuery, else Import.
+    function defaultAddMode() {
+        let hasData = false, directLake = false, allDirectQuery = true;
+        for (const t of savedTables()) {
+            if (t.kind === "calculation_group" || t.kind === "field_parameter" || t.kind === "calculated_table") continue;
+            for (const p of t.partitions || []) {
+                if (p.source_type === "Calculated") continue;
+                hasData = true;
+                if (p.source_type === "Entity" || p.mode === "DirectLake") directLake = true;
+                if (p.mode !== "DirectQuery") allDirectQuery = false;
+            }
+        }
+        if (!hasData || directLake) return "DirectLake";
+        return allDirectQuery ? "DirectQuery" : "Import";
+    }
+    function openAddTables() {
+        if (mode !== "write" || saving) return;
+        const m = modal("Add tables", "table", { wide: true });
+        m.box.classList.add("slls-sx-addt");
+        let info = null, infoError = null, workspaces = null;
+        let sourceKind = "new", expressionName = "", sourceType = "Lakehouse", itemId = "";
+        let wsId = model.get("active_workspace_id") || "";
+        let addMode = defaultAddMode();
+        let filter = "";
+        const items = {}, tableLists = {};
+        // Selected source tables: spec -> { schema, entity, name, columns, picked, loading, error, open }.
+        let selected = new Map();
+        const itemsKey = () => `${wsId}\u0000${sourceType}`;
+        const sourceKey = () => sourceKind === "existing" ? "x\u0000" + expressionName : `n\u0000${sourceType}\u0000${wsId}\u0000${itemId}`;
+        const existingSource = () => ((info && info.sources) || []).find((x) => x.expressionName === expressionName) || null;
+        // Direct Lake over SQL models can only add tables from their sources.
+        const sqlOnly = () => { const list = (info && info.sources) || []; return list.length > 0 && list.every((x) => x.usesSqlEndpoint); };
+        const usable = (col) => !(addMode === "DirectLake" && col.modelType === "Binary");
+        function coords() {
+            if (sourceKind === "existing") {
+                const x = existingSource();
+                return x && x.itemId ? { source_type: x.itemType, workspace_id: x.workspaceId, item_id: x.itemId } : null;
+            }
+            return itemId ? { source_type: sourceType, workspace_id: wsId, item_id: itemId } : null;
+        }
+        const wsSel = createSearchSelect({ placeholder: "Select a workspace\u2026", searchPlaceholder: "Filter workspaces\u2026",
+            ariaLabel: "Source workspace", emptyLabel: "Loading workspaces\u2026",
+            onChange: (o) => { wsId = o.value; itemId = ""; loadItems(); sourceChanged(); } });
+        const itemSel = createSearchSelect({ placeholder: "Select an item\u2026", searchPlaceholder: "Filter items\u2026",
+            ariaLabel: "Source item", emptyLabel: "Select a workspace first",
+            onChange: (o) => { itemId = o.value; sourceChanged(); } });
+        function loadItems() {
+            const key = itemsKey();
+            if (!wsId || !sourceType || items[key] !== undefined) return;
+            items[key] = null;
+            request("dl_source_items", { workspace_id: wsId, source_type: sourceType }, (res) => {
+                items[key] = res.ok ? res.data.items || [] : [];
+                if (m.overlay.isConnected) paint();
+            });
+        }
+        function loadTables() {
+            const c = coords(), key = sourceKey();
+            if (!c || tableLists[key]) return;
+            tableLists[key] = { loading: true };
+            request("source_tables", c, (res) => {
+                tableLists[key] = res.ok ? { tables: res.data.tables || [] } : { error: res.error || "The tables could not be listed." };
+                if (m.overlay.isConnected) paint();
+            });
+        }
+        function sourceChanged() {
+            selected = new Map();
+            filter = "";
+            loadTables();
+            paint();
+        }
+        function loadColumns(sel) {
+            const c = coords();
+            if (!c) return;
+            sel.loading = true;
+            request("source_columns", Object.assign({ schema: sel.schema, table: sel.entity }, c), (res) => {
+                sel.loading = false;
+                sel.columns = res.ok ? res.data.columns || [] : [];
+                sel.picked = new Set(sel.columns.map((col) => col.name));
+                sel.error = !res.ok ? res.error || "The columns could not be listed."
+                    : sel.columns.length ? null : "No columns were found in this table.";
+                if (m.overlay.isConnected) paint();
+            });
+        }
+        const takenNames = () => new Set([...(data.tables || []), ...newNodes("table", ""), ...newNodes("fieldParameter", "")]
+            .filter((t) => !isDeleted(t)).map((t) => effName(t).toLowerCase()));
+        function nameIssue(sel) {
+            const n = sel.name.trim().toLowerCase();
+            if (!n) return "Enter a name";
+            if (takenNames().has(n)) return "A table with this name already exists";
+            if ([...selected.values()].filter((x) => x.name.trim().toLowerCase() === n).length > 1) return "Another selected table has this name";
+            return "";
+        }
+        const pickedCount = (sel) => (sel.columns || []).filter((col) => sel.picked.has(col.name) && usable(col)).length;
+        const canAdd = () => selected.size > 0 && mode === "write" && !saving
+            && [...selected.values()].every((sel) => !nameIssue(sel) && sel.columns && !sel.loading && pickedCount(sel) > 0);
+        function toggleTable(t) {
+            const spec = (t.schema ? t.schema + "." : "") + t.table;
+            if (selected.has(spec)) { selected.delete(spec); paint(); return; }
+            const taken = takenNames();
+            for (const x of selected.values()) taken.add(x.name.trim().toLowerCase());
+            const sel = { schema: t.schema || "", entity: t.table, name: uniqueName(t.table, [...taken]), columns: null, picked: new Set(), loading: false, error: null, open: false };
+            selected.set(spec, sel);
+            loadColumns(sel);
+            paint();
+        }
+        function add() {
+            if (!canAdd()) return;
+            const x = sourceKind === "existing" ? existingSource() : null;
+            const items0 = items[itemsKey()] || [];
+            const itemName = x ? x.itemName : ((items0.find((i) => i.id === itemId) || {}).name || "");
+            pushUndo("");
+            let first = "";
+            for (const sel of selected.values()) {
+                const id = ++createSeq + "-" + Date.now().toString(36);
+                const source = {
+                    kind: sourceKind, mode: addMode, schema: sel.schema, entity: sel.entity,
+                    expressionName: x ? expressionName : "", sourceType: x ? x.itemType : sourceType,
+                    workspaceId: x ? x.workspaceId : wsId, itemId: x ? x.itemId : itemId, itemName,
+                };
+                staging.creates.push({ id, type: "table", kind: "data", parentKey: "", name: sel.name.trim(), props: {}, source });
+                const names = [];
+                for (const col of sel.columns) {
+                    if (!sel.picked.has(col.name) || !usable(col)) continue;
+                    const name = uniqueName(col.name, names);
+                    names.push(name);
+                    staging.creates.push({ id: `${id}-c${names.length}`, type: "column", kind: "data", parentKey: "new:" + id, name,
+                        fromSource: true, props: { SourceColumn: col.name, DataType: col.modelType || "String" } });
+                }
+                if (!first) first = "new:" + id;
+            }
+            expanded.add("model");
+            expanded.add("folder:tables");
+            selectedKey = first;
+            m.close();
+            afterChange();
+            scrollToSelected();
+        }
+
+        const top = h("div", "slls-sx-addt-top");
+        const panes = h("div", "slls-sx-addt-panes");
+        const left = h("div", "slls-sx-addt-pane");
+        const right = h("div", "slls-sx-addt-pane");
+        panes.append(left, right);
+        const foot = h("div", "slls-sx-modal-foot");
+        let addBtn = null;
+        function paintFoot() {
+            clear(foot);
+            const n = selected.size;
+            const note = h("span", "slls-sx-addt-foot-note", n ? `${plural(n, "table")} selected \u00b7 staged until you save` : "");
+            addBtn = button("slls-sx-btn primary", n > 1 ? `Add ${n} tables` : "Add table", "plus", add);
+            addBtn.disabled = !canAdd();
+            foot.append(note, button("slls-sx-btn", "Cancel", "", () => m.close()), addBtn);
+        }
+        function paintTop() {
+            clear(top);
+            const sources = (info && info.sources) || [];
+            const srcCol = h("div", "slls-sx-addt-col");
+            srcCol.appendChild(h("div", "slls-sx-addt-label", "Source"));
+            const seg = segmented("Source", [["existing", "Model source"], ["new", "New source"]], sourceKind, false, (v) => {
+                if (v === sourceKind) return;
+                sourceKind = v;
+                sourceChanged();
+            });
+            const [existingBtn, newBtn] = seg.querySelectorAll("button");
+            existingBtn.disabled = !sources.length;
+            existingBtn.title = sources.length ? "A Direct Lake source of this model" : "This model has no Direct Lake sources";
+            newBtn.disabled = sqlOnly();
+            if (sqlOnly()) newBtn.title = "This model uses Direct Lake over SQL: tables can only be added from its sources";
+            srcCol.appendChild(seg);
+            const fields = h("div", "slls-sx-addt-fields");
+            if (sourceKind === "existing") {
+                const sel = h("select", "slls-sx-select");
+                sel.setAttribute("aria-label", "Model source");
+                for (const x of sources) {
+                    sel.appendChild(new Option(`${x.expressionName} \u2014 ${x.itemName || x.itemId || "unresolved"}${x.itemType ? ` (${x.itemType})` : ""}`, x.expressionName));
+                }
+                sel.value = expressionName;
+                sel.addEventListener("change", () => { expressionName = sel.value; sourceChanged(); });
+                fields.appendChild(field("Shared expression", sel));
+            } else {
+                const typeSel = h("select", "slls-sx-select");
+                typeSel.setAttribute("aria-label", "Source type");
+                for (const t of (info && info.source_types) || ["Lakehouse", "Warehouse"]) typeSel.appendChild(new Option(t, t));
+                typeSel.value = sourceType;
+                typeSel.addEventListener("change", () => { sourceType = typeSel.value; itemId = ""; loadItems(); sourceChanged(); });
+                const wsList = workspaces || [];
+                wsSel.setOptions(wsList.map((w) => ({ value: w.id, label: w.name })), wsId);
+                wsSel.setEmptyLabel(workspaces ? "No workspaces" : "Loading workspaces\u2026");
+                wsSel.setDisabled(!wsList.length);
+                const list = items[itemsKey()];
+                itemSel.setOptions((list || []).map((x) => ({ value: x.id, label: x.name })), itemId);
+                itemSel.setEmptyLabel(!wsId ? "Select a workspace first" : list ? `No ${sourceType} items in this workspace` : "Loading items\u2026");
+                itemSel.setDisabled(!list || !list.length);
+                // Search selects sit in a div: a <label> would forward clicks to them.
+                const pick = (label, control) => { const f = h("div", "slls-sx-tool-field"); f.append(h("span", "", label), control); return f; };
+                fields.append(field("Source type", typeSel), pick("Workspace", wsSel.el), pick("Item", itemSel.el));
+            }
+            srcCol.appendChild(fields);
+            const modeCol = h("div", "slls-sx-addt-col");
+            modeCol.appendChild(h("div", "slls-sx-addt-label", "Storage mode"));
+            modeCol.appendChild(segmented("Storage mode", [["DirectLake", "Direct Lake"], ["Import", "Import"], ["DirectQuery", "DirectQuery"]],
+                addMode, false, (v) => { addMode = v; paint(); }));
+            modeCol.appendChild(h("div", "slls-sx-addt-hint", ADD_MODE_HINT[addMode]));
+            top.append(srcCol, modeCol);
+        }
+        function paintLeft() {
+            clear(left);
+            const head = h("div", "slls-sx-addt-head");
+            head.appendChild(h("span", "", "Source tables"));
+            left.appendChild(head);
+            const listed = tableLists[sourceKey()];
+            const body = h("div", "slls-sx-addt-list");
+            if (!coords()) body.appendChild(h("div", "slls-sx-addt-empty", sourceKind === "existing" ? "Choose a model source." : "Choose a workspace and an item."));
+            else if (!listed || listed.loading) loadingInto(body, "Listing the source\u2019s tables\u2026");
+            else if (listed.error) errorInto(body, listed.error);
+            else {
+                const search = h("div", "slls-sx-search");
+                search.appendChild(iconEl("search", ""));
+                const input = h("input", "slls-sx-input");
+                input.type = "search";
+                input.placeholder = `Filter ${plural(listed.tables.length, "table")}\u2026`;
+                input.value = filter;
+                input.addEventListener("input", () => { filter = input.value; paintRows(); });
+                search.appendChild(input);
+                head.appendChild(search);
+                const paintRows = () => {
+                    clear(body);
+                    const q = filter.trim().toLowerCase();
+                    const rows = listed.tables.filter((t) => !q || `${t.schema}.${t.table}`.toLowerCase().includes(q));
+                    if (!rows.length) body.appendChild(h("div", "slls-sx-addt-empty", listed.tables.length ? "No tables match the filter." : "No tables were found in this source."));
+                    for (const t of rows) {
+                        const spec = (t.schema ? t.schema + "." : "") + t.table;
+                        const row = h("label", "slls-sx-sync-row");
+                        const cb = h("input");
+                        cb.type = "checkbox";
+                        cb.checked = selected.has(spec);
+                        cb.addEventListener("change", () => toggleTable(t));
+                        row.append(cb, iconEl("table", ""), h("span", "name", t.table));
+                        if (t.schema) row.appendChild(h("span", "meta", t.schema));
+                        body.appendChild(row);
+                    }
+                };
+                paintRows();
+            }
+            left.appendChild(body);
+        }
+        function paintRight() {
+            clear(right);
+            const head = h("div", "slls-sx-addt-head");
+            head.appendChild(h("span", "", `Selected (${selected.size})`));
+            right.appendChild(head);
+            const body = h("div", "slls-sx-addt-list");
+            if (!selected.size) body.appendChild(h("div", "slls-sx-addt-empty", "Select the tables to add. You can rename them and choose their columns here."));
+            for (const [spec, sel] of selected) {
+                const card = h("div", "slls-sx-addt-sel");
+                const line = h("div", "slls-sx-addt-sel-head");
+                const caret = button("slls-sx-iconbtn slls-sx-caret" + (sel.open ? " open" : ""), "", "caret_right", () => { sel.open = !sel.open; paint(); },
+                    sel.open ? "Hide the columns" : "Choose the columns");
+                caret.disabled = !sel.columns || !sel.columns.length;
+                const name = h("input", "slls-sx-input");
+                name.value = sel.name;
+                name.setAttribute("aria-label", `Name of the table for ${spec}`);
+                const issue = h("span", "slls-sx-addt-issue");
+                const showIssue = () => { const text = nameIssue(sel); issue.textContent = text; name.classList.toggle("invalid", !!text); };
+                name.addEventListener("input", () => {
+                    sel.name = name.value;
+                    // Names are checked against each other: refresh every row's message.
+                    for (const f of right.querySelectorAll(".slls-sx-addt-sel")) if (f._showIssue) f._showIssue();
+                    addBtn.disabled = !canAdd();
+                });
+                card._showIssue = showIssue;
+                const meta = h("span", "slls-sx-addt-meta",
+                    sel.loading ? "Loading columns\u2026" : sel.columns ? `${pickedCount(sel)} of ${sel.columns.filter(usable).length} columns` : "");
+                const remove = button("slls-sx-iconbtn", "", "close", () => { selected.delete(spec); paint(); }, "Remove");
+                line.append(caret, name, meta, remove);
+                card.append(line, h("div", "slls-sx-addt-src", `${sel.schema ? sel.schema + "." : ""}${sel.entity}`), issue);
+                showIssue();
+                if (sel.error) card.appendChild(h("div", "slls-sx-addt-issue", sel.error));
+                if (sel.open && sel.columns) {
+                    const cols = h("div", "slls-sx-addt-cols");
+                    const allOn = sel.columns.filter(usable).every((col) => sel.picked.has(col.name));
+                    const all = h("label", "slls-sx-sync-row all");
+                    const allCb = h("input");
+                    allCb.type = "checkbox";
+                    allCb.checked = allOn;
+                    allCb.addEventListener("change", () => {
+                        sel.picked = new Set(allOn ? [] : sel.columns.filter(usable).map((col) => col.name));
+                        paint();
+                    });
+                    all.append(allCb, h("span", "name", "All columns"));
+                    cols.appendChild(all);
+                    for (const col of sel.columns) {
+                        const row = h("label", "slls-sx-sync-row");
+                        const cb = h("input");
+                        cb.type = "checkbox";
+                        cb.checked = sel.picked.has(col.name) && usable(col);
+                        cb.disabled = !usable(col);
+                        if (!usable(col)) row.title = "Direct Lake doesn\u2019t support binary columns";
+                        cb.addEventListener("change", () => {
+                            if (cb.checked) sel.picked.add(col.name); else sel.picked.delete(col.name);
+                            paint();
+                        });
+                        row.append(cb, iconEl("column", ""), h("span", "name", col.name), h("span", "meta", col.modelType || col.dataType));
+                        cols.appendChild(row);
+                    }
+                    card.appendChild(cols);
+                }
+                body.appendChild(card);
+            }
+            right.appendChild(body);
+        }
+        function paint() {
+            if (!m.overlay.isConnected) return;
+            if (!info) {
+                if (infoError) errorInto(m.body, infoError); else loadingInto(m.body, "Reading the model\u2019s sources\u2026");
+                paintFoot();
+                if (!foot.isConnected) m.box.appendChild(foot);
+                if (addBtn) addBtn.disabled = true;
+                return;
+            }
+            if (!top.isConnected) { clear(m.body); m.body.append(top, panes); }
+            // Keep the focused filter / name box across repaints.
+            const focused = m.body.contains(document.activeElement) && document.activeElement.matches("input[type=search]");
+            const leftScroll = left.querySelector(".slls-sx-addt-list"), rightScroll = right.querySelector(".slls-sx-addt-list");
+            const scrolls = [leftScroll ? leftScroll.scrollTop : 0, rightScroll ? rightScroll.scrollTop : 0];
+            paintTop(); paintLeft(); paintRight(); paintFoot();
+            const [l2, r2] = [left.querySelector(".slls-sx-addt-list"), right.querySelector(".slls-sx-addt-list")];
+            if (l2) l2.scrollTop = scrolls[0];
+            if (r2) r2.scrollTop = scrolls[1];
+            if (focused) { const s = left.querySelector("input[type=search]"); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
+            if (!foot.isConnected) m.box.appendChild(foot);
+        }
+        paint();
+        request("add_table_sources", {}, (res) => {
+            if (!res.ok) infoError = res.error || "The model\u2019s sources could not be read.";
+            else {
+                info = res.data;
+                const usableSources = (info.sources || []).filter((x) => x.itemId);
+                info.sources = usableSources;
+                if (usableSources.length) { sourceKind = "existing"; expressionName = usableSources[0].expressionName; }
+                loadItems();
+                loadTables();
+            }
+            paint();
+        });
+        request("vpax_workspaces", {}, (res) => {
+            workspaces = res.ok ? res.data.items || [] : [];
+            paint();
+        });
+    }
     function openEditDirectLakeSource(node) {
         const m = modal(`Edit Direct Lake source \u00b7 ${effName(node)}`, "database");
         m.box.classList.add("slls-sx-dls");
@@ -16603,6 +17041,145 @@ def _require_function_compatibility(model, upgrade: bool) -> None:
 _NEW_FUNCTION = "() => BLANK()"
 
 
+def _uses_direct_lake(table) -> bool:
+    return any(str(p.Mode) == "DirectLake" for p in table.Partitions)
+
+
+def _new_calculated_table(model, name: str, expression: str):
+    """Adds a calculated table, calculated on save so its columns exist."""
+
+    import Microsoft.AnalysisServices.Tabular as TOM
+
+    if not expression.strip():
+        raise ValueError(f"The calculated table '{name}' needs a DAX expression.")
+    table = TOM.Table()
+    table.Name = name
+    _new_lineage_tag(table)
+    partition = TOM.Partition()
+    partition.Name = name
+    partition.Mode = TOM.ModeType.Import
+    source = TOM.CalculatedPartitionSource()
+    source.Expression = expression
+    partition.Source = source
+    table.Partitions.Add(partition)
+    model.Tables.Add(table)
+    # Its columns come from the expression: they exist once it is calculated.
+    table.RequestRefresh(TOM.RefreshType.Calculate)
+    return table
+
+
+def _source_table_expression(model, source: dict):
+    """
+    The shared expression a new Direct Lake table reads from: an existing
+    one, or one for a new source (reusing an identical expression).
+    """
+
+    import Microsoft.AnalysisServices.Tabular as TOM
+    from sempy_labs.directlake._generate_shared_expression import (
+        generate_shared_expression,
+    )
+
+    if source.get("kind") == "existing":
+        name = str(source.get("expressionName") or "")
+        if not model.Expressions.ContainsName(name):
+            raise ValueError(f"The '{name}' source expression was not found.")
+        return model.Expressions[name]
+    item_type = str(source.get("sourceType") or "Lakehouse")
+    item_id = str(source.get("itemId") or "")
+    workspace_id = str(source.get("workspaceId") or "")
+    if not item_id or not workspace_id:
+        raise ValueError("Choose the source workspace and item of the new table.")
+    text = generate_shared_expression(
+        item=item_id,
+        item_type=item_type,
+        workspace=workspace_id,
+        use_sql_endpoint=False,
+    )
+    for existing in model.Expressions:
+        if str(existing.Expression or "").strip() == str(text).strip():
+            return existing
+    expression = TOM.NamedExpression()
+    label = re.sub(r"[^\w ]+", "", str(source.get("itemName") or item_type)).strip()
+    expression.Name = _unique_name(
+        f"DL_{label or item_type}", model.Expressions.ContainsName
+    )
+    expression.Kind = TOM.ExpressionKind.M
+    expression.Expression = text
+    _new_lineage_tag(expression)
+    model.Expressions.Add(expression)
+    return expression
+
+
+def _new_source_table(tom, name: str, source: dict):
+    """
+    Adds a table reading a source table (of a lakehouse, warehouse, ...) in
+    Direct Lake, Import or DirectQuery mode. Its columns are staged as new
+    data columns of the table.
+    """
+
+    import Microsoft.AnalysisServices.Tabular as TOM
+
+    model = tom.model
+    mode = str(source.get("mode") or "DirectLake")
+    schema = str(source.get("schema") or "").strip()
+    entity = str(source.get("entity") or "").strip()
+    if not entity:
+        raise ValueError(f"The '{name}' table needs a source table.")
+    table = TOM.Table()
+    table.Name = name
+    _new_lineage_tag(table)
+    table.SourceLineageTag = f"[{schema or 'dbo'}].[{entity}]"
+    partition = TOM.Partition()
+    partition.Name = name
+    if mode == "DirectLake":
+        try:
+            v3 = TOM.PowerBIDataSourceVersion.PowerBI_V3
+            if model.DefaultPowerBIDataSourceVersion != v3:
+                model.DefaultPowerBIDataSourceVersion = v3
+        except AttributeError:
+            pass
+        entity_source = TOM.EntityPartitionSource()
+        entity_source.EntityName = entity
+        entity_source.ExpressionSource = _source_table_expression(model, source)
+        if schema:
+            entity_source.SchemaName = schema
+        partition.Source = entity_source
+        partition.Mode = TOM.ModeType.DirectLake
+    else:
+        if source.get("kind") == "existing":
+            # The existing Direct Lake source's item, read in import mode.
+            expression_name = str(source.get("expressionName") or "")
+            coords = next(
+                (
+                    s
+                    for s in tom.get_direct_lake_sources()
+                    if s.get("expressionName") == expression_name
+                ),
+                {},
+            )
+            shared = ""
+            if model.Expressions.ContainsName(expression_name):
+                shared = str(model.Expressions[expression_name].Expression or "")
+        else:
+            coords = {
+                "workspaceId": source.get("workspaceId"),
+                "itemId": source.get("itemId"),
+                "itemType": source.get("sourceType") or "Lakehouse",
+            }
+            shared = ""
+        m_source = TOM.MPartitionSource()
+        m_source.Expression = _import_partition_expression(
+            coords, shared, schema, entity
+        )
+        partition.Source = m_source
+        partition.Mode = (
+            TOM.ModeType.DirectQuery if mode == "DirectQuery" else TOM.ModeType.Import
+        )
+    table.Partitions.Add(partition)
+    model.Tables.Add(table)
+    return table
+
+
 def _culture_name(name: str) -> str:
     """The canonical name of a culture (e.g. 'fr-fr' -> 'fr-FR'); raises if unknown."""
 
@@ -16660,7 +17237,14 @@ def _create_object(tom, spec: dict):
             obj.Expression = ""
         obj.DataType = TOM.DataType.String
         _new_lineage_tag(obj)
-        _table().Columns.Add(obj)
+        table = _table()
+        table.Columns.Add(obj)
+        if spec.get("kind") != "data" and _uses_direct_lake(table):
+            # Direct Lake supports calculated columns (preview) evaluated in
+            # the querying user's context only.
+            from sempy_labs.tom._model import _set_expression_context
+
+            _set_expression_context(model, obj, "UserContext")
     elif obj_type == "hierarchy":
         table = _table()
         # A hierarchy needs a level, so it starts with the table's first column.
@@ -16695,7 +17279,17 @@ def _create_object(tom, spec: dict):
         obj.Expression = "SELECTEDMEASURE()"
         table.CalculationGroup.CalculationItems.Add(obj)
     elif obj_type == "table":
-        obj = _new_calculation_group(model, name)
+        kind = spec.get("kind") or ""
+        if kind and model.Tables.ContainsName(name):
+            raise ValueError(f"A table named '{name}' already exists.")
+        if kind == "calculated_table":
+            obj = _new_calculated_table(
+                model, name, str(props.pop("Expression", "") or "")
+            )
+        elif kind == "data":
+            obj = _new_source_table(tom, name, dict(spec.get("source") or {}))
+        else:
+            obj = _new_calculation_group(model, name)
     elif obj_type == "fieldParameter":
         if model.Tables.ContainsName(name):
             raise ValueError(f"A table named '{name}' already exists.")
@@ -20760,6 +21354,9 @@ _BACKGROUND_ACTIONS = (
     "dl_source_items",
     "dl_source_expression",
     "dl_sync_columns",
+    "add_table_sources",
+    "source_tables",
+    "source_columns",
     "check_errors",
     "vertipaq",
     "vertipaq_delta",
@@ -21096,10 +21693,16 @@ def semantic_explorer(
 
     In read-write mode, objects can be renamed, hidden, re-described and
     otherwise edited, expressions can be edited and formatted with DAX
-    Formatter, and objects can be added (right-click > Add: measures, data and
-    calculated columns, hierarchies, M partitions, calculation items,
-    calculation groups, field parameters, roles, perspectives, expressions,
-    DAX functions and cultures), duplicated and deleted. Adding a DAX function
+    Formatter, and objects can be added (right-click > Add: tables from a data
+    source, calculated tables, measures, data and calculated columns,
+    hierarchies, M partitions, calculation items, calculation groups, field
+    parameters, roles, perspectives, expressions, DAX functions and cultures),
+    duplicated and deleted. Tables are added from one of the model's Direct
+    Lake sources or a new lakehouse, warehouse or other Fabric item, in Direct
+    Lake, Import or DirectQuery mode, with the chosen columns; a new
+    calculated table is calculated when it is saved. Calculated columns added
+    to Direct Lake tables (a preview feature) use the 'UserContext' expression
+    context, which raises the model to compatibility level 1705 if needed. Adding a DAX function
     to a model below compatibility level 1702 upgrades it on Save, once
     confirmed. Role members are entered as user principal names (e.g.
     user@contoso.com) separated by ";", and are validated as they are added. In
@@ -22093,6 +22696,62 @@ def semantic_explorer(
                 _reply(data, True, {"items": items})
             elif action == "dl_source_expression":
                 _reply(data, True, {"expression": _direct_lake_source_expression(data)})
+            elif action == "add_table_sources":
+                # The model's Direct Lake sources, which new tables can read too.
+                from sempy_labs.semantic_model._direct_lake_manager import (
+                    _SOURCE_TYPES,
+                )
+
+                with connect_semantic_model(
+                    dataset=ctx["dataset_id"],
+                    workspace=ctx["workspace_id"],
+                    readonly=True,
+                ) as tom:
+                    sources = tom.get_direct_lake_sources()
+                _reply(
+                    data,
+                    True,
+                    {"sources": sources, "source_types": list(_SOURCE_TYPES)},
+                )
+            elif action == "source_tables":
+                from sempy_labs.semantic_model._direct_lake_manager import (
+                    _list_source_tables,
+                )
+
+                listed = _list_source_tables(
+                    str(data.get("workspace_id") or ""),
+                    str(data.get("source_type") or ""),
+                    str(data.get("item_id") or ""),
+                )
+                if listed.get("error"):
+                    raise ValueError(listed["error"])
+                _reply(data, True, {"tables": listed.get("items") or []})
+            elif action == "source_columns":
+                from sempy_labs.semantic_model._direct_lake_manager import (
+                    _list_source_columns,
+                )
+                from sempy_labs.semantic_model._helper import convert_column_data_type
+
+                listed = _list_source_columns(
+                    str(data.get("workspace_id") or ""),
+                    str(data.get("source_type") or ""),
+                    str(data.get("item_id") or ""),
+                    str(data.get("schema") or ""),
+                    str(data.get("table") or ""),
+                )
+                if listed.get("error"):
+                    raise ValueError(listed["error"])
+                columns = [
+                    {
+                        "name": str(c.get("name")),
+                        "dataType": str(c.get("dataType") or ""),
+                        "modelType": convert_column_data_type(
+                            str(c.get("dataType") or "string")
+                        ),
+                    }
+                    for c in listed.get("items") or []
+                ]
+                _reply(data, True, {"columns": columns})
             elif action == "dl_sync_columns":
                 state = _direct_lake_sync_state(
                     ctx["dataset_id"], ctx["workspace_id"], str(data.get("table") or "")
