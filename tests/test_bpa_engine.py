@@ -879,3 +879,66 @@ def test_bpa_widget_reports_a_bulk_model_that_cannot_be_analyzed(monkeypatch):
     assert not widget.busy
     assert "no access" in widget.bulk_results[0]["error"]
     assert [v["objectName"] for v in widget.bulk_results[1]["violations"]] == ["date"]
+
+
+def test_bpa_runs_embedded_on_a_hosts_prefixed_traits(monkeypatch):
+    import traitlets
+    from sempy_labs.semantic_model import _bpa
+    from sempy_labs.semantic_model._explorer import _PrefixedTraits
+
+    _offline_bpa(monkeypatch, _FakeTom())
+    monkeypatch.setattr(_bpa, "_reset_fabric_session_timeout", lambda: 0)
+    traits = {f"bpa_{n}": t for n, t in _bpa._bpa_traits(traitlets).items()}
+    host = type(
+        "Host", (traitlets.HasTraits,), {"dark_mode": traitlets.Bool(True), **traits}
+    )()
+    host.send_state = lambda key=None: None
+    view = _PrefixedTraits(host, "bpa_", ("dark_mode",))
+    on_run, follow_model = _bpa._bpa_attach(
+        view,
+        _bpa._bpa_core(None, False, False, None),
+        None,
+        "ws-id",
+        "WS",
+        "ds-id",
+        "Sales Model",
+    )
+    host.observe(on_run, names=["bpa_run"])
+
+    def send(**payload):
+        host.bpa_pending_action = payload
+        host.bpa_run += 1
+
+    # The rules are part of the initial state, on the prefixed traits.
+    assert len(host.bpa_rules) == 2 and host.bpa_dataset_id == "ds-id"
+
+    send(action="run_scan", job="j1", dataset_id="ds-id", dataset_name="Sales Model")
+    while not host.bpa_progress.get("ended"):
+        send(action="scan_step", job="j1", seq=host.bpa_progress["seq"])
+
+    # Violations name the explorer object they belong to, so it can be revealed.
+    (violation,) = host.bpa_violations
+    assert violation["target"] == {
+        "type": "table",
+        "table": "",
+        "hierarchy": "",
+        "name": "date",
+    }
+
+    # A fix carries the edit the explorer stages instead of applying it.
+    send(action="preview_fix", rule_name="First letter of objects must be capitalized")
+    (item,) = host.bpa_fix_preview["items"]
+    assert item["edit"] == {
+        "action": "set",
+        "target": violation["target"],
+        "property": "Name",
+        "value": "Date",
+    }
+
+    # Following the same model (e.g. after a save) keeps the results; another
+    # model starts over on the "run analysis" screen.
+    follow_model("ws-id", "WS", "ds-id", "Sales Model")
+    assert host.bpa_screen == "results" and host.bpa_violations
+    follow_model("ws-2", "WS 2", "ds-2", "Finance")
+    assert host.bpa_screen == "select" and host.bpa_violations == []
+    assert (host.bpa_dataset_id, host.bpa_dataset_name) == ("ds-2", "Finance")

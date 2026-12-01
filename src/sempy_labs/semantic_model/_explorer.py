@@ -18,6 +18,10 @@ from sempy_labs.semantic_model._refresh_manager import (
     _WIDGET_CSS as _REFRESH_MANAGER_CSS,
     _WIDGET_JS as _REFRESH_MANAGER_JS,
 )
+from sempy_labs.semantic_model._bpa import (
+    _WIDGET_CSS as _BPA_CSS,
+    _WIDGET_JS as _BPA_JS,
+)
 
 _WIDGET_CSS = """
 .slls-sx {
@@ -478,6 +482,10 @@ pre.slls-sx-dialect {
 .slls-sx-rm-label { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .slls-sx-rm-pane .slls-sx-pane-tools { flex: 1 1 auto; min-width: 0; justify-content: flex-end; gap: 4px; }
 .slls-sx-rm-pane .slls-rm-toolbar { margin-right: 4px; }
+.slls-sx-bpa-pane .slls-bpa-host-toolbar { margin-right: 4px; }
+/* The title gives way to the analyzer's buttons when the sidebar is narrow. */
+.slls-sx-bpa-pane .slls-sx-rm-label { flex-shrink: 1; min-width: 0; }
+.slls-sx-bpa-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slls-sx-rm-label svg { width: 13px; height: 13px; }
 .slls-sx-rm-host { flex: 1 1 0; min-height: 0; overflow: auto; }
 .slls-sx-flip svg { transform: scaleX(-1); }
@@ -2934,10 +2942,10 @@ function render({ model, el }) {
             return b;
         };
         choices.append(
-            choice("model", "database", "Semantic model",
+            choice("model", "semantic_model", "Semantic model",
                 "Browse and edit a semantic model: tables, columns, measures, relationships, security, perspectives, translations and more.",
                 "Open or create a semantic model"),
-            choice("view", "layers", "Semantic view",
+            choice("view", "semantic_view", "Semantic view",
                 "Explore the datasets, relationships and metrics that a semantic view defines in YAML in a lakehouse\u2019s Context folder.",
                 "Open or create a semantic view", "Preview"));
         card.appendChild(choices);
@@ -3182,7 +3190,7 @@ function render({ model, el }) {
     // position it came from; edits are staged (undo / redo are snapshots of
     // the working copy) and only written to the YAML files on Save.
     const VIEW_TYPE_LABEL = { view: "Semantic view", dataset: "Dataset", column: "Column", relationship: "Relationship", metric: "Metric" };
-    const VIEW_ICON = { view: "layers", dataset: "table", column: "column", relationship: "relationship", metric: "measure" };
+    const VIEW_ICON = { view: "semantic_view", dataset: "table", column: "column", relationship: "relationship", metric: "measure" };
     const VIEW_LISTS = { dataset: "datasets", relationship: "relationships", metric: "metrics" };
     const VIEW_FIELDS = {
         datasets: ["name", "source", "description"],
@@ -6779,6 +6787,8 @@ function render({ model, el }) {
     function openRefreshManagerSidebar() {
         rmOpen = true;
         rmCollapsed = false;
+        // The right sidebar shows one tool at a time; each keeps its state.
+        bpaOpen = false;
         renderBody();
     }
     function rmMaxWidth() {
@@ -6835,6 +6845,150 @@ function render({ model, el }) {
         document.addEventListener("mouseup", up);
     });
     rmDrag.addEventListener("dblclick", () => { rmWidth = RM_DEFAULT_WIDTH; rmPane.style.width = rmWidth + "px"; });
+
+    // ------------------------------------------------------------------
+    // Best practice analyzer sidebar (right side; collapsible and resizable)
+    // ------------------------------------------------------------------
+    // The analyzer (sempy_labs.semantic_model.bpa) runs embedded on the
+    // explorer's "bpa_"-prefixed traits, always against the open model. Its
+    // automatic fixes are staged as the explorer's own pending edits, and a
+    // clicked violation is revealed in the model tree.
+    const BPA_DEFAULT_WIDTH = 420, BPA_MIN = 300, BPA_MAX = 760;
+    let bpaOpen = false;
+    let bpaCollapsed = false;
+    let bpaWidth = BPA_DEFAULT_WIDTH;
+    let bpaHost = null;
+    const bpaDrag = h("div", "slls-sx-drag slls-sx-rm-drag");
+    const bpaPane = h("div", "slls-sx-rm-pane slls-sx-bpa-pane");
+    // The analyzer puts its rule editor and re-run buttons here.
+    const bpaToolbar = h("div", "");
+    const BPA_PROP_LABEL = {
+        Name: "Name", Expression: "Expression", IsHidden: "Hidden", DataType: "Data type",
+        SummarizeBy: "Summarize by", IsKey: "Key", IsAvailableInMDX: "Available in MDX",
+    };
+    function bpaNode(target) {
+        const t = target || {};
+        return getNode(keyOf(t.type, t.table, t.hierarchy, t.name));
+    }
+    function revealBpaTarget(target) {
+        if (!loaded()) return;
+        let node = bpaNode(target);
+        // Objects the tree does not list on their own show their table.
+        if (!node && target && target.table) node = bpaNode({ type: "table", name: target.table });
+        if (!node) return;
+        if (paneCollapsed) { paneCollapsed = false; renderBody(); }
+        reveal(node.key);
+    }
+    // Stages fixes from the analyzer ({ action, target, property, value }) as
+    // pending edits, in one undo step; they are written to the model on Save.
+    function stageBpaFixes(items) {
+        if (saving || !loaded()) return 0;
+        const sets = [], deletes = [];
+        for (const it of items || []) {
+            const node = bpaNode(it.target);
+            if (!node) continue;
+            if (it.action === "delete") deletes.push(node);
+            else if (it.action === "set" && it.property) {
+                sets.push({ node, prop: it.property, value: it.value, label: BPA_PROP_LABEL[it.property] || it.property });
+            }
+        }
+        const count = sets.length + deletes.length;
+        if (!count) {
+            model.set("status", { message: "None of these fixes could be staged: their objects are not in the model.", kind: "error" });
+            model.save_changes();
+            return 0;
+        }
+        // Staged fixes are edits, so editing is switched on to show them.
+        mode = "write";
+        pushUndo("");
+        for (const it of sets) stageValue(it.node, it.prop, it.value, it.label);
+        for (const node of deletes) {
+            if (staging.ops.some((o) => o.op === "delete" && o.key === node.key)) continue;
+            staging.ops.push({ op: "delete", key: node.key, target: targetOf(node), label: objectLabel(node), objectType: node.type });
+        }
+        recomputeCascade();
+        renderAll();
+        model.set("status", {
+            message: `Staged ${count} fix${count === 1 ? "" : "es"} from the Best practice analyzer; save to apply ${count === 1 ? "it" : "them"} to the model.`,
+            kind: "success",
+        });
+        model.save_changes();
+        return count;
+    }
+    function bpaModel() {
+        const trait = (k) => (k === "dark_mode" ? k : "bpa_" + k);
+        const event = (ev) => { const i = ev.indexOf(":"); return i < 0 ? ev : ev.slice(0, i + 1) + trait(ev.slice(i + 1)); };
+        const hooks = { embedded: true, toolbar: bpaToolbar, reveal: revealBpaTarget, stage_fixes: stageBpaFixes };
+        return {
+            get: (k) => (Object.prototype.hasOwnProperty.call(hooks, k) ? hooks[k] : model.get(trait(k))),
+            set: (k, v) => { if (!Object.prototype.hasOwnProperty.call(hooks, k)) model.set(trait(k), v); },
+            on: (ev, f) => model.on(event(ev), f),
+            off: (ev, f) => model.off(event(ev), f),
+            save_changes: () => model.save_changes(),
+            widget_manager: model.widget_manager,
+        };
+    }
+    function openBpaSidebar() {
+        bpaOpen = true;
+        bpaCollapsed = false;
+        rmOpen = false;
+        renderBody();
+    }
+    function bpaMaxWidth() {
+        const room = (body.clientWidth || 0) - (paneCollapsed ? 46 : paneWidth) - 360;
+        return Math.max(BPA_MIN, Math.min(BPA_MAX, room > 0 ? room : BPA_MAX));
+    }
+    function renderBpaPane() {
+        bpaPane.classList.toggle("collapsed", bpaCollapsed);
+        bpaPane.style.width = bpaCollapsed ? "" : bpaWidth + "px";
+        bpaDrag.style.display = bpaCollapsed ? "none" : "";
+        // Rendered once and kept, so the results, filters and a running
+        // analysis survive collapsing and closing the sidebar.
+        if (!bpaHost) {
+            bpaHost = h("div", "slls-sx-rm-host");
+            sllsBestPracticeAnalyzer.render({ model: bpaModel(), el: bpaHost });
+        }
+        for (const old of [...bpaPane.children]) if (old !== bpaHost) old.remove();
+        const close = () => { bpaOpen = false; renderBody(); };
+        if (bpaCollapsed) {
+            const strip = h("div", "slls-sx-rm-strip");
+            const icon = iconEl("shield_check");
+            icon.title = "Best practice analyzer";
+            strip.append(icon,
+                button("slls-sx-iconbtn slls-sx-flip", "", "panel_expand", () => { bpaCollapsed = false; renderBpaPane(); }, "Expand Best practice analyzer"),
+                button("slls-sx-iconbtn", "", "close", close, "Close Best practice analyzer"));
+            bpaPane.insertBefore(strip, bpaPane.firstChild);
+        } else {
+            const head = h("div", "slls-sx-pane-head");
+            const label = h("span", "slls-sx-pane-label slls-sx-rm-label");
+            label.title = "Best practice analyzer";
+            label.append(iconEl("shield_check", ""), h("span", "slls-sx-bpa-label-text", "Best practice analyzer"));
+            const tools = h("div", "slls-sx-pane-tools");
+            tools.append(bpaToolbar,
+                button("slls-sx-iconbtn slls-sx-flip", "", "panel_collapse", () => { bpaCollapsed = true; renderBpaPane(); }, "Collapse Best practice analyzer"),
+                button("slls-sx-iconbtn", "", "close", close, "Close Best practice analyzer"));
+            head.append(label, tools);
+            bpaPane.insertBefore(head, bpaPane.firstChild);
+        }
+        if (bpaHost.parentNode !== bpaPane) bpaPane.appendChild(bpaHost);
+    }
+    bpaDrag.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        const startX = ev.clientX, startW = bpaWidth, max = bpaMaxWidth();
+        bpaDrag.classList.add("active");
+        const move = (e) => {
+            bpaWidth = Math.max(BPA_MIN, Math.min(max, startW - (e.clientX - startX)));
+            bpaPane.style.width = bpaWidth + "px";
+        };
+        const up = () => {
+            bpaDrag.classList.remove("active");
+            document.removeEventListener("mousemove", move);
+            document.removeEventListener("mouseup", up);
+        };
+        document.addEventListener("mousemove", move);
+        document.addEventListener("mouseup", up);
+    });
+    bpaDrag.addEventListener("dblclick", () => { bpaWidth = BPA_DEFAULT_WIDTH; bpaPane.style.width = bpaWidth + "px"; });
 
     // ------------------------------------------------------------------
     // Context menu
@@ -8580,6 +8734,7 @@ function render({ model, el }) {
     // ------------------------------------------------------------------
     const TOOLS = [
         { label: "Backup, copy, restore", icon: "database_backup", open: () => openBackupRestore() },
+        { label: "Best practice analyzer", icon: "shield_check", open: () => openBpaSidebar() },
         { label: "Create .vpax file", icon: "file_box", open: () => openCreateVpax() },
         { label: "Data dictionary", icon: "book", open: () => openDataDictionary() },
         { label: "DAXLib package manager", icon: "package", open: () => openDaxLibManager() },
@@ -14307,6 +14462,10 @@ function render({ model, el }) {
             body.append(rmDrag, rmPane);
             renderRefreshPane();
         }
+        if (bpaOpen) {
+            body.append(bpaDrag, bpaPane);
+            renderBpaPane();
+        }
         dragHandle.style.display = paneCollapsed ? "none" : "";
         renderTreePane();
         renderDetail();
@@ -14430,6 +14589,7 @@ _EXPLORER_ICON_NAMES = (
     "more", "arrow_up", "arrow_down", "external_link", "info", "package", "calendar",
     "download", "check_circle", "arrow_left", "network", "key_round", "focus", "lightbulb",
     "snowflake", "languages", "unlink", "arrow_left_right", "cable", "layers", "waves", "git_branch",
+    "semantic_model", "semantic_view",
     "link", "reset", "user", "sparkles", "flame", "server", "file_box", "chevron_right",
     "warehouse", "upload", "vertipaq", "book", "database_zap", "delta_stats", "database_backup",
     "hard_drive_upload", "hard_drive_download", "folder_sync", "archive_restore",
@@ -14461,6 +14621,8 @@ _WIDGET_CSS = (
     + _ui_fullscreen_css(".slls-sx", "slls-sx-fs", bg_var="var(--ui-bg-solid)")
     + "\n"
     + _REFRESH_MANAGER_CSS
+    + "\n"
+    + _BPA_CSS
 )
 
 _WIDGET_JS = (
@@ -14482,6 +14644,10 @@ _WIDGET_JS = (
     # The refresh manager (shown in the sidebar) in a scope of its own.
     + "\nconst sllsRefreshManager = (() => {\n"
     + _REFRESH_MANAGER_JS.replace("export default { render };", "return { render };")
+    + "\n})();\n"
+    # The Best practice analyzer (shown in the sidebar) in a scope of its own.
+    + "\nconst sllsBestPracticeAnalyzer = (() => {\n"
+    + _BPA_JS.replace("export default { render };", "return { render };")
     + "\n})();\n"
 )
 
@@ -20331,6 +20497,13 @@ class _PrefixedTraits:
     def __setattr__(self, name: str, value) -> None:
         setattr(self._widget, self._name(name), value)
 
+    def send_state(self, key=None) -> None:
+        if key is None:
+            self._widget.send_state()
+            return
+        keys = [key] if isinstance(key, str) else list(key)
+        self._widget.send_state([self._name(k) for k in keys])
+
 
 @log
 def semantic_explorer(
@@ -20382,6 +20555,15 @@ def semantic_explorer(
     be collapsed, expanded, resized and closed) to refresh the model, or
     selected tables and partitions, and to view its refresh history and
     schedule while editing; see :func:`sempy_labs.semantic_model.refresh_manager`.
+
+    The Tools menu's Best practice analyzer opens in the same sidebar (which
+    shows one of the two at a time) and runs the Best Practice Analyzer (see
+    :func:`sempy_labs.run_model_bpa`) against the open model, with its
+    category summary, filters, rule editor and rule language. Clicking a
+    violation reveals its object in the model tree, and a rule's automatic fix
+    is staged as pending edits of the explorer (switching to edit mode), which
+    are only written to the model on Save. The analyzer reads the saved model,
+    so it is re-run after saving to reflect the changes.
 
     The semantic model picker can also create a new, empty semantic model
     (compatibility level 1706) in a workspace and open it in the explorer.
@@ -20462,6 +20644,7 @@ def semantic_explorer(
         _refresh_manager_controller,
         _refresh_manager_traits,
     )
+    from sempy_labs.semantic_model._bpa import _bpa_attach, _bpa_core, _bpa_traits
 
     if dataset is not None:
         state = _collect_explorer_state(dataset, workspace)
@@ -20541,6 +20724,12 @@ def semantic_explorer(
             if name != "dark_mode"
         },
     )
+    # So does the Best practice analyzer sidebar, prefixed "bpa_".
+    SemanticExplorerWidget = type(
+        "SemanticExplorerWidget",
+        (SemanticExplorerWidget,),
+        {f"bpa_{name}": trait for name, trait in _bpa_traits(traitlets).items()},
+    )
 
     widget = SemanticExplorerWidget(
         explorer_kind="model" if dataset_chosen else "",
@@ -20590,6 +20779,30 @@ def semantic_explorer(
 
     widget.observe(_on_refresh_manager_run, names=["rm_run"])
 
+    # The Best practice analyzer sidebar always analyzes the explorer's model.
+    # Its initial state (the rules) is set here, before the widget is shown.
+    bpa_on_run, bpa_follow_model = _bpa_attach(
+        _PrefixedTraits(widget, "bpa_", ("dark_mode",)),
+        _bpa_core(None, True, False, None),
+        None,
+        state["workspace_id"],
+        state["workspace_name"],
+        state["dataset_id"],
+        state["dataset_name"],
+    )
+    widget.observe(bpa_on_run, names=["bpa_run"])
+
+    def _follow_model_in_bpa() -> None:
+        try:
+            bpa_follow_model(
+                ctx["workspace_id"],
+                widget.workspace_name,
+                ctx["dataset_id"],
+                widget.dataset_name,
+            )
+        except Exception as e:
+            widget.bpa_status = {"message": f"Error: {e}", "kind": "error"}
+
     def _follow_model_in_refresh_manager() -> None:
         """Points the refresh manager sidebar at the explorer's model."""
 
@@ -20628,6 +20841,7 @@ def semantic_explorer(
         widget.explorer_kind = "model"
         widget.model_version += 1
         _follow_model_in_refresh_manager()
+        _follow_model_in_bpa()
 
     def _load_view(workspace_id: str, lakehouse_id: str, view_name: str) -> None:
         payload = _semantic_view_payload(workspace_id, lakehouse_id, view_name)

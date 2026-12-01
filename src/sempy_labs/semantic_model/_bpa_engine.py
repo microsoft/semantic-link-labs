@@ -244,6 +244,62 @@ def _scope_objects(tom, scope: str) -> Tuple[Iterable, Callable[[Any], str]]:
     return scope_map.get(scope, ([], lambda obj: str(obj)))
 
 
+def _target(obj_type: str, table="", hierarchy="", name="") -> dict:
+    return {
+        "type": obj_type,
+        "table": str(table or ""),
+        "hierarchy": str(hierarchy or ""),
+        "name": str(name or ""),
+    }
+
+
+def object_target(scope: str, obj) -> Optional[dict]:
+    """
+    Identifies a rule-scope object the way the Semantic Explorer does: its object
+    type, table, hierarchy and name.
+
+    Parameters
+    ----------
+    scope : str
+        The rule scope the object was evaluated in (see ``RULE_SCOPES``).
+    obj : typing.Any
+        The TOM object.
+
+    Returns
+    -------
+    dict
+        The ``type``, ``table``, ``hierarchy`` and ``name`` of the object, or None
+        when it cannot be identified.
+    """
+
+    try:
+        if scope in ("Table", "Calculated Table"):
+            return _target("table", name=obj.Name)
+        if scope in ("Column", "Calculated Column"):
+            return _target("column", obj.Parent.Name, name=obj.Name)
+        if scope == "Measure":
+            return _target("measure", obj.Parent.Name, name=obj.Name)
+        if scope == "Hierarchy":
+            return _target("hierarchy", obj.Parent.Name, name=obj.Name)
+        if scope == "Partition":
+            return _target("partition", obj.Parent.Name, name=obj.Name)
+        if scope == "Calculation Item":
+            return _target("calculationItem", obj.Parent.Table.Name, name=obj.Name)
+        if scope == "Role":
+            return _target("role", name=obj.Name)
+        if scope == "Row Level Security":
+            return _target("role", name=obj.Parent.Name)
+        if scope == "Relationship":
+            return _target("relationship", name=obj.Name)
+        if scope == "Function":
+            return _target("function", name=obj.Name)
+        if scope == "Model":
+            return _target("model")
+    except Exception:
+        pass
+    return None
+
+
 # The scopes a rule may be evaluated against (the keys of the dispatch table above).
 RULE_SCOPES = [
     "Model",
@@ -800,6 +856,7 @@ class ModelScan:
                         "description": description,
                         "url": None if url is None or pd.isna(url) else str(url),
                         "fixable": rule_name in FIXABLE_RULES,
+                        "target": object_target(scope, obj),
                     }
                 )
 
@@ -847,8 +904,9 @@ def _violating_objects(tom, rules: pd.DataFrame, rule_name: str):
 
 def _dax_objects(tom):
     """
-    Yields ``(object_type, display_name, get_expression, set_expression)`` for every
-    DAX-bearing object in the model.
+    Yields ``(object_type, display_name, get_expression, set_expression, target)``
+    for every DAX-bearing object in the model; ``target`` is the explorer identity
+    of the object holding the expression (see :func:`object_target`).
     """
 
     for m in tom.all_measures():
@@ -857,6 +915,7 @@ def _dax_objects(tom):
             m.Name,
             (lambda measure=m: measure.Expression or ""),
             (lambda value, measure=m: setattr(measure, "Expression", value)),
+            object_target("Measure", m),
         )
 
     for c in tom.all_calculated_columns():
@@ -865,6 +924,7 @@ def _dax_objects(tom):
             format_dax_object_name(c.Parent.Name, c.Name),
             (lambda column=c: column.Expression or ""),
             (lambda value, column=c: setattr(column, "Expression", value)),
+            object_target("Calculated Column", c),
         )
 
     for ci in tom.all_calculation_items():
@@ -873,6 +933,7 @@ def _dax_objects(tom):
             format_dax_object_name(ci.Parent.Table.Name, ci.Name),
             (lambda item=ci: item.Expression or ""),
             (lambda value, item=ci: setattr(item, "Expression", value)),
+            object_target("Calculation Item", ci),
         )
 
     for t in tom.all_calculated_tables():
@@ -887,14 +948,35 @@ def _dax_objects(tom):
             t.Name,
             (lambda src=source: src.Expression or ""),
             (lambda value, src=source: setattr(src, "Expression", value)),
+            # The explorer holds a calculated table's DAX on its partition.
+            object_target("Partition", partitions[0]),
         )
+
+
+def _set_edit(target: Optional[dict], prop: str, value) -> Optional[dict]:
+    """
+    A fix as a property change of one object, so that it can be staged as a pending
+    edit (e.g. in the Semantic Explorer) instead of being applied directly.
+    """
+
+    if target is None:
+        return None
+    return {"action": "set", "target": target, "property": prop, "value": value}
+
+
+def _delete_edit(target: Optional[dict]) -> Optional[dict]:
+    """A fix which deletes one object, as a stageable edit."""
+
+    if target is None:
+        return None
+    return {"action": "delete", "target": target}
 
 
 def _dax_transform_fixes(tom, transform: Callable[[str], str]) -> List[dict]:
     """Applies an expression transform to every DAX object and returns the changes."""
 
     fixes = []
-    for object_type, name, get_expression, set_expression in _dax_objects(tom):
+    for object_type, name, get_expression, set_expression, target in _dax_objects(tom):
         before = get_expression()
         after = transform(before)
         if before == after:
@@ -905,6 +987,7 @@ def _dax_transform_fixes(tom, transform: Callable[[str], str]) -> List[dict]:
                 "objectName": name,
                 "before": before,
                 "after": after,
+                "edit": _set_edit(target, "Expression", after),
                 "_apply": (lambda setter=set_expression, value=after: setter(value)),
             }
         )
@@ -969,11 +1052,15 @@ def _column_property_fixes(
     rule_name: str,
     describe: Callable[[Any], Tuple[str, str]],
     apply: Callable[[Any], None],
+    edit: Tuple[str, Any],
 ) -> List[dict]:
-    """Builds a property-assignment fix for every column flagged by a rule."""
+    """
+    Builds a property-assignment fix for every column flagged by a rule. ``edit`` is
+    the ``(property, value)`` the fix assigns.
+    """
 
     fixes = []
-    for _scope, column, display_name in _violating_objects(tom, rules, rule_name):
+    for scope, column, display_name in _violating_objects(tom, rules, rule_name):
         before, after = describe(column)
         fixes.append(
             {
@@ -981,6 +1068,7 @@ def _column_property_fixes(
                 "objectName": display_name,
                 "before": before,
                 "after": after,
+                "edit": _set_edit(object_target(scope, column), *edit),
                 "_apply": (lambda target=column: apply(target)),
             }
         )
@@ -1005,6 +1093,7 @@ def _capitalize_fixes(tom, rules: pd.DataFrame, rule_name: str) -> List[dict]:
                 "objectName": display_name,
                 "before": before,
                 "after": after,
+                "edit": _set_edit(object_target(scope, obj), "Name", after),
                 "_apply": (
                     lambda target=obj, value=after: setattr(target, "Name", value)
                 ),
@@ -1018,7 +1107,7 @@ def _partition_name_fixes(tom, rules: pd.DataFrame, rule_name: str) -> List[dict
     """Renames single-table partitions so their name matches the table name."""
 
     fixes = []
-    for _scope, partition, display_name in _violating_objects(tom, rules, rule_name):
+    for scope, partition, display_name in _violating_objects(tom, rules, rule_name):
         before = partition.Name
         after = partition.Parent.Name
         if before == after:
@@ -1029,6 +1118,7 @@ def _partition_name_fixes(tom, rules: pd.DataFrame, rule_name: str) -> List[dict
                 "objectName": display_name,
                 "before": before,
                 "after": after,
+                "edit": _set_edit(object_target(scope, partition), "Name", after),
                 "_apply": (
                     lambda target=partition, value=after: setattr(target, "Name", value)
                 ),
@@ -1119,6 +1209,7 @@ def _delete_fixes(tom, rules: pd.DataFrame, rule_name: str) -> List[dict]:
                 "objectName": display_name,
                 "before": obj.Name,
                 "after": "(deleted)",
+                "edit": _delete_edit(object_target(scope, obj)),
                 "_apply": (lambda target=obj: _delete_object(target)),
             }
         )
@@ -1177,6 +1268,7 @@ def collect_fixes(tom, rules: pd.DataFrame, rule_name: str) -> List[dict]:
                 "IsAvailableInMdx = False",
             ),
             lambda c: setattr(c, "IsAvailableInMDX", False),
+            ("IsAvailableInMDX", False),
         )
     if rule_name == "Do not summarize numeric columns":
         return _column_property_fixes(
@@ -1185,6 +1277,7 @@ def collect_fixes(tom, rules: pd.DataFrame, rule_name: str) -> List[dict]:
             rule_name,
             lambda c: (f"SummarizeBy = {c.SummarizeBy}", "SummarizeBy = None"),
             _set_summarize_by_none,
+            ("SummarizeBy", "None"),
         )
     if rule_name == "Do not use floating point data types":
         return _column_property_fixes(
@@ -1193,6 +1286,7 @@ def collect_fixes(tom, rules: pd.DataFrame, rule_name: str) -> List[dict]:
             rule_name,
             lambda c: (f"Data type = {c.DataType}", "Data type = Decimal"),
             _set_data_type_decimal,
+            ("DataType", "Decimal"),
         )
     if rule_name == "Hide foreign keys":
         return _column_property_fixes(
@@ -1201,6 +1295,7 @@ def collect_fixes(tom, rules: pd.DataFrame, rule_name: str) -> List[dict]:
             rule_name,
             lambda c: (f"IsHidden = {c.IsHidden}", "IsHidden = True"),
             lambda c: setattr(c, "IsHidden", True),
+            ("IsHidden", True),
         )
     if rule_name == "Mark primary keys":
         return _column_property_fixes(
@@ -1209,6 +1304,7 @@ def collect_fixes(tom, rules: pd.DataFrame, rule_name: str) -> List[dict]:
             rule_name,
             lambda c: (f"IsKey = {c.IsKey}", "IsKey = True"),
             lambda c: setattr(c, "IsKey", True),
+            ("IsKey", True),
         )
     if rule_name == "First letter of objects must be capitalized":
         return _capitalize_fixes(tom, rules, rule_name)

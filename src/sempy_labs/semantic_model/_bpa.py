@@ -574,10 +574,47 @@ _WIDGET_CSS = (
 .slls-bpa-screen.slls-bpa-screen-select.show { min-height: 420px; }
 .slls-bpa-searchwrap { position: relative; display: inline-flex; align-items: center; }
 .slls-bpa-searchwrap .slls-bpa-searchicon { position: absolute; left: 12px; color: var(--ui-text-tertiary); display: inline-flex; pointer-events: none; }
+.slls-bpa-searchwrap .slls-bpa-searchicon svg { width: 15px; height: 15px; }
 .slls-bpa-searchwrap .slls-bpa-input { padding-left: 32px; min-width: 240px; }
 """
 )
 _WIDGET_CSS += _ui_scoped_header_css(".slls-bpa")
+_WIDGET_CSS += """
+/* Embedded in a host tool's sidebar (see the "embedded" model key). */
+.slls-bpa.slls-bpa-embedded { max-width: none; border: none; border-radius: 0; box-shadow: none;
+    padding: 12px; background: transparent; }
+.slls-bpa-embedded > .slls-bpa-header, .slls-bpa-embedded .sl-attribution,
+.slls-bpa-embedded .slls-bpa-screen-select > .slls-bpa-section { display: none; }
+.slls-bpa-rule-editor-lang { margin-left: auto; }
+.slls-bpa-embedded .slls-bpa-catgrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+.slls-bpa-embedded .slls-bpa-cat { padding: 6px 9px; gap: 8px; }
+.slls-bpa-embedded .slls-bpa-toolbar { flex-wrap: wrap; }
+/* The filter box shrinks (and the severity picker wraps below it) instead of
+   overflowing into the severity picker. */
+.slls-bpa-embedded .slls-bpa-searchwrap { flex: 1 1 160px; min-width: 0; }
+.slls-bpa-embedded .slls-bpa-searchwrap .slls-bpa-input { width: 100%; min-width: 0; }
+/* Compact rule panels, so more of them fit in the sidebar. */
+.slls-bpa-embedded .slls-bpa-groups { gap: 5px; margin-top: 10px; }
+.slls-bpa-embedded .slls-bpa-group-head { padding: 4px 8px 4px 10px; gap: 7px; min-height: 32px; }
+.slls-bpa-embedded .slls-bpa-group-toggle { gap: 7px; }
+.slls-bpa-embedded .slls-bpa-group-name { font-size: 12.5px; }
+.slls-bpa-embedded .slls-bpa-badge { padding: 1px 7px; font-size: 11px; }
+.slls-bpa-embedded .slls-bpa-btn-fix { padding: 2px 8px; gap: 5px; font-size: 11.5px; border-radius: 6px; }
+.slls-bpa-embedded .slls-bpa-btn-fix svg { width: 12px; height: 12px; }
+.slls-bpa-embedded .slls-bpa-violation { padding: 5px 10px 5px 30px; font-size: 12px; }
+.slls-bpa-embedded-start { padding: 36px 12px; display: flex; flex-direction: column; align-items: center; gap: 14px;
+    text-align: center; color: var(--ui-text-secondary); font-size: 13px; }
+.slls-bpa-embedded-start-icon { display: inline-flex; color: var(--ui-text-tertiary); }
+.slls-bpa-embedded-start-icon svg { width: 40px; height: 40px; }
+.slls-bpa-violation-link { cursor: pointer; }
+.slls-bpa-violation-link:hover { background: var(--ui-surface-2); }
+.slls-bpa-violation-link:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+.slls-bpa-host-toolbar { display: inline-flex; align-items: center; gap: 2px; }
+.slls-bpa-host-toolbar .slls-bpa-btn-icon { width: 28px; height: 28px; border: none; background: transparent;
+    color: var(--ui-text-secondary); }
+.slls-bpa-host-toolbar .slls-bpa-btn-icon:hover:not(:disabled) { background: var(--ui-surface-2); color: var(--ui-text); }
+.slls-bpa-host-toolbar .slls-bpa-btn-icon svg { width: 15px; height: 15px; }
+"""
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-bpa")
 # The shared press feedback shrinks a button about its centre. On a full-width
 # row that pulls the edges (the caret / severity icon) out from under the
@@ -605,6 +642,14 @@ function render({ model, el }) {
     applyTheme();
     model.on("change:dark_mode", applyTheme);
     el.appendChild(root);
+
+    // Embedded in a host tool (the Semantic Explorer's sidebar): there is no
+    // header or model picker; the host's model is analyzed, the analyzer's
+    // actions go in the host's toolbar, and staged fixes and clicked violations
+    // are handed to the host ("stage_fixes" / "reveal").
+    const EMBEDDED = model.get("embedded") === true;
+    const hostToolbar = EMBEDDED ? model.get("toolbar") || null : null;
+    if (EMBEDDED) root.classList.add("slls-bpa-embedded");
 
     // Icons injected from sempy_labs._ui_components.ICONS (single source of truth).
     const ICON = {
@@ -1280,6 +1325,17 @@ function render({ model, el }) {
     renderFullscreenBtn();
     headPin.appendChild(fullscreenBtn);
 
+    if (EMBEDDED) {
+        // The violations get the room: the rule language is chosen in the rule
+        // editor (see openRulesPanel), which also shows the rule counts.
+        langWrap.remove();
+        mainRuleCount.remove();
+        if (hostToolbar) {
+            hostToolbar.classList.add("slls-bpa-host-toolbar");
+            hostToolbar.append(rulesBtn, rerunBtn);
+        }
+    }
+
     // Sits directly under the header and holds the staged-fixes pill.
     const topSlot = document.createElement("div");
     root.appendChild(topSlot);
@@ -1348,6 +1404,8 @@ function render({ model, el }) {
     }
     function renderBusy() {
         root.classList.toggle("slls-bpa-busy", isBusy());
+        // Outside the analyzer (in the host's toolbar), so disabled explicitly.
+        if (hostToolbar) rulesBtn.disabled = rerunBtn.disabled = isBusy();
     }
     model.on("change:busy", () => {
         if (model.get("busy") !== true) busyReleased = false;
@@ -1580,6 +1638,19 @@ function render({ model, el }) {
     const selectSection = document.createElement("div");
     selectSection.className = "slls-bpa-section";
     selectScreen.appendChild(selectSection);
+
+    if (EMBEDDED) {
+        const start = document.createElement("div");
+        start.className = "slls-bpa-embedded-start";
+        start.appendChild(iconSpan(ICON.shield, "slls-bpa-embedded-start-icon"));
+        const text = document.createElement("div");
+        text.textContent = "Run the Best Practice Analyzer on this model.";
+        start.appendChild(text);
+        const runEmbeddedBtn = makeButton("Run analysis", "slls-bpa-btn-primary", ICON.play);
+        runEmbeddedBtn.addEventListener("click", () => rerun());
+        start.appendChild(runEmbeddedBtn);
+        selectScreen.appendChild(start);
+    }
 
     const selectHeading = document.createElement("h3");
     selectHeading.textContent = "Analyze a semantic model";
@@ -2256,7 +2327,8 @@ function render({ model, el }) {
 
     function renderStaged() {
         const count = stagedFixes.size;
-        saveBar.classList.toggle("show", count > 0);
+        // Embedded, staged fixes are the host's pending changes, saved there.
+        saveBar.classList.toggle("show", count > 0 && !EMBEDDED);
         if (count === 0) {
             closeStaged();
             return;
@@ -2653,10 +2725,11 @@ function render({ model, el }) {
         const loading = preview.ruleName !== group.ruleName
             || preview.datasetId !== target.dataset_id;
         // Items already staged are hidden so the panel only offers new changes.
+        // Embedded, only changes the host can stage as an edit are offered.
         const items = loading
             ? []
             : (preview.items || []).filter(
-                (i) => !isStaged(group.ruleName, i.objectName));
+                (i) => !isStaged(group.ruleName, i.objectName) && (!EMBEDDED || i.edit));
 
         if (loading) {
             const msg = document.createElement("div");
@@ -2729,9 +2802,19 @@ function render({ model, el }) {
             "slls-bpa-btn-sm slls-bpa-btn-primary",
             ICON.wand,
         );
-        stageFixBtn.title = "Stage these changes; nothing is written until you save";
+        stageFixBtn.title = EMBEDDED
+            ? "Stage these changes as pending edits; they are written when you save"
+            : "Stage these changes; nothing is written until you save";
         stageFixBtn.disabled = fixSelected.size === 0;
         stageFixBtn.addEventListener("click", () => {
+            if (EMBEDDED) {
+                const stage = model.get("stage_fixes");
+                const chosen = items.filter((item) => fixSelected.has(item.objectName));
+                if (typeof stage === "function") {
+                    stage(chosen.map((item) => Object.assign(
+                        { objectName: item.objectName, ruleName: group.ruleName }, item.edit)));
+                }
+            }
             for (const item of items) {
                 if (!fixSelected.has(item.objectName)) continue;
                 stagedFixes.set(
@@ -2857,6 +2940,19 @@ function render({ model, el }) {
                     objectName.textContent = v.objectName;
                     objectName.title = v.objectName;
                     row.appendChild(objectName);
+                    const reveal = EMBEDDED ? model.get("reveal") : null;
+                    if (typeof reveal === "function" && v.target) {
+                        row.classList.add("slls-bpa-violation-link");
+                        row.setAttribute("role", "button");
+                        row.tabIndex = 0;
+                        row.title = "Show in the model tree";
+                        objectName.removeAttribute("title");
+                        const go = () => reveal(v.target, v);
+                        row.addEventListener("click", go);
+                        row.addEventListener("keydown", (ev) => {
+                            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); }
+                        });
+                    }
                     list.appendChild(row);
                 }
                 box.appendChild(list);
@@ -3492,6 +3588,13 @@ function render({ model, el }) {
         });
         bar.appendChild(exportBtn);
 
+        // Embedded, the rule language is chosen here rather than above the
+        // violations.
+        if (EMBEDDED) {
+            langWrap.classList.add("slls-bpa-rule-editor-lang");
+            bar.appendChild(langWrap);
+        }
+
         modal.appendChild(bar);
 
         const downloadCue = document.createElement("div");
@@ -3778,7 +3881,7 @@ function render({ model, el }) {
         resultsScreen.classList.toggle("show", screen === "results");
         bulkScreen.classList.toggle("show", screen === "bulk");
         changeModelBtn.style.display = screen === "select" ? "none" : "";
-        rerunBtn.style.display = screen === "select" ? "none" : "";
+        rerunBtn.style.display = screen === "select" && !EMBEDDED ? "none" : "";
 
         if (screen === "select") {
             subtitle.textContent = "Scan semantic models against the best practice rules.";
@@ -3856,6 +3959,9 @@ function render({ model, el }) {
     });
     model.on("change:screen", renderScreen);
     model.on("change:render_token", () => {
+        // Embedded, a new analysis reflects the saved model, so violations hidden
+        // because their fix was staged in the host are shown again.
+        if (EMBEDDED && stagedFixes.size > 0) stagedFixes.clear();
         // A completed scan always refreshes the view, even when the resulting
         // violation list happens to be identical to the previous one.
         if (model.get("screen") === "bulk") {
@@ -3889,7 +3995,7 @@ function render({ model, el }) {
     // the lists only if they did not arrive. One action is sent, as two sent
     // back-to-back can be merged into one by the widget messaging.
     const needRules = (model.get("rules") || []).length === 0;
-    if ((model.get("workspaces") || []).length === 0) {
+    if (!EMBEDDED && (model.get("workspaces") || []).length === 0) {
         runAction("load_lists", {
             workspace_id: model.get("workspace_id") || "",
             include_rules: needRules,
@@ -3975,147 +4081,57 @@ def _language_options(current: Optional[str] = None) -> list[dict]:
     return options
 
 
-@log
-def bpa(
-    dataset: Optional[str | UUID] = None,
-    workspace: Optional[str | UUID] = None,
-    rules: Optional[pd.DataFrame | list[dict] | dict] = None,
-    check_dependencies: bool = True,
-    dark_mode: bool = False,
-    return_dataframe: bool = False,
-    export: bool = False,
-    export_table: str = "modelbparesults",
-    export_lakehouse: Optional[str | UUID] = None,
-    export_workspace: Optional[str | UUID] = None,
-    language: Optional[str] = None,
-    extended: bool = False,
-):
+def _bpa_traits(traitlets) -> dict:
     """
-    Generates an interactive Best Practice Analyzer for semantic models.
+    The analyzer's synced traits, except ``dark_mode`` (which a host widget may
+    share with the analyzer).
+    """
 
-    The analyzer scans one semantic model - or up to 10 semantic models across any
-    number of workspaces - against the semantic model best practice rules, groups the
-    violations by rule, and lets you preview and apply the automatic fix for the rules
-    which support one. The rule editor can also import a custom ruleset from a .json
-    file and export the current ruleset back to .json.
+    return {
+        "screen": traitlets.Unicode("select").tag(sync=True),
+        "workspaces": traitlets.List().tag(sync=True),
+        "datasets": traitlets.List().tag(sync=True),
+        "workspace_datasets": traitlets.Dict().tag(sync=True),
+        "workspace_id": traitlets.Unicode("").tag(sync=True),
+        "workspace_name": traitlets.Unicode("").tag(sync=True),
+        "dataset_id": traitlets.Unicode("").tag(sync=True),
+        "dataset_name": traitlets.Unicode("").tag(sync=True),
+        "rules": traitlets.List().tag(sync=True),
+        "disabled_rules": traitlets.List().tag(sync=True),
+        "import_issues": traitlets.Dict().tag(sync=True),
+        "violations": traitlets.List().tag(sync=True),
+        "bulk_results": traitlets.List().tag(sync=True),
+        "fix_preview": traitlets.Dict().tag(sync=True),
+        "progress": traitlets.Dict().tag(sync=True),
+        "render_token": traitlets.Int(0).tag(sync=True),
+        "max_bulk_models": traitlets.Int(_MAX_BULK_MODELS).tag(sync=True),
+        "status": traitlets.Dict().tag(sync=True),
+        "pending_action": traitlets.Dict().tag(sync=True),
+        "run": traitlets.Int(0).tag(sync=True),
+        "busy": traitlets.Bool(False).tag(sync=True),
+        "language": traitlets.Unicode("").tag(sync=True),
+        "languages": traitlets.List().tag(sync=True),
+        "ui_strings": traitlets.Dict().tag(sync=True),
+    }
 
-    The Best Practice Analyzer rules are based on the rules defined `here <https://github.com/microsoft/Analysis-Services/tree/master/BestPracticeRules>`_. The framework for the Best Practice Analyzer and rules are based on the foundation set by `Tabular Editor <https://github.com/TabularEditor/TabularEditor>`_.
 
-    Parameters
-    ----------
-    dataset : str | uuid.UUID, default=None
-        Name or ID of a semantic model to analyze immediately.
-        Defaults to None which opens the analyzer on the model-selection screen.
-    workspace : str | uuid.UUID, default=None
-        The Fabric workspace name or ID.
-        Defaults to None which resolves to the workspace of the attached lakehouse
-        or if no lakehouse attached, resolves to the workspace of the notebook.
-    rules : pandas.DataFrame | List[dict] | dict, default=None
-        The rules to evaluate. Accepts either a pandas dataframe in the shape produced
-        by :func:`sempy_labs.model_bpa_rules`, or a list of dictionaries in the
-        `Best Practice Rules <https://github.com/microsoft/Analysis-Services/blob/master/BestPracticeRules/BPARules.json>`_
-        JSON format, for example::
-
-            [
-                {
-                    "ID": "AVOID_FLOATING_POINT_DATA_TYPES",
-                    "Name": "Do not use floating point data types",
-                    "Category": "Performance",
-                    "Description": "...",
-                    "Severity": 2,
-                    "Scope": "Column",
-                    "Expression": "lambda obj, tom: obj.DataType == TOM.DataType.Double",
-                    "FixExpression": "column.DataType = TOM.DataType.Decimal",
-                    "Enabled": true
-                }
-            ]
-
-        Because the rule logic is compiled in Python, each entry is matched to a
-        built-in rule by its ``ID`` or ``Name`` (a leading ``[Category]`` prefix is
-        ignored). The ruleset is validated first and is rejected as a whole if any
-        entry does not match a built-in rule or has a malformed property; the
-        problems found are reported so they can be corrected. ``Category``,
-        ``Severity`` (1 = Info, 2 = Warning, 3 = Error, or the name), ``Description``,
-        ``Url``, ``Scope`` and ``Enabled`` may be overridden. ``Expression`` holds the
-        source of the rule's predicate and ``FixExpression`` the code its automatic
-        fix runs; both are informational and are always taken from the current
-        built-in definition.
-        Defaults to None which uses the built-in rules.
-    check_dependencies : bool, default=True
-        If True, leverages the model dependencies from
-        :func:`sempy_labs.get_model_calc_dependencies` to evaluate the rules. Set this
-        parameter to False if running the rules against a semantic model in a shared
-        capacity.
-    dark_mode : bool, default=False
-        If True, renders the analyzer with a dark color theme. If False, renders with a
-        light color theme.
-    return_dataframe : bool, default=False
-        If True, no user interface is shown; the rule violations of the semantic model
-        given by the 'dataset' parameter are returned as a pandas dataframe instead.
-        The dataframe has the Category, Rule Name, Severity, Object Type, Object Name,
-        Description and URL columns. Severity is given as text: 'Error', 'Warning' or
-        'Info'. If 'export' is also True, the violations are exported as well.
-    export : bool, default=False
-        If True, no user interface is shown; the rule violations of the semantic model
-        given by the 'dataset' parameter are saved to a delta table in a lakehouse
-        instead. The exported rows also carry the Capacity Name, Capacity Id, Workspace
-        Name, Workspace Id, Dataset Name, Dataset Id, Configured By, Timestamp and
-        RunId columns.
-    export_table : str, default="modelbparesults"
-        The name of the delta table the results are appended to.
-    export_lakehouse : str | uuid.UUID, default=None
-        The Fabric lakehouse name or ID to export to.
-        Defaults to None which resolves to the lakehouse attached to the notebook.
-    export_workspace : str | uuid.UUID, default=None
-        The Fabric workspace name or ID of the lakehouse to export to.
-        Defaults to None which resolves to the workspace of the attached lakehouse
-        or if no lakehouse attached, resolves to the workspace of the notebook.
-    language : str, default=None
-        Specifying a language name or code (i.e. 'it-IT' for Italian) will
-        auto-translate the Category, Rule Name and Description into the specified
-        language.
-        Defaults to None which resolves to English. The language can also be
-        changed in the analyzer, which lists English and the languages with
-        built-in translations.
-    extended : bool, default=False
-        If True, collects the Vertipaq Analyzer statistics of each semantic model
-        before it is scanned (see :meth:`sempy_labs.tom.TOMWrapper.set_vertipaq_annotations`),
-        so the rules which rely on them (such as 'Large tables should be partitioned',
-        which reads the tables' row counts) can be evaluated. The statistics are only
-        used for the scan and are not saved to the semantic model. This makes each
-        scan slower.
-
-    Returns
-    -------
-    pandas.DataFrame | None
-        A pandas dataframe of the rule violations if 'return_dataframe' is True,
-        otherwise None.
+def _bpa_core(rules, check_dependencies: bool, extended: bool, language):
+    """
+    The analyzer's rules, translation and scanning, shared by the user interface
+    and the dataframe / export path.
     """
 
     import pandas as pd
-    import sempy.fabric as fabric
-    import collections
     import threading
-    import time
+    from types import SimpleNamespace
 
-    from sempy_labs._helper_functions import (
-        resolve_workspace_name_and_id,
-        resolve_dataset_name_and_id,
-    )
     from sempy_labs.semantic_model._bpa_engine import (
-        ModelScan,
         RuleTranslator,
-        apply_fixes,
         normalize_rules,
-        parse_rules_json,
-        preview_fixes,
         resolve_language,
         rules_payload,
         scan_model,
-        validate_rules_json,
     )
-
-    from sempy_labs.semantic_model._bpa_ui_strings import ui_strings
 
     translator = RuleTranslator(resolve_language(language))
 
@@ -4141,24 +4157,6 @@ def bpa(
         "Referenced Full Object Name",
         "Parent Node",
     ]
-
-    initial_ws_name, initial_ws_id = resolve_workspace_name_and_id(workspace)
-    initial_ws_id = str(initial_ws_id)
-
-    initial_ds_name = ""
-    initial_ds_id = ""
-    if dataset is not None:
-        resolved_name, resolved_id = resolve_dataset_name_and_id(
-            dataset, workspace=initial_ws_id
-        )
-        initial_ds_name = str(resolved_name)
-        initial_ds_id = str(resolved_id)
-
-    def _list_workspaces_payload():
-        return _list_picker_workspaces(initial_ws_id, initial_ws_name)
-
-    def _list_datasets_payload(workspace_id):
-        return _list_picker_datasets(workspace_id)
 
     # The active ruleset. A dataframe is used as-is; JSON entries are matched to the
     # built-in rules (which supply the logic) each time the defaults are rebuilt.
@@ -4242,148 +4240,75 @@ def bpa(
             violations = scan_model(tom, rules, disabled_rules)
         return translator.localize_violations(violations, _translation_defaults(rules))
 
-    _VIOLATION_COLUMNS = [
-        "Category",
-        "Rule Name",
-        "Severity",
-        "Object Type",
-        "Object Name",
-        "Description",
-        "URL",
-    ]
+    return SimpleNamespace(
+        translator=translator,
+        ruleset=ruleset,
+        rules_cache=rules_cache,
+        extended=extended,
+        connect=_connect,
+        catalog=_catalog,
+        rules_for=_rules_for,
+        translation_defaults=_translation_defaults,
+        rules_payload=_rules_payload,
+        scan=_scan,
+    )
 
-    def _violations_dataframe(violations):
-        import sempy_labs._icons as icons
 
-        # Severity is text; a rules dataframe may carry the severity icons.
-        return pd.DataFrame(
-            [
-                {
-                    "Category": v["category"],
-                    "Rule Name": v["ruleName"],
-                    "Severity": icons.severity_mapping.get(
-                        v["severity"], v["severity"]
-                    ),
-                    "Object Type": v["objectType"],
-                    "Object Name": v["objectName"],
-                    "Description": v["description"],
-                    "URL": v["url"],
-                }
-                for v in violations
-            ],
-            columns=_VIOLATION_COLUMNS,
-        )
+def _bpa_attach(
+    widget,
+    core,
+    rules=None,
+    workspace_id: str = "",
+    workspace_name: str = "",
+    dataset_id: str = "",
+    dataset_name: str = "",
+):
+    """
+    Runs the analyzer's kernel side against ``widget``: the analyzer's own widget,
+    or a host widget's prefixed copies of its traits (see :func:`_bpa_traits`).
+    Sets the initial state, which must happen before the widget is displayed.
 
-    def _require_dataset(parameter):
-        if not initial_ds_id:
-            raise ValueError(
-                f"The 'dataset' parameter is required when '{parameter}' is True."
-            )
+    Returns
+    -------
+    tuple
+        The ``run`` trait observer which handles the frontend's actions, and a
+        function pointing the analyzer at another semantic model.
+    """
 
-    def _export_violations(df):
-        """Appends the violations to a delta table, stamped with the run's context."""
+    import collections
+    import threading
+    import time
 
-        import datetime
+    import pandas as pd
 
-        import sempy_labs._icons as icons
-        from sempy_labs._helper_functions import (
-            _get_column_aggregate,
-            resolve_workspace_capacity,
-            save_as_delta_table,
-        )
-        from sempy_labs.lakehouse._get_lakehouse_tables import get_lakehouse_tables
+    from sempy_labs.semantic_model._bpa_engine import (
+        ModelScan,
+        apply_fixes,
+        normalize_rules,
+        parse_rules_json,
+        preview_fixes,
+        validate_rules_json,
+    )
+    from sempy_labs.semantic_model._bpa_ui_strings import ui_strings
 
-        # A new run gets the next id, so successive exports stay comparable.
-        tables = get_lakehouse_tables(
-            lakehouse=export_lakehouse, workspace=export_workspace
-        )
-        if tables[tables["Table Name"] == export_table].empty:
-            run_id = 1
-        else:
-            run_id = (
-                _get_column_aggregate(
-                    table_name=export_table,
-                    lakehouse=export_lakehouse,
-                    workspace=export_workspace,
-                )
-                + 1
-            )
+    translator = core.translator
+    ruleset = core.ruleset
+    rules_cache = core.rules_cache
+    extended = core.extended
+    _connect = core.connect
+    _catalog = core.catalog
+    _rules_for = core.rules_for
+    _translation_defaults = core.translation_defaults
+    _rules_payload = core.rules_payload
+    _scan = core.scan
+    initial_ws_id = workspace_id
+    initial_ws_name = workspace_name
 
-        datasets = fabric.list_datasets(workspace=initial_ws_id, mode="rest")
-        matching = datasets[datasets["Dataset Id"] == initial_ds_id]
-        configured_by = "" if matching.empty else matching["Configured By"].iloc[0]
-        capacity_id, capacity_name = resolve_workspace_capacity(workspace=initial_ws_id)
+    def _list_workspaces_payload():
+        return _list_picker_workspaces(initial_ws_id, initial_ws_name)
 
-        df = df.copy()
-        df["Capacity Name"] = capacity_name
-        df["Capacity Id"] = capacity_id
-        df["Workspace Name"] = str(initial_ws_name or "")
-        df["Workspace Id"] = initial_ws_id
-        df["Dataset Name"] = initial_ds_name
-        df["Dataset Id"] = initial_ds_id
-        df["Configured By"] = configured_by
-        df["Timestamp"] = datetime.datetime.now()
-        df["RunId"] = run_id
-        df["RunId"] = df["RunId"].astype("int")
-
-        df = df[list(icons.bpa_schema.keys())]
-        save_as_delta_table(
-            dataframe=df,
-            delta_table_name=export_table,
-            write_mode="append",
-            schema={k.replace(" ", "_"): v for k, v in icons.bpa_schema.items()},
-            merge_schema=True,
-            lakehouse=export_lakehouse,
-            workspace=export_workspace,
-        )
-
-    if return_dataframe or export:
-        _require_dataset("return_dataframe" if return_dataframe else "export")
-        df = _violations_dataframe(_scan(initial_ws_id, initial_ds_id, None))
-        if export:
-            _export_violations(df)
-        return df if return_dataframe else None
-
-    try:
-        import anywidget
-        import traitlets
-    except ImportError as e:
-        raise ImportError(
-            "The 'bpa' function requires the 'anywidget' package. "
-            "Install it with: pip install anywidget"
-        ) from e
-
-    from IPython.display import display
-
-    class _BestPracticeAnalyzerWidget(anywidget.AnyWidget):
-        _esm = _WIDGET_JS
-        _css = _WIDGET_CSS
-
-        screen = traitlets.Unicode("select").tag(sync=True)
-        workspaces = traitlets.List().tag(sync=True)
-        datasets = traitlets.List().tag(sync=True)
-        workspace_datasets = traitlets.Dict().tag(sync=True)
-        workspace_id = traitlets.Unicode("").tag(sync=True)
-        workspace_name = traitlets.Unicode("").tag(sync=True)
-        dataset_id = traitlets.Unicode("").tag(sync=True)
-        dataset_name = traitlets.Unicode("").tag(sync=True)
-        rules = traitlets.List().tag(sync=True)
-        disabled_rules = traitlets.List().tag(sync=True)
-        import_issues = traitlets.Dict().tag(sync=True)
-        violations = traitlets.List().tag(sync=True)
-        bulk_results = traitlets.List().tag(sync=True)
-        fix_preview = traitlets.Dict().tag(sync=True)
-        progress = traitlets.Dict().tag(sync=True)
-        render_token = traitlets.Int(0).tag(sync=True)
-        max_bulk_models = traitlets.Int(_MAX_BULK_MODELS).tag(sync=True)
-        status = traitlets.Dict().tag(sync=True)
-        pending_action = traitlets.Dict().tag(sync=True)
-        run = traitlets.Int(0).tag(sync=True)
-        busy = traitlets.Bool(False).tag(sync=True)
-        dark_mode = traitlets.Bool(False).tag(sync=True)
-        language = traitlets.Unicode("").tag(sync=True)
-        languages = traitlets.List().tag(sync=True)
-        ui_strings = traitlets.Dict().tag(sync=True)
+    def _list_datasets_payload(workspace_id):
+        return _list_picker_datasets(workspace_id)
 
     # Rule metadata for the rule editor and the rule count. It is cheap to build,
     # so it is part of the initial widget state: an update sent while the widget
@@ -4413,21 +4338,15 @@ def bpa(
         _, _initial_disabled = parse_rules_json(_entries, _catalog())
         _initial_rules = _rules_payload(normalize_rules(ruleset["custom"], _catalog()))
 
-    # Nothing is fetched before the widget is displayed: the workspace / semantic
-    # model lists are requested by the frontend right after the first render, so
-    # the analyzer appears immediately.
-    widget = _BestPracticeAnalyzerWidget(
-        workspace_id=initial_ws_id,
-        workspace_name=str(initial_ws_name or ""),
-        dataset_id=initial_ds_id,
-        dataset_name=initial_ds_name,
-        rules=_initial_rules,
-        disabled_rules=_initial_disabled,
-        dark_mode=bool(dark_mode),
-        language=translator.language or "",
-        languages=_language_options(translator.language),
-        ui_strings=ui_strings(translator.language),
-    )
+    widget.workspace_id = workspace_id
+    widget.workspace_name = workspace_name
+    widget.dataset_id = dataset_id
+    widget.dataset_name = dataset_name
+    widget.rules = _initial_rules
+    widget.disabled_rules = _initial_disabled
+    widget.language = translator.language or ""
+    widget.languages = _language_options(translator.language)
+    widget.ui_strings = ui_strings(translator.language)
 
     def _handle_load_rules(payload):
         if widget.rules:
@@ -5036,7 +4955,311 @@ def bpa(
                 _draining[0] = False
             raise
 
-    widget.observe(_on_run, names=["run"])
+    def follow_model(workspace_id, workspace_name, dataset_id, dataset_name):
+        """
+        Points the analyzer at a semantic model. The results of another model are
+        cleared; for the same one only its cached dependency graph is dropped, as
+        the model may have been changed since.
+        """
+
+        workspace_id, dataset_id = str(workspace_id or ""), str(dataset_id or "")
+        rules_cache.pop((workspace_id, dataset_id), None)
+        widget.workspace_name = str(workspace_name or "")
+        widget.dataset_name = str(dataset_name or "")
+        if (workspace_id, dataset_id) == (widget.workspace_id, widget.dataset_id):
+            return
+        job = _job["value"]
+        if job is not None:
+            _end_job(job["id"])
+        widget.workspace_id = workspace_id
+        widget.dataset_id = dataset_id
+        widget.violations = []
+        widget.fix_preview = {}
+        widget.status = {}
+        widget.busy = False
+        widget.screen = "select"
+        widget.render_token += 1
+
+    return _on_run, follow_model
+
+
+@log
+def bpa(
+    dataset: Optional[str | UUID] = None,
+    workspace: Optional[str | UUID] = None,
+    rules: Optional[pd.DataFrame | list[dict] | dict] = None,
+    check_dependencies: bool = True,
+    dark_mode: bool = False,
+    return_dataframe: bool = False,
+    export: bool = False,
+    export_table: str = "modelbparesults",
+    export_lakehouse: Optional[str | UUID] = None,
+    export_workspace: Optional[str | UUID] = None,
+    language: Optional[str] = None,
+    extended: bool = False,
+):
+    """
+    Generates an interactive Best Practice Analyzer for semantic models.
+
+    The analyzer scans one semantic model - or up to 10 semantic models across any
+    number of workspaces - against the semantic model best practice rules, groups the
+    violations by rule, and lets you preview and apply the automatic fix for the rules
+    which support one. The rule editor can also import a custom ruleset from a .json
+    file and export the current ruleset back to .json.
+
+    The Best Practice Analyzer rules are based on the rules defined `here <https://github.com/microsoft/Analysis-Services/tree/master/BestPracticeRules>`_. The framework for the Best Practice Analyzer and rules are based on the foundation set by `Tabular Editor <https://github.com/TabularEditor/TabularEditor>`_.
+
+    Parameters
+    ----------
+    dataset : str | uuid.UUID, default=None
+        Name or ID of a semantic model to analyze immediately.
+        Defaults to None which opens the analyzer on the model-selection screen.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+    rules : pandas.DataFrame | List[dict] | dict, default=None
+        The rules to evaluate. Accepts either a pandas dataframe in the shape produced
+        by :func:`sempy_labs.model_bpa_rules`, or a list of dictionaries in the
+        `Best Practice Rules <https://github.com/microsoft/Analysis-Services/blob/master/BestPracticeRules/BPARules.json>`_
+        JSON format, for example::
+
+            [
+                {
+                    "ID": "AVOID_FLOATING_POINT_DATA_TYPES",
+                    "Name": "Do not use floating point data types",
+                    "Category": "Performance",
+                    "Description": "...",
+                    "Severity": 2,
+                    "Scope": "Column",
+                    "Expression": "lambda obj, tom: obj.DataType == TOM.DataType.Double",
+                    "FixExpression": "column.DataType = TOM.DataType.Decimal",
+                    "Enabled": true
+                }
+            ]
+
+        Because the rule logic is compiled in Python, each entry is matched to a
+        built-in rule by its ``ID`` or ``Name`` (a leading ``[Category]`` prefix is
+        ignored). The ruleset is validated first and is rejected as a whole if any
+        entry does not match a built-in rule or has a malformed property; the
+        problems found are reported so they can be corrected. ``Category``,
+        ``Severity`` (1 = Info, 2 = Warning, 3 = Error, or the name), ``Description``,
+        ``Url``, ``Scope`` and ``Enabled`` may be overridden. ``Expression`` holds the
+        source of the rule's predicate and ``FixExpression`` the code its automatic
+        fix runs; both are informational and are always taken from the current
+        built-in definition.
+        Defaults to None which uses the built-in rules.
+    check_dependencies : bool, default=True
+        If True, leverages the model dependencies from
+        :func:`sempy_labs.get_model_calc_dependencies` to evaluate the rules. Set this
+        parameter to False if running the rules against a semantic model in a shared
+        capacity.
+    dark_mode : bool, default=False
+        If True, renders the analyzer with a dark color theme. If False, renders with a
+        light color theme.
+    return_dataframe : bool, default=False
+        If True, no user interface is shown; the rule violations of the semantic model
+        given by the 'dataset' parameter are returned as a pandas dataframe instead.
+        The dataframe has the Category, Rule Name, Severity, Object Type, Object Name,
+        Description and URL columns. Severity is given as text: 'Error', 'Warning' or
+        'Info'. If 'export' is also True, the violations are exported as well.
+    export : bool, default=False
+        If True, no user interface is shown; the rule violations of the semantic model
+        given by the 'dataset' parameter are saved to a delta table in a lakehouse
+        instead. The exported rows also carry the Capacity Name, Capacity Id, Workspace
+        Name, Workspace Id, Dataset Name, Dataset Id, Configured By, Timestamp and
+        RunId columns.
+    export_table : str, default="modelbparesults"
+        The name of the delta table the results are appended to.
+    export_lakehouse : str | uuid.UUID, default=None
+        The Fabric lakehouse name or ID to export to.
+        Defaults to None which resolves to the lakehouse attached to the notebook.
+    export_workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID of the lakehouse to export to.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+    language : str, default=None
+        Specifying a language name or code (i.e. 'it-IT' for Italian) will
+        auto-translate the Category, Rule Name and Description into the specified
+        language.
+        Defaults to None which resolves to English. The language can also be
+        changed in the analyzer, which lists English and the languages with
+        built-in translations.
+    extended : bool, default=False
+        If True, collects the Vertipaq Analyzer statistics of each semantic model
+        before it is scanned (see :meth:`sempy_labs.tom.TOMWrapper.set_vertipaq_annotations`),
+        so the rules which rely on them (such as 'Large tables should be partitioned',
+        which reads the tables' row counts) can be evaluated. The statistics are only
+        used for the scan and are not saved to the semantic model. This makes each
+        scan slower.
+
+    Returns
+    -------
+    pandas.DataFrame | None
+        A pandas dataframe of the rule violations if 'return_dataframe' is True,
+        otherwise None.
+    """
+
+    import sempy.fabric as fabric
+
+    from sempy_labs._helper_functions import (
+        resolve_workspace_name_and_id,
+        resolve_dataset_name_and_id,
+    )
+
+    core = _bpa_core(rules, check_dependencies, extended, language)
+    _scan = core.scan
+
+    initial_ws_name, initial_ws_id = resolve_workspace_name_and_id(workspace)
+    initial_ws_id = str(initial_ws_id)
+
+    initial_ds_name = ""
+    initial_ds_id = ""
+    if dataset is not None:
+        resolved_name, resolved_id = resolve_dataset_name_and_id(
+            dataset, workspace=initial_ws_id
+        )
+        initial_ds_name = str(resolved_name)
+        initial_ds_id = str(resolved_id)
+
+    _VIOLATION_COLUMNS = [
+        "Category",
+        "Rule Name",
+        "Severity",
+        "Object Type",
+        "Object Name",
+        "Description",
+        "URL",
+    ]
+
+    def _violations_dataframe(violations):
+        import sempy_labs._icons as icons
+
+        # Severity is text; a rules dataframe may carry the severity icons.
+        return pd.DataFrame(
+            [
+                {
+                    "Category": v["category"],
+                    "Rule Name": v["ruleName"],
+                    "Severity": icons.severity_mapping.get(
+                        v["severity"], v["severity"]
+                    ),
+                    "Object Type": v["objectType"],
+                    "Object Name": v["objectName"],
+                    "Description": v["description"],
+                    "URL": v["url"],
+                }
+                for v in violations
+            ],
+            columns=_VIOLATION_COLUMNS,
+        )
+
+    def _require_dataset(parameter):
+        if not initial_ds_id:
+            raise ValueError(
+                f"The 'dataset' parameter is required when '{parameter}' is True."
+            )
+
+    def _export_violations(df):
+        """Appends the violations to a delta table, stamped with the run's context."""
+
+        import datetime
+
+        import sempy_labs._icons as icons
+        from sempy_labs._helper_functions import (
+            _get_column_aggregate,
+            resolve_workspace_capacity,
+            save_as_delta_table,
+        )
+        from sempy_labs.lakehouse._get_lakehouse_tables import get_lakehouse_tables
+
+        # A new run gets the next id, so successive exports stay comparable.
+        tables = get_lakehouse_tables(
+            lakehouse=export_lakehouse, workspace=export_workspace
+        )
+        if tables[tables["Table Name"] == export_table].empty:
+            run_id = 1
+        else:
+            run_id = (
+                _get_column_aggregate(
+                    table_name=export_table,
+                    lakehouse=export_lakehouse,
+                    workspace=export_workspace,
+                )
+                + 1
+            )
+
+        datasets = fabric.list_datasets(workspace=initial_ws_id, mode="rest")
+        matching = datasets[datasets["Dataset Id"] == initial_ds_id]
+        configured_by = "" if matching.empty else matching["Configured By"].iloc[0]
+        capacity_id, capacity_name = resolve_workspace_capacity(workspace=initial_ws_id)
+
+        df = df.copy()
+        df["Capacity Name"] = capacity_name
+        df["Capacity Id"] = capacity_id
+        df["Workspace Name"] = str(initial_ws_name or "")
+        df["Workspace Id"] = initial_ws_id
+        df["Dataset Name"] = initial_ds_name
+        df["Dataset Id"] = initial_ds_id
+        df["Configured By"] = configured_by
+        df["Timestamp"] = datetime.datetime.now()
+        df["RunId"] = run_id
+        df["RunId"] = df["RunId"].astype("int")
+
+        df = df[list(icons.bpa_schema.keys())]
+        save_as_delta_table(
+            dataframe=df,
+            delta_table_name=export_table,
+            write_mode="append",
+            schema={k.replace(" ", "_"): v for k, v in icons.bpa_schema.items()},
+            merge_schema=True,
+            lakehouse=export_lakehouse,
+            workspace=export_workspace,
+        )
+
+    if return_dataframe or export:
+        _require_dataset("return_dataframe" if return_dataframe else "export")
+        df = _violations_dataframe(_scan(initial_ws_id, initial_ds_id, None))
+        if export:
+            _export_violations(df)
+        return df if return_dataframe else None
+
+    try:
+        import anywidget
+        import traitlets
+    except ImportError as e:
+        raise ImportError(
+            "The 'bpa' function requires the 'anywidget' package. "
+            "Install it with: pip install anywidget"
+        ) from e
+
+    from IPython.display import display
+
+    _BestPracticeAnalyzerWidget = type(
+        "_BestPracticeAnalyzerWidget",
+        (anywidget.AnyWidget,),
+        {
+            "_esm": _WIDGET_JS,
+            "_css": _WIDGET_CSS,
+            "dark_mode": traitlets.Bool(False).tag(sync=True),
+            **_bpa_traits(traitlets),
+        },
+    )
+
+    # Nothing is fetched before the widget is displayed: the workspace / semantic
+    # model lists are requested by the frontend right after the first render, so
+    # the analyzer appears immediately.
+    widget = _BestPracticeAnalyzerWidget(dark_mode=bool(dark_mode))
+    on_run, _ = _bpa_attach(
+        widget,
+        core,
+        rules,
+        initial_ws_id,
+        str(initial_ws_name or ""),
+        initial_ds_id,
+        initial_ds_name,
+    )
+    widget.observe(on_run, names=["run"])
 
     if initial_ds_id:
         try:

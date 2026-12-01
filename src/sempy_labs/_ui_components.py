@@ -1140,6 +1140,27 @@ ICONS: dict[str, str] = {
         '<path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>'
         '<path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>'
     ),
+    # A cube: a semantic model.
+    "semantic_model": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M12 2.6 20.4 7.3v9.4L12 21.4l-8.4-4.7V7.3Z"/>'
+        '<path d="M3.6 7.3 12 12l8.4-4.7"/>'
+        '<path d="M12 12v9.4"/></svg>'
+    ),
+    # Connected nodes in a frame: the datasets, relationships and metrics a
+    # semantic view defines.
+    "semantic_view": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<rect x="3" y="3" width="18" height="18" rx="3.5"/>'
+        '<circle cx="8.2" cy="8.6" r="1.7"/>'
+        '<circle cx="15.8" cy="8.6" r="1.7"/>'
+        '<circle cx="12" cy="15.6" r="1.7"/>'
+        '<path d="M9.9 8.6h4.2M9 10.1l2.2 4M15 10.1l-2.2 4"/></svg>'
+    ),
     "waves": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
         'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
