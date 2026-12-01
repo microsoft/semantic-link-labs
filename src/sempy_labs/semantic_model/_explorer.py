@@ -22,6 +22,14 @@ from sempy_labs.semantic_model._bpa import (
     _WIDGET_CSS as _BPA_CSS,
     _WIDGET_JS as _BPA_JS,
 )
+from sempy_labs.semantic_model._find_unused_objects import (
+    _WIDGET_CSS as _FUO_CSS,
+    _WIDGET_JS as _FUO_JS,
+)
+from sempy_labs.semantic_model._lineage_view import (
+    _WIDGET_CSS as _LINEAGE_VIEW_CSS,
+    _WIDGET_JS as _LINEAGE_VIEW_JS,
+)
 
 _WIDGET_CSS = """
 .slls-sx {
@@ -483,9 +491,18 @@ pre.slls-sx-dialect {
 .slls-sx-rm-pane .slls-sx-pane-tools { flex: 1 1 auto; min-width: 0; justify-content: flex-end; gap: 4px; }
 .slls-sx-rm-pane .slls-rm-toolbar { margin-right: 4px; }
 .slls-sx-bpa-pane .slls-bpa-host-toolbar { margin-right: 4px; }
-/* The title gives way to the analyzer's buttons when the sidebar is narrow. */
-.slls-sx-bpa-pane .slls-sx-rm-label { flex-shrink: 1; min-width: 0; }
-.slls-sx-bpa-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A sidebar's title gives way to its tool's buttons when it is narrow. */
+.slls-sx-rm-pane .slls-sx-sidebar-label { flex-shrink: 1; min-width: 0; }
+.slls-sx-sidebar-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Objects highlighted by an embedded tool (e.g. unused objects). */
+.slls-sx-row.usage-hl:not(.selected) { background: rgba(245, 158, 11, 0.16); }
+/* Embedded Lineage view (window) and Find unused objects (dialog). */
+.slls-sx-modal .slls-sx-lv-body { padding: 0; }
+.slls-sx-lv-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.slls-sx-lv-host > .slls-lv { flex: 1 1 auto; }
+.slls-sx-modal.slls-sx-fuo-dialog { width: min(560px, 100%); }
+.slls-sx-fuo-dialog > .slls-sx-modal-head { display: none; }
+.slls-sx-fuo-dialog > .slls-sx-modal-body { padding: 0; }
 .slls-sx-rm-label svg { width: 13px; height: 13px; }
 .slls-sx-rm-host { flex: 1 1 0; min-height: 0; overflow: auto; }
 .slls-sx-flip svg { transform: scaleX(-1); }
@@ -1788,6 +1805,8 @@ function render({ model, el }) {
     let showFilters = true;
     let paneWidth = 340;
     let paneCollapsed = false;
+    // Keys of the objects an embedded tool highlights in the model tree.
+    let treeHighlight = null;
     let mode = "read";
     let propFilter = "";
     let staging = { edits: {}, ops: [], creates: [] };
@@ -6496,6 +6515,7 @@ function render({ model, el }) {
         row.dataset.id = r.id;
         if (node) row.dataset.key = node.key;
         if (node && node.key === selectedKey) row.classList.add("selected");
+        if (node && treeHighlight && treeHighlight.has(node.key)) row.classList.add("usage-hl");
         if (r.folder || r.group) row.classList.add("folder");
         const caret = h("span", "slls-sx-caret" + (r.open ? " open" : ""));
         if (r.hasChildren) {
@@ -6791,7 +6811,7 @@ function render({ model, el }) {
         rmOpen = true;
         rmCollapsed = false;
         // The right sidebar shows one tool at a time; each keeps its state.
-        bpaOpen = false;
+        hideSidebars(null);
         renderBody();
     }
     function rmMaxWidth() {
@@ -6850,45 +6870,145 @@ function render({ model, el }) {
     rmDrag.addEventListener("dblclick", () => { rmWidth = RM_DEFAULT_WIDTH; rmPane.style.width = rmWidth + "px"; });
 
     // ------------------------------------------------------------------
-    // Best practice analyzer sidebar (right side; collapsible and resizable)
+    // Embedded tools
     // ------------------------------------------------------------------
-    // The analyzer (sempy_labs.semantic_model.bpa) runs embedded on the
-    // explorer's "bpa_"-prefixed traits, always against the open model. Its
-    // automatic fixes are staged as the explorer's own pending edits, and a
-    // clicked violation is revealed in the model tree.
-    const BPA_DEFAULT_WIDTH = 420, BPA_MIN = 300, BPA_MAX = 760;
-    let bpaOpen = false;
-    let bpaCollapsed = false;
-    let bpaWidth = BPA_DEFAULT_WIDTH;
-    let bpaHost = null;
-    const bpaDrag = h("div", "slls-sx-drag slls-sx-rm-drag");
-    const bpaPane = h("div", "slls-sx-rm-pane slls-sx-bpa-pane");
-    // The analyzer puts its rule editor and re-run buttons here.
-    const bpaToolbar = h("div", "");
-    const BPA_PROP_LABEL = {
-        Name: "Name", Expression: "Expression", IsHidden: "Hidden", DataType: "Data type",
-        SummarizeBy: "Summarize by", IsKey: "Key", IsAvailableInMDX: "Available in MDX",
-    };
-    function bpaNode(target) {
+    // Tools rendered by their own module (e.g. sempy_labs.semantic_model.bpa)
+    // run on the explorer's prefixed copies of their traits, always against
+    // the open model; "hooks" answer the extra keys they ask the host for
+    // (embedded, toolbar, reveal, ...).
+    function embeddedModel(prefix, hooks) {
+        const trait = (k) => (k === "dark_mode" ? k : prefix + k);
+        const event = (ev) => { const i = ev.indexOf(":"); return i < 0 ? ev : ev.slice(0, i + 1) + trait(ev.slice(i + 1)); };
+        const own = (k) => Object.prototype.hasOwnProperty.call(hooks, k);
+        return {
+            get: (k) => (own(k) ? hooks[k] : model.get(trait(k))),
+            set: (k, v) => { if (!own(k)) model.set(trait(k), v); },
+            on: (ev, f) => model.on(event(ev), f),
+            off: (ev, f) => model.off(event(ev), f),
+            save_changes: () => model.save_changes(),
+            widget_manager: model.widget_manager,
+        };
+    }
+    // An object named by a tool ({ type, table, hierarchy, name }).
+    function targetNode(target) {
         const t = target || {};
         return getNode(keyOf(t.type, t.table, t.hierarchy, t.name));
     }
-    function revealBpaTarget(target) {
+    function revealTarget(target) {
         if (!loaded()) return;
-        let node = bpaNode(target);
+        let node = targetNode(target);
         // Objects the tree does not list on their own show their table.
-        if (!node && target && target.table) node = bpaNode({ type: "table", name: target.table });
+        if (!node && target && target.table) node = targetNode({ type: "table", name: target.table });
         if (!node) return;
         if (paneCollapsed) { paneCollapsed = false; renderBody(); }
         reveal(node.key);
     }
+    // Objects a tool asks to highlight in the model tree (null clears it).
+    function setTreeHighlight(targets) {
+        treeHighlight = targets && targets.length
+            ? new Set(targets.map((t) => keyOf(t.type, t.table, t.hierarchy, t.name)))
+            : null;
+        if (loaded() && kind() !== "view") renderTree();
+    }
+
+    // Right sidebars: collapsible, resizable and closable; one is shown at a
+    // time (also in place of the Refresh manager). A sidebar's tool is
+    // rendered once and kept, so its state survives collapsing and closing.
+    const sidebars = [];
+    function makeSidebar(o) {
+        const sb = {
+            open: false, collapsed: false, width: o.width, host: null, onHide: o.onHide || null,
+            drag: h("div", "slls-sx-drag slls-sx-rm-drag"),
+            pane: h("div", "slls-sx-rm-pane " + (o.paneClass || "")),
+        };
+        sb.close = () => { sb.open = false; renderBody(); if (sb.onHide) sb.onHide(); };
+        const maxWidth = () => {
+            const room = (body.clientWidth || 0) - (paneCollapsed ? 46 : paneWidth) - 360;
+            return Math.max(o.min, Math.min(o.max, room > 0 ? room : o.max));
+        };
+        sb.render = () => {
+            const pane = sb.pane;
+            pane.classList.toggle("collapsed", sb.collapsed);
+            pane.style.width = sb.collapsed ? "" : sb.width + "px";
+            sb.drag.style.display = sb.collapsed ? "none" : "";
+            if (!sb.host) {
+                sb.host = h("div", "slls-sx-rm-host");
+                if (o.mount) o.mount(sb.host);
+            }
+            if (o.onRender) o.onRender(sb.host);
+            for (const old of [...pane.children]) if (old !== sb.host) old.remove();
+            if (sb.collapsed) {
+                const strip = h("div", "slls-sx-rm-strip");
+                const icon = iconEl(o.icon);
+                icon.title = o.title;
+                strip.append(icon,
+                    button("slls-sx-iconbtn slls-sx-flip", "", "panel_expand", () => { sb.collapsed = false; sb.render(); }, `Expand ${o.title}`),
+                    button("slls-sx-iconbtn", "", "close", sb.close, `Close ${o.title}`));
+                pane.insertBefore(strip, pane.firstChild);
+            } else {
+                const head = h("div", "slls-sx-pane-head");
+                const label = h("span", "slls-sx-pane-label slls-sx-rm-label slls-sx-sidebar-label");
+                label.title = o.title;
+                label.append(iconEl(o.icon, ""), h("span", "slls-sx-sidebar-label-text", o.title));
+                const tools = h("div", "slls-sx-pane-tools");
+                if (o.toolbar) tools.appendChild(o.toolbar);
+                tools.append(
+                    button("slls-sx-iconbtn slls-sx-flip", "", "panel_collapse", () => { sb.collapsed = true; sb.render(); }, `Collapse ${o.title}`),
+                    button("slls-sx-iconbtn", "", "close", sb.close, `Close ${o.title}`));
+                head.append(label, tools);
+                pane.insertBefore(head, pane.firstChild);
+            }
+            if (sb.host.parentNode !== pane) pane.appendChild(sb.host);
+        };
+        sb.drag.addEventListener("mousedown", (ev) => {
+            ev.preventDefault();
+            const startX = ev.clientX, startW = sb.width, max = maxWidth();
+            sb.drag.classList.add("active");
+            const move = (e) => {
+                sb.width = Math.max(o.min, Math.min(max, startW - (e.clientX - startX)));
+                sb.pane.style.width = sb.width + "px";
+            };
+            const up = () => {
+                sb.drag.classList.remove("active");
+                document.removeEventListener("mousemove", move);
+                document.removeEventListener("mouseup", up);
+            };
+            document.addEventListener("mousemove", move);
+            document.addEventListener("mouseup", up);
+        });
+        sb.drag.addEventListener("dblclick", () => { sb.width = o.width; sb.pane.style.width = sb.width + "px"; });
+        sidebars.push(sb);
+        return sb;
+    }
+    function hideSidebars(except) {
+        for (const sb of sidebars) {
+            if (sb === except || !sb.open) continue;
+            sb.open = false;
+            if (sb.onHide) sb.onHide();
+        }
+    }
+    function openSidebar(sb) {
+        rmOpen = false;
+        hideSidebars(sb);
+        sb.open = true;
+        sb.collapsed = false;
+        renderBody();
+    }
+
+    // ---- Best practice analyzer (sidebar) ----
+    // Its automatic fixes are staged as the explorer's own pending edits, and
+    // a clicked violation is revealed in the model tree.
+    const BPA_PROP_LABEL = {
+        Name: "Name", Expression: "Expression", IsHidden: "Hidden", DataType: "Data type",
+        SummarizeBy: "Summarize by", IsKey: "Key", IsAvailableInMDX: "Available in MDX",
+    };
     // Stages fixes from the analyzer ({ action, target, property, value }) as
     // pending edits, in one undo step; they are written to the model on Save.
     function stageBpaFixes(items) {
         if (saving || !loaded()) return 0;
         const sets = [], deletes = [];
         for (const it of items || []) {
-            const node = bpaNode(it.target);
+            const node = targetNode(it.target);
             if (!node) continue;
             if (it.action === "delete") deletes.push(node);
             else if (it.action === "set" && it.property) {
@@ -6918,80 +7038,99 @@ function render({ model, el }) {
         model.save_changes();
         return count;
     }
-    function bpaModel() {
-        const trait = (k) => (k === "dark_mode" ? k : "bpa_" + k);
-        const event = (ev) => { const i = ev.indexOf(":"); return i < 0 ? ev : ev.slice(0, i + 1) + trait(ev.slice(i + 1)); };
-        const hooks = { embedded: true, toolbar: bpaToolbar, reveal: revealBpaTarget, stage_fixes: stageBpaFixes };
-        return {
-            get: (k) => (Object.prototype.hasOwnProperty.call(hooks, k) ? hooks[k] : model.get(trait(k))),
-            set: (k, v) => { if (!Object.prototype.hasOwnProperty.call(hooks, k)) model.set(trait(k), v); },
-            on: (ev, f) => model.on(event(ev), f),
-            off: (ev, f) => model.off(event(ev), f),
-            save_changes: () => model.save_changes(),
-            widget_manager: model.widget_manager,
-        };
-    }
-    function openBpaSidebar() {
-        bpaOpen = true;
-        bpaCollapsed = false;
-        rmOpen = false;
-        renderBody();
-    }
-    function bpaMaxWidth() {
-        const room = (body.clientWidth || 0) - (paneCollapsed ? 46 : paneWidth) - 360;
-        return Math.max(BPA_MIN, Math.min(BPA_MAX, room > 0 ? room : BPA_MAX));
-    }
-    function renderBpaPane() {
-        bpaPane.classList.toggle("collapsed", bpaCollapsed);
-        bpaPane.style.width = bpaCollapsed ? "" : bpaWidth + "px";
-        bpaDrag.style.display = bpaCollapsed ? "none" : "";
-        // Rendered once and kept, so the results, filters and a running
-        // analysis survive collapsing and closing the sidebar.
-        if (!bpaHost) {
-            bpaHost = h("div", "slls-sx-rm-host");
-            sllsBestPracticeAnalyzer.render({ model: bpaModel(), el: bpaHost });
-        }
-        for (const old of [...bpaPane.children]) if (old !== bpaHost) old.remove();
-        const close = () => { bpaOpen = false; renderBody(); };
-        if (bpaCollapsed) {
-            const strip = h("div", "slls-sx-rm-strip");
-            const icon = iconEl("best_practice_analyzer");
-            icon.title = "Best practice analyzer";
-            strip.append(icon,
-                button("slls-sx-iconbtn slls-sx-flip", "", "panel_expand", () => { bpaCollapsed = false; renderBpaPane(); }, "Expand Best practice analyzer"),
-                button("slls-sx-iconbtn", "", "close", close, "Close Best practice analyzer"));
-            bpaPane.insertBefore(strip, bpaPane.firstChild);
-        } else {
-            const head = h("div", "slls-sx-pane-head");
-            const label = h("span", "slls-sx-pane-label slls-sx-rm-label");
-            label.title = "Best practice analyzer";
-            label.append(iconEl("best_practice_analyzer", ""), h("span", "slls-sx-bpa-label-text", "Best practice analyzer"));
-            const tools = h("div", "slls-sx-pane-tools");
-            tools.append(bpaToolbar,
-                button("slls-sx-iconbtn slls-sx-flip", "", "panel_collapse", () => { bpaCollapsed = true; renderBpaPane(); }, "Collapse Best practice analyzer"),
-                button("slls-sx-iconbtn", "", "close", close, "Close Best practice analyzer"));
-            head.append(label, tools);
-            bpaPane.insertBefore(head, bpaPane.firstChild);
-        }
-        if (bpaHost.parentNode !== bpaPane) bpaPane.appendChild(bpaHost);
-    }
-    bpaDrag.addEventListener("mousedown", (ev) => {
-        ev.preventDefault();
-        const startX = ev.clientX, startW = bpaWidth, max = bpaMaxWidth();
-        bpaDrag.classList.add("active");
-        const move = (e) => {
-            bpaWidth = Math.max(BPA_MIN, Math.min(max, startW - (e.clientX - startX)));
-            bpaPane.style.width = bpaWidth + "px";
-        };
-        const up = () => {
-            bpaDrag.classList.remove("active");
-            document.removeEventListener("mousemove", move);
-            document.removeEventListener("mouseup", up);
-        };
-        document.addEventListener("mousemove", move);
-        document.addEventListener("mouseup", up);
+    // The analyzer puts its rule editor and re-run buttons here.
+    const bpaToolbar = h("div", "");
+    const bpaSidebar = makeSidebar({
+        title: "Best practice analyzer", icon: "best_practice_analyzer", paneClass: "slls-sx-bpa-pane",
+        width: 420, min: 300, max: 760, toolbar: bpaToolbar,
+        mount: (el) => sllsBestPracticeAnalyzer.render({
+            model: embeddedModel("bpa_", { embedded: true, toolbar: bpaToolbar, reveal: revealTarget, stage_fixes: stageBpaFixes }),
+            el,
+        }),
     });
-    bpaDrag.addEventListener("dblclick", () => { bpaWidth = BPA_DEFAULT_WIDTH; bpaPane.style.width = bpaWidth + "px"; });
+    function openBpaSidebar() { openSidebar(bpaSidebar); }
+
+    // ---- Lineage view (window) ----
+    // The downstream reports of the open model; loaded when first opened.
+    let lvHost = null;
+    function openLineageView() {
+        const m = toolWindow("Lineage view", "workflow", "slls-sx-lv-body");
+        toolSubtitle(m, `${model.get("dataset_name") || ""} \u00b7 ${model.get("workspace_name") || ""}`);
+        if (!lvHost) {
+            // Attached before it renders, so the graph is laid out (and
+            // centred) for the window's actual size.
+            lvHost = h("div", "slls-sx-lv-host");
+            m.body.appendChild(lvHost);
+            sllsLineageView.render({ model: embeddedModel("lv_", { embedded: true }), el: lvHost });
+        }
+        m.body.appendChild(lvHost);
+    }
+
+    // ---- Find unused objects (settings dialog, results sidebar) ----
+    // As in the Tools app, the analysis is set up in a dialog and its results
+    // are shown in the sidebar, where an object can be revealed in the model
+    // tree and the objects of the current view highlighted there.
+    let fuoHost = null;
+    let fuoActive = false;
+    let fuoDialog = null;
+    function fuoHostEl() {
+        if (!fuoHost) {
+            fuoHost = h("div", "slls-sx-fuo-host");
+            sllsFindUnusedObjects.render({
+                model: embeddedModel("fuo_", { embedded: true, close: closeFuoDialog, reveal: revealTarget, highlight: setTreeHighlight }),
+                el: fuoHost,
+            });
+        }
+        return fuoHost;
+    }
+    const fuoSidebar = makeSidebar({
+        title: "Find unused objects", icon: "scan_search", paneClass: "slls-sx-fuo-pane",
+        width: 380, min: 300, max: 760,
+        onRender: (el) => { const host = fuoHostEl(); if (host.parentNode !== el) el.appendChild(host); },
+        onHide: () => { fuoActive = false; setTreeHighlight(null); },
+    });
+    const fuoScreen = () => model.get("fuo_screen") || "config";
+    function closeFuoDialog() { if (fuoDialog) fuoDialog.close(); }
+    // The tool's screen decides where it is shown: its results in the
+    // sidebar, its settings in the dialog.
+    function placeFuo() {
+        if (!fuoActive) return;
+        if (fuoScreen() === "results") {
+            if (fuoDialog) { const d = fuoDialog; fuoDialog = null; d.close(); }
+            if (!fuoSidebar.open) openSidebar(fuoSidebar);
+            else fuoSidebar.render();
+            return;
+        }
+        if (fuoSidebar.open) { fuoSidebar.open = false; renderBody(); }
+        if (!fuoDialog) {
+            const m = modal("Find unused objects", "scan_search");
+            m.box.classList.add("slls-sx-fuo-dialog");
+            m.onClose = () => {
+                if (fuoDialog !== m) return;
+                fuoDialog = null;
+                // Closing the settings returns to the results, if there are any.
+                if (model.get("fuo_has_results") === true) { model.set("fuo_screen", "results"); model.save_changes(); placeFuo(); }
+                else fuoActive = false;
+            };
+            fuoDialog = m;
+        }
+        const host = fuoHostEl();
+        if (host.parentNode !== fuoDialog.body) fuoDialog.body.appendChild(host);
+    }
+    function openFindUnusedObjects() {
+        fuoActive = true;
+        // Like the Tools app, the menu always starts a new analysis.
+        if (fuoScreen() !== "config" && fuoScreen() !== "select") { model.set("fuo_screen", "config"); model.save_changes(); }
+        placeFuo();
+    }
+    model.on("change:fuo_screen", placeFuo);
+    // Another model was opened: its results do not apply.
+    model.on("change:fuo_dataset_id", () => {
+        fuoActive = false;
+        if (fuoDialog) { const d = fuoDialog; fuoDialog = null; d.close(); }
+        if (fuoSidebar.open) { fuoSidebar.open = false; renderBody(); }
+        setTreeHighlight(null);
+    });
 
     // ------------------------------------------------------------------
     // Context menu
@@ -8743,6 +8882,8 @@ function render({ model, el }) {
         { label: "DAXLib package manager", icon: "package", open: () => openDaxLibManager() },
         { label: "Description manager", icon: "file", open: () => openDescriptionManager() },
         { label: "Field parameter manager", icon: "field_parameter", open: () => openFieldParameterManager() },
+        { label: "Find unused objects", icon: "scan_search", open: () => openFindUnusedObjects() },
+        { label: "Lineage view", icon: "workflow", open: () => openLineageView() },
         { label: "Perspective editor", icon: "perspective", open: () => openPerspectiveEditor() },
         { label: "Query scale-out manager", icon: "server", open: () => openQueryScaleOutManager() },
         { label: "Refresh manager", icon: "refresh", open: () => openRefreshManagerSidebar() },
@@ -14465,9 +14606,10 @@ function render({ model, el }) {
             body.append(rmDrag, rmPane);
             renderRefreshPane();
         }
-        if (bpaOpen) {
-            body.append(bpaDrag, bpaPane);
-            renderBpaPane();
+        for (const sb of sidebars) {
+            if (!sb.open) continue;
+            body.append(sb.drag, sb.pane);
+            sb.render();
         }
         dragHandle.style.display = paneCollapsed ? "none" : "";
         renderTreePane();
@@ -14592,7 +14734,7 @@ _EXPLORER_ICON_NAMES = (
     "more", "arrow_up", "arrow_down", "external_link", "info", "package", "calendar",
     "download", "check_circle", "arrow_left", "network", "key_round", "focus", "lightbulb",
     "snowflake", "languages", "unlink", "arrow_left_right", "cable", "layers", "waves", "git_branch",
-    "semantic_model", "semantic_view", "best_practice_analyzer",
+    "semantic_model", "semantic_view", "best_practice_analyzer", "scan_search",
     "link", "reset", "user", "sparkles", "flame", "server", "file_box", "chevron_right",
     "warehouse", "upload", "vertipaq", "book", "database_zap", "delta_stats", "database_backup",
     "hard_drive_upload", "hard_drive_download", "folder_sync", "archive_restore",
@@ -14626,6 +14768,10 @@ _WIDGET_CSS = (
     + _REFRESH_MANAGER_CSS
     + "\n"
     + _BPA_CSS
+    + "\n"
+    + _LINEAGE_VIEW_CSS
+    + "\n"
+    + _FUO_CSS
 )
 
 _WIDGET_JS = (
@@ -14651,6 +14797,14 @@ _WIDGET_JS = (
     # The Best practice analyzer (shown in the sidebar) in a scope of its own.
     + "\nconst sllsBestPracticeAnalyzer = (() => {\n"
     + _BPA_JS.replace("export default { render };", "return { render };")
+    + "\n})();\n"
+    # The Lineage view (shown in a window) and Find unused objects (a dialog,
+    # then the sidebar), each in a scope of its own.
+    + "\nconst sllsLineageView = (() => {\n"
+    + _LINEAGE_VIEW_JS.replace("export default { render };", "return { render };")
+    + "\n})();\n"
+    + "\nconst sllsFindUnusedObjects = (() => {\n"
+    + _FUO_JS.replace("export default { render };", "return { render };")
     + "\n})();\n"
 )
 
@@ -20568,6 +20722,14 @@ def semantic_explorer(
     are only written to the model on Save. The analyzer reads the saved model,
     so it is re-run after saving to reflect the changes.
 
+    The Tools menu's Lineage view (see :func:`sempy_labs.semantic_model.lineage_view`)
+    opens in a window on the open model: its downstream reports, which can be
+    analyzed for broken references, fixed and rebound. Find unused objects (see
+    :func:`sempy_labs.semantic_model.find_unused_objects`) is set up in a dialog
+    (workspace monitoring over a time frame, or the downstream reports) and
+    lists the used and unused objects in the sidebar, where clicking an object
+    reveals it in the model tree and Highlight marks the listed objects there.
+
     The semantic model picker can also create a new, empty semantic model
     (compatibility level 1706) in a workspace and open it in the explorer.
 
@@ -20648,6 +20810,11 @@ def semantic_explorer(
         _refresh_manager_traits,
     )
     from sempy_labs.semantic_model._bpa import _bpa_attach, _bpa_core, _bpa_traits
+    from sempy_labs.semantic_model._find_unused_objects import _fuo_attach, _fuo_traits
+    from sempy_labs.semantic_model._lineage_view import (
+        _lineage_view_attach,
+        _lineage_view_traits,
+    )
 
     if dataset is not None:
         state = _collect_explorer_state(dataset, workspace)
@@ -20733,6 +20900,15 @@ def semantic_explorer(
         (SemanticExplorerWidget,),
         {f"bpa_{name}": trait for name, trait in _bpa_traits(traitlets).items()},
     )
+    # And the Lineage view ("lv_") and Find unused objects ("fuo_") tools.
+    SemanticExplorerWidget = type(
+        "SemanticExplorerWidget",
+        (SemanticExplorerWidget,),
+        {
+            **{f"lv_{n}": t for n, t in _lineage_view_traits(traitlets).items()},
+            **{f"fuo_{n}": t for n, t in _fuo_traits(traitlets).items()},
+        },
+    )
 
     widget = SemanticExplorerWidget(
         explorer_kind="model" if dataset_chosen else "",
@@ -20795,6 +20971,38 @@ def semantic_explorer(
     )
     widget.observe(bpa_on_run, names=["bpa_run"])
 
+    # The Lineage view and Find unused objects tools also follow the explorer's
+    # model. Nothing is fetched until a tool is opened.
+    lv_on_run, lv_follow_model = _lineage_view_attach(
+        _PrefixedTraits(widget, "lv_", ("dark_mode",)),
+        state["workspace_name"],
+        state["workspace_id"],
+        state["dataset_name"],
+        state["dataset_id"],
+        load=False,
+    )
+    widget.observe(lv_on_run, names=["lv_run"])
+    fuo_on_run, fuo_follow_model = _fuo_attach(
+        _PrefixedTraits(widget, "fuo_", ("dark_mode",)),
+        state["dataset_name"],
+        state["dataset_id"],
+        state["workspace_name"],
+        state["workspace_id"],
+    )
+    widget.observe(fuo_on_run, names=["fuo_run"])
+
+    def _follow_model_in_tools() -> None:
+        for follow in (lv_follow_model, fuo_follow_model):
+            try:
+                follow(
+                    widget.workspace_name,
+                    ctx["workspace_id"],
+                    widget.dataset_name,
+                    ctx["dataset_id"],
+                )
+            except Exception:
+                pass
+
     def _follow_model_in_bpa() -> None:
         try:
             bpa_follow_model(
@@ -20845,6 +21053,7 @@ def semantic_explorer(
         widget.model_version += 1
         _follow_model_in_refresh_manager()
         _follow_model_in_bpa()
+        _follow_model_in_tools()
 
     def _load_view(workspace_id: str, lakehouse_id: str, view_name: str) -> None:
         payload = _semantic_view_payload(workspace_id, lakehouse_id, view_name)

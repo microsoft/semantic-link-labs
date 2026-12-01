@@ -3187,6 +3187,95 @@ def test_refresh_manager_sidebar_runs_on_the_explorers_prefixed_traits(monkeypat
     assert view.dark_mode is True
 
 
+def _prefixed_host(prefix, traits):
+    import traitlets
+
+    host = type(
+        "Host",
+        (traitlets.HasTraits,),
+        {
+            "dark_mode": traitlets.Bool(True),
+            **{prefix + n: t for n, t in traits.items()},
+        },
+    )()
+    return host, sx._PrefixedTraits(host, prefix, ("dark_mode",))
+
+
+def test_lineage_view_loads_only_once_opened_and_follows_the_model(monkeypatch):
+    import traitlets
+    import sempy.fabric as fabric
+    import sempy_labs._helper_functions as hf
+    from sempy_labs.semantic_model import _lineage_view as lv
+
+    calls = []
+
+    def relations(item, workspace):
+        calls.append(item)
+        return {
+            "items": [{"id": "r1", "type": "Report", "displayName": "Sales report"}],
+            "relations": [{"itemId": "r1", "dependentOnItemId": item}],
+        }
+
+    monkeypatch.setattr(hf, "get_downstream_relations", relations)
+    monkeypatch.setattr(fabric, "list_reports", lambda workspace: 1 / 0)
+    host, view = _prefixed_host("lv_", lv._lineage_view_traits(traitlets))
+    on_run, follow_model = lv._lineage_view_attach(
+        view, "WS", "ws1", "Sales", "ds1", load=False
+    )
+    host.observe(on_run, names=["lv_run"])
+
+    # Embedded, nothing is fetched until the view asks for its reports.
+    assert calls == [] and host.lv_connected and not host.lv_loaded
+    follow_model("WS", "ws1", "Finance", "ds2")
+    assert calls == [] and host.lv_dataset_id == "ds2"
+
+    host.lv_pending_action = {"action": "load"}
+    host.lv_run += 1
+    assert calls == ["ds2"] and host.lv_loaded
+    assert [r["name"] for r in host.lv_reports] == ["Sales report"]
+
+    # Once used, it reloads when the explorer opens another model.
+    follow_model("WS", "ws1", "Sales", "ds1")
+    assert calls == ["ds2", "ds1"] and host.lv_loaded
+    assert (host.lv_dataset_name, host.lv_analyzed) == ("Sales", False)
+
+
+def test_find_unused_objects_follows_the_explorers_model(monkeypatch):
+    import traitlets
+    from sempy_labs.semantic_model import _find_unused_objects as fuo
+
+    detected = []
+    monkeypatch.setattr(
+        fuo,
+        "_list_downstream_reports",
+        lambda ds, ws: detected.append(ds)
+        or [{"id": "r1", "name": "R", "workspace": "WS"}],
+    )
+    host, view = _prefixed_host("fuo_", fuo._fuo_traits(traitlets))
+    on_run, follow_model = fuo._fuo_attach(view, "Sales", "ds1", "WS", "ws1")
+    host.observe(on_run, names=["fuo_run"])
+    assert (host.fuo_screen, host.fuo_connected) == ("config", True)
+
+    host.fuo_pending_action = {"action": "detect_reports"}
+    host.fuo_run += 1
+    assert detected == ["ds1"] and host.fuo_reports_checked
+    host.fuo_has_results = True
+    host.fuo_screen = "results"
+
+    # The same model (e.g. after a save) keeps the results on screen.
+    follow_model("WS", "ws1", "Sales", "ds1")
+    assert host.fuo_screen == "results" and host.fuo_has_results
+
+    # Another model starts over, with its own downstream reports.
+    follow_model("WS", "ws1", "Finance", "ds2")
+    assert (host.fuo_screen, host.fuo_has_results, host.fuo_dataset_name) == (
+        "config",
+        False,
+        "Finance",
+    )
+    assert detected == ["ds1", "ds2"] and host.fuo_reports_checked
+
+
 def test_new_cultures_are_validated_and_functions_need_level_1702(
     fake_clr, monkeypatch
 ):

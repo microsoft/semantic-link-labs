@@ -258,7 +258,6 @@ def test_scanned_files_are_dropped_when_the_model_changes():
 def test_dataset_id_is_synced_to_the_front_end():
     source = _source()
 
-    assert 'dataset_id = traitlets.Unicode("").tag(sync=True)' in source
-    assert "dataset_id=ds_id," in source
+    assert '"dataset_id": traitlets.Unicode("").tag(sync=True)' in source
     assert "widget.dataset_id = ds_id" in source
     assert 'model.get("dataset_id")' in source

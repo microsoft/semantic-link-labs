@@ -759,27 +759,61 @@ def _list_downstream_reports(dataset_id: str, workspace_id: str) -> List[dict]:
     return reports
 
 
-def _render_find_unused_objects(
+def _fuo_traits(traitlets) -> dict:
+    """
+    The 'Find unused objects' widget's synced traits, except ``dark_mode`` (which
+    a host widget may share with it).
+    """
+
+    return {
+        "screen": traitlets.Unicode("config").tag(sync=True),
+        "connected": traitlets.Bool(True).tag(sync=True),
+        "method": traitlets.Unicode("workspacemonitoring").tag(sync=True),
+        "time_amount": traitlets.Int(7).tag(sync=True),
+        "time_unit": traitlets.Unicode("d").tag(sync=True),
+        "query_count": traitlets.Int(-1).tag(sync=True),
+        "reports_available": traitlets.Bool(True).tag(sync=True),
+        "reports_checked": traitlets.Bool(False).tag(sync=True),
+        "reports_list": traitlets.List().tag(sync=True),
+        "data": traitlets.List().tag(sync=True),
+        "table_kinds": traitlets.Dict().tag(sync=True),
+        "subtitle_count": traitlets.Unicode("").tag(sync=True),
+        "has_results": traitlets.Bool(False).tag(sync=True),
+        "dataset_name": traitlets.Unicode("").tag(sync=True),
+        "dataset_id": traitlets.Unicode("").tag(sync=True),
+        "workspace_name": traitlets.Unicode("").tag(sync=True),
+        "workspace_id": traitlets.Unicode("").tag(sync=True),
+        "workspaces": traitlets.List().tag(sync=True),
+        "datasets": traitlets.Dict().tag(sync=True),
+        "status": traitlets.Dict().tag(sync=True),
+        "running": traitlets.Bool(False).tag(sync=True),
+        "pending_action": traitlets.Dict().tag(sync=True),
+        "run": traitlets.Int(0).tag(sync=True),
+        "action_done": traitlets.Int(0).tag(sync=True),
+    }
+
+
+def _fuo_attach(
+    widget,
     dataset_name: str,
     dataset_id: str,
     workspace_name: Optional[str],
     workspace_id: str,
-    method: str,
-    days: int,
-    dark_mode: bool = False,
-) -> None:
-    """Renders the interactive 'Find unused objects' widget (anywidget)."""
-    try:
-        import anywidget
-        import traitlets
-    except ImportError as e:
-        raise ImportError(
-            "The interactive 'find_unused_objects' widget requires the 'anywidget' "
-            "package. Install it with: pip install anywidget (or call with "
-            "visualize=False to get a pandas dataframe instead)."
-        ) from e
+    method: str = "workspacemonitoring",
+    days: int = 7,
+):
+    """
+    Runs the 'Find unused objects' kernel side against ``widget``: its own
+    widget, or a host widget's prefixed copies of its traits (see
+    :func:`_fuo_traits`). Sets the initial state, which must happen before the
+    widget is displayed.
 
-    from IPython.display import display
+    Returns
+    -------
+    tuple
+        The ``run`` trait observer which handles the frontend's actions, and a
+        function pointing the tool at another semantic model.
+    """
 
     # Captured workspace-monitoring queries (fetched on "Count queries", scored
     # on "Analyze") so the two-step flow does not re-query the monitoring db.
@@ -804,56 +838,22 @@ def _render_find_unused_objects(
     # the picker requests its workspace / model lists after the first render (via
     # the run/observe channel), so the UI appears immediately.
     connected = bool(dataset_id)
-    initial_workspaces = (
+    widget.screen = "config" if connected else "select"
+    widget.connected = connected
+    widget.method = method
+    widget.time_amount = max(1, min(9999, int(days)))
+    widget.time_unit = "d"
+    widget.dataset_name = dataset_name or ""
+    widget.dataset_id = dataset_id or ""
+    widget.workspace_name = workspace_name or ""
+    widget.workspace_id = workspace_id or ""
+    widget.workspaces = (
         [{"id": workspace_id, "name": str(workspace_name or "")}] if connected else []
     )
 
-    class FindUnusedObjectsWidget(anywidget.AnyWidget):
-        _esm = _WIDGET_JS
-        _css = _WIDGET_CSS
-
-        screen = traitlets.Unicode("config").tag(sync=True)
-        connected = traitlets.Bool(True).tag(sync=True)
-        method = traitlets.Unicode("workspacemonitoring").tag(sync=True)
-        time_amount = traitlets.Int(7).tag(sync=True)
-        time_unit = traitlets.Unicode("d").tag(sync=True)
-        query_count = traitlets.Int(-1).tag(sync=True)
-        reports_available = traitlets.Bool(True).tag(sync=True)
-        reports_checked = traitlets.Bool(False).tag(sync=True)
-        reports_list = traitlets.List().tag(sync=True)
-        data = traitlets.List().tag(sync=True)
-        table_kinds = traitlets.Dict().tag(sync=True)
-        subtitle_count = traitlets.Unicode("").tag(sync=True)
-        has_results = traitlets.Bool(False).tag(sync=True)
-        dataset_name = traitlets.Unicode("").tag(sync=True)
-        dataset_id = traitlets.Unicode("").tag(sync=True)
-        workspace_name = traitlets.Unicode("").tag(sync=True)
-        workspace_id = traitlets.Unicode("").tag(sync=True)
-        workspaces = traitlets.List().tag(sync=True)
-        datasets = traitlets.Dict().tag(sync=True)
-        status = traitlets.Dict().tag(sync=True)
-        running = traitlets.Bool(False).tag(sync=True)
-        pending_action = traitlets.Dict().tag(sync=True)
-        run = traitlets.Int(0).tag(sync=True)
-        action_done = traitlets.Int(0).tag(sync=True)
-        dark_mode = traitlets.Bool(False).tag(sync=True)
-
-    # The widget is displayed immediately with no blocking work; the downstream
-    # reports are detected after the first render (via the run/observe channel)
-    # and the model context is built lazily on the first analysis.
-    widget = FindUnusedObjectsWidget(
-        screen="config" if connected else "select",
-        connected=connected,
-        method=method,
-        time_amount=max(1, min(9999, int(days))),
-        time_unit="d",
-        dataset_name=dataset_name or "",
-        dataset_id=dataset_id or "",
-        workspace_name=workspace_name or "",
-        workspace_id=workspace_id or "",
-        workspaces=initial_workspaces,
-        dark_mode=bool(dark_mode),
-    )
+    # True once the tool has been used (it then re-detects the downstream
+    # reports when the host switches it to another model).
+    used = {"on": False}
 
     def _detect_reports():
         """Loads the model's downstream reports (used by the report method)."""
@@ -872,6 +872,7 @@ def _render_find_unused_objects(
     def _handle_action(action):
         nonlocal dataset_name, dataset_id, workspace_name, workspace_id
         act = action.get("action")
+        used["on"] = True
         if act == "detect_reports":
             # Runs after the first render (kept off the load path) on the
             # kernel's main thread via the run/observe channel, so the result
@@ -993,7 +994,85 @@ def _render_find_unused_objects(
             # same tick are merged into a single state sync.
             widget.action_done = widget.action_done + 1
 
-    widget.observe(_on_run, names=["run"])
+    def follow_model(
+        target_workspace_name, target_workspace_id, target_name, target_id
+    ):
+        """Points the tool at another semantic model (as the picker does)."""
+
+        nonlocal dataset_name, dataset_id, workspace_name, workspace_id
+        target_workspace_id = str(target_workspace_id or "")
+        target_id = str(target_id or "")
+        if (target_workspace_id, target_id) == (workspace_id, dataset_id):
+            # The same model, possibly changed (e.g. saved edits): its context
+            # is rebuilt on the next analysis.
+            ctx_cache["context"] = None
+            return
+        workspace_id, dataset_id = target_workspace_id, target_id
+        workspace_name = str(target_workspace_name or "")
+        dataset_name = str(target_name or "")
+        ctx_cache["context"] = None
+        captured["queries"] = None
+        widget.workspace_id = workspace_id
+        widget.dataset_id = dataset_id
+        widget.workspace_name = workspace_name
+        widget.dataset_name = dataset_name
+        widget.data = []
+        widget.table_kinds = {}
+        widget.subtitle_count = ""
+        widget.has_results = False
+        widget.query_count = -1
+        widget.status = {}
+        widget.reports_checked = False
+        widget.reports_list = []
+        widget.connected = bool(dataset_id)
+        widget.screen = "config" if dataset_id else "select"
+        if used["on"] and dataset_id:
+            _detect_reports()
+
+    return _on_run, follow_model
+
+
+def _render_find_unused_objects(
+    dataset_name: str,
+    dataset_id: str,
+    workspace_name: Optional[str],
+    workspace_id: str,
+    method: str,
+    days: int,
+    dark_mode: bool = False,
+) -> None:
+    """Renders the interactive 'Find unused objects' widget (anywidget)."""
+    try:
+        import anywidget
+        import traitlets
+    except ImportError as e:
+        raise ImportError(
+            "The interactive 'find_unused_objects' widget requires the 'anywidget' "
+            "package. Install it with: pip install anywidget (or call with "
+            "visualize=False to get a pandas dataframe instead)."
+        ) from e
+
+    from IPython.display import display
+
+    FindUnusedObjectsWidget = type(
+        "FindUnusedObjectsWidget",
+        (anywidget.AnyWidget,),
+        {
+            "_esm": _WIDGET_JS,
+            "_css": _WIDGET_CSS,
+            "dark_mode": traitlets.Bool(False).tag(sync=True),
+            **_fuo_traits(traitlets),
+        },
+    )
+
+    # The widget is displayed immediately with no blocking work; the downstream
+    # reports are detected after the first render (via the run/observe channel)
+    # and the model context is built lazily on the first analysis.
+    widget = FindUnusedObjectsWidget(dark_mode=bool(dark_mode))
+    on_run, _ = _fuo_attach(
+        widget, dataset_name, dataset_id, workspace_name, workspace_id, method, days
+    )
+    widget.observe(on_run, names=["run"])
 
     # Keep the reference alive via the observer closure and display once. Do not
     # return the widget (that would render it a second time in Jupyter).
@@ -1289,6 +1368,12 @@ function render({ model, el }) {
     const root = document.createElement("div");
     root.className = "fuo";
     el.appendChild(root);
+    // Embedded in a host tool (the Semantic Explorer): the host owns the model,
+    // theme and full screen. It shows the settings in a dialog and the results
+    // in its sidebar, and is handed "close", "reveal" and "highlight" requests.
+    const EMBEDDED = model.get("embedded") === true;
+    if (EMBEDDED) root.classList.add("fuo-embedded");
+    const hook = (name) => (EMBEDDED && typeof model.get(name) === "function" ? model.get(name) : null);
 
     const IC = {
         scan: `__IC_SCAN__`, table: `__IC_TABLE__`, calcTable: `__IC_CALCTABLE__`,
@@ -1338,6 +1423,25 @@ function render({ model, el }) {
     let search = "";
     let collapsed = {};
     let fsMode = false;
+    // Embedded: whether the objects of the current view are highlighted in the
+    // host's model tree.
+    let highlightOn = false;
+
+    // The host's identity of an object: its type, table and name.
+    function hostTarget(o) {
+        if (o.ty === "Table") return { type: "table", table: "", name: o.t };
+        return { type: o.ty === "Measure" ? "measure" : "column", table: o.t, name: o.n };
+    }
+    function viewObjects() {
+        const data = model.get("data") || [];
+        return data.filter((o) => view === "used" ? o.u > 0 : (view === "unused" ? o.u === 0 : true));
+    }
+    function sendHighlight() {
+        const fn = hook("highlight");
+        if (!fn) return;
+        const on = highlightOn && currentScreen() === "results";
+        fn(on ? viewObjects().map(hostTarget) : null, view);
+    }
 
     function esc(s) {
         return (s + "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -1356,16 +1460,19 @@ function render({ model, el }) {
     model.on("change:dark_mode", applyTheme);
 
     function themeBtnHtml() {
+        if (EMBEDDED) return "";
         const d = model.get("dark_mode") === true;
         return `<button class="sl-theme-btn" data-r="theme" type="button" title="${d ? 'Switch to light mode' : 'Switch to dark mode'}">${d ? SUN : MOON}</button>`;
     }
     function fsBtnHtml() {
+        if (EMBEDDED) return "";
         return `<button class="sl-theme-btn" data-r="fs" type="button" title="${fsMode ? 'Exit full screen' : 'Toggle full screen'}">${fsMode ? FSX : FS}</button>`;
     }
     function rerunBtnHtml() {
         return `<button class="fuo-rerun" data-r="rerun" type="button" title="Run a new analysis">${IC.rerun}<span>New analysis</span></button>`;
     }
     function swapBtnHtml() {
+        if (EMBEDDED) return "";
         return `<button class="sl-change-btn" data-r="swap" type="button" title="Change semantic model / workspace">${IC.swap}</button>`;
     }
     function wireHeaderCtrls() {
@@ -1687,7 +1794,7 @@ function render({ model, el }) {
                 </div>` : (reportsAvail ? reportsSummaryHtml() : ``)}
                 ${countMsg}${statusHtml}
                 <div class="fuo-footer">
-                    ${hasResults ? `<button class="fuo-btn-secondary" data-r="cancel" type="button">Cancel</button>` : ``}
+                    ${hasResults || EMBEDDED ? `<button class="fuo-btn-secondary" data-r="cancel" type="button">Cancel</button>` : ``}
                     <button class="fuo-btn-primary" data-r="primary" type="button" ${primaryDisabled ? 'disabled' : ''}>${primaryInner}</button>
                 </div>
             </div>`;
@@ -1722,7 +1829,10 @@ function render({ model, el }) {
             mountConfig();
         });
         const cancel = root.querySelector('[data-r="cancel"]');
-        if (cancel) cancel.addEventListener("click", () => goScreen("results"));
+        if (cancel) cancel.addEventListener("click", () => {
+            if (model.get("has_results") === true) goScreen("results");
+            else if (hook("close")) hook("close")();
+        });
         root.querySelectorAll('.fuo-rtoggle').forEach((t) => t.addEventListener("click", () => {
             const i = parseInt(t.getAttribute("data-ri"), 10);
             const reports = model.get("reports_list") || [];
@@ -1778,6 +1888,7 @@ function render({ model, el }) {
                 <div class="fuo-res-toolbar">
                     <div class="fuo-toggle-wrap" data-r="toggle"></div>
                     <div class="fuo-tools">
+                        ${hook("highlight") ? `<button class="fuo-hl-btn${highlightOn ? ' fuo-active' : ''}" data-r="highlight" type="button" aria-pressed="${highlightOn}">Highlight</button>` : ``}
                         <button class="fuo-icon-btn fuo-sm" data-r="expand" type="button" title="Expand all">${IC.expand}</button>
                         <button class="fuo-icon-btn fuo-sm" data-r="collapse" type="button" title="Collapse all">${IC.collapse}</button>
                     </div>
@@ -1791,6 +1902,13 @@ function render({ model, el }) {
         root.querySelector('[data-r="expand"]').addEventListener("click", () => { collapsed = {}; renderTree(); });
         root.querySelector('[data-r="collapse"]').addEventListener("click", () => { (model.get("data") || []).forEach((o) => { collapsed[o.t] = true; }); renderTree(); });
         root.querySelector('[data-r="search"]').addEventListener("input", (e) => { search = e.target.value; renderTree(); });
+        const hl = root.querySelector('[data-r="highlight"]');
+        if (hl) hl.addEventListener("click", () => {
+            highlightOn = !highlightOn;
+            hl.classList.toggle("fuo-active", highlightOn);
+            hl.setAttribute("aria-pressed", String(highlightOn));
+            sendHighlight();
+        });
         renderSubtitle();
         renderToggle();
         renderTree();
@@ -1826,6 +1944,7 @@ function render({ model, el }) {
             view = v;
             renderToggle();
             renderTree();
+            sendHighlight();
         }));
     }
 
@@ -1882,7 +2001,7 @@ function render({ model, el }) {
             children.forEach((o) => {
                 const objIcon = o.ty === "Measure" ? IC.measure : (o.c ? IC.calcColumn : IC.column);
                 const hl = showAll && o.u === 0;
-                html.push('<div class="fuo-obj-row' + (hl ? ' fuo-row-unused' : '') + '">');
+                html.push('<div class="fuo-obj-row' + (hl ? ' fuo-row-unused' : '') + '" data-ty="' + esc(o.ty) + '" data-t="' + esc(o.t) + '" data-n="' + esc(o.n) + '">');
                 html.push('<span class="fuo-ic" title="' + esc(objLabel(o)) + '">' + objIcon + '</span>');
                 html.push('<span class="fuo-name' + (o.h ? ' fuo-hidden-obj' : '') + '">' + esc(o.n) + '</span>');
                 html.push(usageBadge(o));
@@ -1891,8 +2010,23 @@ function render({ model, el }) {
             html.push('</div>');
         });
         tree.innerHTML = html.join("");
-        tree.querySelectorAll(".fuo-table-row").forEach((row) => row.addEventListener("click", () => {
+        const reveal = hook("reveal");
+        if (reveal) {
+            tree.querySelectorAll(".fuo-obj-row").forEach((row) => {
+                row.classList.add("fuo-link");
+                row.title = "Show in the model tree";
+                row.addEventListener("click", () => reveal(hostTarget({
+                    ty: row.getAttribute("data-ty"), t: row.getAttribute("data-t"), n: row.getAttribute("data-n"),
+                })));
+            });
+        }
+        tree.querySelectorAll(".fuo-table-row").forEach((row) => row.addEventListener("click", (ev) => {
             const t = row.getAttribute("data-table");
+            // Embedded, the table's name reveals it; the rest of the row folds.
+            if (reveal && ev.target.closest(".fuo-name")) {
+                reveal(hostTarget({ ty: "Table", t, n: t }));
+                return;
+            }
             collapsed[t] = !collapsed[t];
             const open = !collapsed[t];
             const c = row.querySelector(".fuo-caret");
@@ -1915,9 +2049,10 @@ function render({ model, el }) {
         view = "unused"; search = ""; collapsed = {};
         model.set("screen", name); model.save_changes();
         route();
+        sendHighlight();
     }
 
-    model.on("change:screen", () => { view = "unused"; search = ""; collapsed = {}; route(); });
+    model.on("change:screen", () => { view = "unused"; search = ""; collapsed = {}; route(); sendHighlight(); });
     model.on("change:reports_available", () => {
         if (model.get("reports_available") === false && (model.get("method") || "") === "report") {
             model.set("method", "workspacemonitoring"); model.save_changes();
@@ -1932,7 +2067,7 @@ function render({ model, el }) {
     model.on("change:query_count", () => { if (currentScreen() === "config") mountConfig(); });
     model.on("change:status", () => { if (currentScreen() === "config") mountConfig(); });
     model.on("change:dataset_name", () => { if (currentScreen() === "config") mountConfig(); });
-    model.on("change:data", () => { if (currentScreen() === "results") { renderToggle(); renderTree(); } });
+    model.on("change:data", () => { if (currentScreen() === "results") { renderToggle(); renderTree(); sendHighlight(); } });
     model.on("change:subtitle_count", renderSubtitle);
 
     route();
@@ -1969,6 +2104,27 @@ _WIDGET_CSS = (
     .replace("__DARK__", _UI_DARK_VARS)
     .replace("__SEARCH_SELECT_CSS__", _UI_SEARCH_SELECT_CSS)
 )
+_WIDGET_CSS += """
+/* Embedded in a host tool (see the "embedded" model key): the host frames it
+   (a dialog for the settings, its sidebar for the results). */
+.fuo.fuo-embedded { max-width: none; border: none; border-radius: 0; box-shadow: none; background: transparent; }
+.fuo-embedded .fuo-attr, .fuo-embedded .fuo-res-head .fuo-badge, .fuo-embedded .fuo-res-title { display: none; }
+.fuo-embedded .fuo-res-head { padding: 10px 12px; gap: 8px; }
+.fuo-embedded .fuo-res-toolbar { padding: 8px 12px; gap: 8px; }
+.fuo-embedded .fuo-seg3-btn { padding: 5px 10px; font-size: 12px; }
+.fuo-embedded .fuo-res-search { margin: 10px 12px 4px 12px; }
+.fuo-embedded .fuo-tree { max-height: none; padding: 4px 8px; }
+.fuo-embedded .fuo-tools { margin-left: auto; align-items: center; }
+.fuo-link { cursor: pointer; }
+.fuo-embedded .fuo-table-row .fuo-name:hover { text-decoration: underline; }
+.fuo-hl-btn {
+    appearance: none; border: 1px solid var(--ui-border-strong); background: var(--ui-surface);
+    color: var(--ui-text-secondary); font: 600 12px/1 inherit; font-family: inherit;
+    padding: 6px 11px; border-radius: 999px; cursor: pointer;
+}
+.fuo-hl-btn:hover { color: var(--ui-text); }
+.fuo-hl-btn.fuo-active { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.55); color: var(--ui-text); }
+"""
 _WIDGET_CSS += _ui_scoped_header_css(".fuo")
 _WIDGET_CSS += _ui_scoped_button_press_css(".fuo")
 _WIDGET_CSS += _ui_scoped_attribution_css(".fuo")

@@ -345,6 +345,11 @@ function render({ model, el }) {
     const root = document.createElement("div");
     root.className = "slls-lv";
     el.appendChild(root);
+    // Embedded in a host tool (the Semantic Explorer): the host shows the title
+    // and close button and owns the model, theme and full screen, so only the
+    // view's own actions stay in its header.
+    const EMBEDDED = model.get("embedded") === true;
+    if (EMBEDDED) root.classList.add("slls-lv-embedded");
 
     function applyTheme() {
         root.classList.remove("slls-lv-dark", "slls-lv-auto");
@@ -635,12 +640,13 @@ function render({ model, el }) {
             ? `<b>${esc(dsName)}</b><span class="slls-lv-sep">&middot;</span>${esc(model.get("workspace_name"))}`
             : `Select a semantic model to evaluate`;
         h.innerHTML =
-            `<span class="slls-lv-headicon">${ICON.workflow}</span>` +
-            `<div class="slls-lv-titlewrap">` +
-                `<div class="slls-lv-title">Lineage view</div>` +
-                `<div class="slls-lv-subtitle">${subtitle}</div>` +
-            `</div>` +
-            (connected() && !picking
+            (EMBEDDED ? "" :
+                `<span class="slls-lv-headicon">${ICON.workflow}</span>` +
+                `<div class="slls-lv-titlewrap">` +
+                    `<div class="slls-lv-title">Lineage view</div>` +
+                    `<div class="slls-lv-subtitle">${subtitle}</div>` +
+                `</div>`) +
+            (connected() && !picking && !EMBEDDED
                 ? `<button class="sl-change-btn" data-act="change-model" title="Change semantic model / workspace">${ICON.swap}</button>`
                 : "") +
             `<div class="slls-lv-head-spacer"></div>` +
@@ -670,13 +676,16 @@ function render({ model, el }) {
                 ? `<button class="sl-reload-btn" data-act="refresh" title="Reload downstream reports" ${working() ? "disabled" : ""}>` +
                     `${working() ? spinner() : ICON.refresh}</button>`
                 : "") +
-            `<button class="sl-theme-btn" data-act="fullscreen" title="${isFullscreen() ? "Exit full screen" : "Full screen"}" aria-label="${isFullscreen() ? "Exit full screen" : "Full screen"}">${isFullscreen() ? ICON.fullscreen_exit : ICON.fullscreen}</button>` +
-            `<button class="sl-theme-btn" data-act="theme" title="Toggle theme">${dm ? ICON.sun : ICON.moon}</button>`;
+            (EMBEDDED ? "" :
+                `<button class="sl-theme-btn" data-act="fullscreen" title="${isFullscreen() ? "Exit full screen" : "Full screen"}" aria-label="${isFullscreen() ? "Exit full screen" : "Full screen"}">${isFullscreen() ? ICON.fullscreen_exit : ICON.fullscreen}</button>` +
+                `<button class="sl-theme-btn" data-act="theme" title="Toggle theme">${dm ? ICON.sun : ICON.moon}</button>`);
 
         const rf = h.querySelector('[data-act="refresh"]');
         if (rf) rf.onclick = () => dispatch({ action: "refresh" });
-        h.querySelector('[data-act="fullscreen"]').onclick = () => toggleFullscreen();
-        h.querySelector('[data-act="theme"]').onclick = () => {
+        const fsb = h.querySelector('[data-act="fullscreen"]');
+        if (fsb) fsb.onclick = () => toggleFullscreen();
+        const thb = h.querySelector('[data-act="theme"]');
+        if (thb) thb.onclick = () => {
             model.set("dark_mode", !(model.get("dark_mode") === true));
             model.save_changes();
             renderAll();
@@ -881,6 +890,9 @@ function render({ model, el }) {
         // put across incidental re-renders.
         const centerKey = positionsKey + "|" + zoom;
         requestAnimationFrame(() => {
+            // A later render in the same frame replaced this one; measuring the
+            // detached element would record a bogus (0, 0) view.
+            if (!scroll.isConnected) return;
             if (viewKey !== centerKey || viewport === null) {
                 scroll.scrollLeft = m.x * zoom - scroll.clientWidth / 2;
                 scroll.scrollTop = m.y * zoom - scroll.clientHeight / 2;
@@ -2496,7 +2508,20 @@ function render({ model, el }) {
         renderAll();
     });
 
+    // Embedded, the downstream reports are only loaded once the view is shown
+    // (or after the host switched it to another model before it was used).
+    let loadRequestedFor = null;
+    function loadIfNeeded() {
+        const id = model.get("dataset_id") || "";
+        if (!EMBEDDED || !connected() || model.get("loaded") || loadRequestedFor === id) return;
+        loadRequestedFor = id;
+        dispatch({ action: "load" });
+    }
+    model.on("change:loaded", loadIfNeeded);
+    model.on("change:connect_done", loadIfNeeded);
+
     renderAll();
+    loadIfNeeded();
 }
 export default { render };
 """
@@ -2513,6 +2538,13 @@ from sempy_labs._ui_components import (  # noqa: E402
     scoped_header_css as _ui_scoped_header_css,
 )
 
+_WIDGET_CSS += """
+/* Embedded in a host tool's window (see the "embedded" model key). */
+.slls-lv.slls-lv-embedded { border: none; border-radius: 0; box-shadow: none; min-height: 0; height: 100%; }
+.slls-lv-embedded .slls-lv-header { padding: 10px 14px; justify-content: flex-end; }
+.slls-lv-embedded .slls-lv-header .slls-lv-head-spacer { display: none; }
+.slls-lv-embedded .slls-lv-footer { display: none; }
+"""
 _WIDGET_CSS += "\n" + _UI_SEARCH_SELECT_CSS
 _WIDGET_CSS += _ui_scoped_header_css(".slls-lv")
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-lv")
@@ -2553,82 +2585,69 @@ _WIDGET_JS = (
 )
 
 
-@log
-def lineage_view(
-    dataset: Optional[str | UUID] = None,
-    workspace: Optional[str | UUID] = None,
-    dark_mode: bool = False,
+def _lineage_view_traits(traitlets) -> dict:
+    """
+    The lineage view's synced traits, except ``dark_mode`` (which a host widget
+    may share with the view).
+    """
+
+    return {
+        "dataset_name": traitlets.Unicode("").tag(sync=True),
+        "dataset_id": traitlets.Unicode("").tag(sync=True),
+        "workspace_name": traitlets.Unicode("").tag(sync=True),
+        "workspace_id": traitlets.Unicode("").tag(sync=True),
+        "connected": traitlets.Bool(False).tag(sync=True),
+        "reports": traitlets.List().tag(sync=True),
+        # Whether the downstream reports of the connected model were loaded.
+        "loaded": traitlets.Bool(False).tag(sync=True),
+        "analyzed": traitlets.Bool(False).tag(sync=True),
+        "model_objects": traitlets.List().tag(sync=True),
+        "workspaces": traitlets.List().tag(sync=True),
+        "datasets": traitlets.Dict().tag(sync=True),
+        "status": traitlets.Dict().tag(sync=True),
+        "pending_action": traitlets.Dict().tag(sync=True),
+        "run": traitlets.Int(0).tag(sync=True),
+        "rebind_done": traitlets.Int(0).tag(sync=True),
+        "fixes_saved": traitlets.Int(0).tag(sync=True),
+        "connect_done": traitlets.Int(0).tag(sync=True),
+        "busy": traitlets.Bool(False).tag(sync=True),
+    }
+
+
+def _lineage_view_attach(
+    widget,
+    ws_name: Optional[str],
+    ws_id: str,
+    ds_name: str = "",
+    ds_id: str = "",
+    load: bool = True,
 ):
     """
-    Displays an interactive lineage view for a semantic model.
+    Runs the lineage view's kernel side against ``widget``: the view's own
+    widget, or a host widget's prefixed copies of its traits (see
+    :func:`_lineage_view_traits`). Sets the initial state, which must happen
+    before the widget is displayed. With ``load`` False nothing is fetched until
+    the frontend asks for it.
 
-    Shows a node graph placing the semantic model at the center with each downstream report
-    (i.e. the reports in any workspace that consume it, as returned by the
-    `Items - Get Downstream Relations <https://learn.microsoft.com/rest/api/fabric/core/items/get-downstream-relations(beta)>`_
-    API) arranged around
-    it. Each report can be analyzed for broken elements — references to columns,
-    measures or hierarchies that no longer exist in the semantic model — with a
-    side panel summarizing the results per report. Selecting a broken report
-    lists its broken objects (grouped by object); a valid replacement object can
-    be chosen from the model to stage a fix, and the staged fixes are written
-    back to the report(s) with the Save button. Reports can also be selected and
-    rebound to a different semantic model.
-
-    A folder on the local machine can additionally be scanned for Excel
-    workbooks that are connected to the same semantic model, or specific
-    workbooks can be picked instead; any matches are added to the diagram as
-    extra nodes. The workbooks are read in the browser (not on the kernel), so
-    this works when the notebook runs remotely.
-
-
-    Both the 'PBIR' and 'PBIRLegacy' report formats are supported for
-    broken-element analysis and fixes.
-
-    Parameters
-    ----------
-    dataset : str | uuid.UUID, default=None
-        Name or ID of the semantic model.
-        Defaults to None which opens the view on a workspace / semantic model
-        picker so the model to evaluate can be chosen interactively.
-    workspace : str | uuid.UUID, default=None
-        The Fabric workspace name or ID.
-        Defaults to None which resolves to the workspace of the attached lakehouse
-        or if no lakehouse attached, resolves to the workspace of the notebook.
-    dark_mode : bool, default=False
-        If True, renders the view with a dark color theme. If False, renders with
-        a light color theme.
+    Returns
+    -------
+    tuple
+        The ``run`` trait observer which handles the frontend's actions, and a
+        function pointing the view at another semantic model.
     """
 
-    try:
-        import anywidget
-        import traitlets
-    except ImportError as e:
-        raise ImportError(
-            "The 'lineage_view' function requires the 'anywidget' package. "
-            "Install it with: pip install anywidget"
-        ) from e
-
     import sempy.fabric as fabric
-    from IPython.display import display
     from sempy_labs._helper_functions import (
-        resolve_workspace_name_and_id,
-        resolve_dataset_name_and_id,
         format_dax_object_name,
         get_downstream_relations,
         _base_api,
     )
     from sempy_labs.report._report_rebind import report_rebind
 
-    ws_name, ws_id = resolve_workspace_name_and_id(workspace)
-    ws_id = str(ws_id)
-    # When no dataset is supplied the view opens on the model/workspace picker
-    # and stays disconnected until the user chooses a model to evaluate.
-    connected = dataset is not None
-    if connected:
-        ds_name, ds_id = resolve_dataset_name_and_id(dataset, ws_id)
-        ds_id = str(ds_id)
-    else:
-        ds_name, ds_id = "", ""
+    ws_id = str(ws_id or "")
+    ds_id = str(ds_id or "")
+    ds_name = ds_name or ""
+    connected = bool(ds_id)
 
     # Report Id -> workspace Id of that report. Downstream reports may live in
     # any workspace, so every per-report operation must use this mapping
@@ -3204,21 +3223,22 @@ def lineage_view(
         return _list_picker_datasets(target_ws_id)
 
     # Initial load (downstream reports only, no analysis). When no model is
-    # connected yet the graph is not built; the picker is shown instead.
-    if connected:
+    # connected yet the graph is not built; the picker is shown instead. A host
+    # embedding the view (load=False) defers this until the view is opened,
+    # which then sends the "load" action.
+    initial_reports = []
+    initial_status = {}
+    loaded = False
+    if connected and load:
         try:
             initial_reports = _build_reports(analyze=False)
-            initial_status = {}
+            loaded = True
         except Exception as e:
-            initial_reports = []
             initial_status = {"message": f"Error loading lineage: {e}", "kind": "error"}
-    else:
-        initial_reports = []
-        initial_status = {}
 
     # When starting on the picker, prefetch the full tenant workspace list and
     # the current workspace's semantic models so the dropdowns populate at once.
-    if connected:
+    if connected or not load:
         initial_workspaces = [{"id": ws_id, "name": ws_name or ""}]
         initial_datasets = {}
     else:
@@ -3229,53 +3249,23 @@ def lineage_view(
     # so they are loaded lazily on the first analysis rather than at load time.
     # Fixes can only be staged after analysing, and _build_reports(analyze=True)
     # repopulates model_objects, so nothing is lost by deferring this.
-    initial_model_objects = []
+    widget.dataset_name = ds_name
+    widget.dataset_id = ds_id
+    widget.workspace_name = ws_name or ""
+    widget.workspace_id = ws_id
+    widget.connected = connected
+    widget.reports = initial_reports
+    widget.loaded = loaded
+    widget.analyzed = False
+    widget.model_objects = []
+    # Seed with the current workspace for an immediate default; the full
+    # tenant workspace list is fetched lazily when the rebind modal opens.
+    widget.workspaces = initial_workspaces
+    widget.datasets = initial_datasets
+    widget.status = initial_status
 
-    class LineageViewWidget(anywidget.AnyWidget):
-        _esm = _WIDGET_JS
-        _css = _WIDGET_CSS
-
-        dataset_name = traitlets.Unicode("").tag(sync=True)
-        dataset_id = traitlets.Unicode("").tag(sync=True)
-        workspace_name = traitlets.Unicode("").tag(sync=True)
-        workspace_id = traitlets.Unicode("").tag(sync=True)
-        connected = traitlets.Bool(False).tag(sync=True)
-        reports = traitlets.List().tag(sync=True)
-        analyzed = traitlets.Bool(False).tag(sync=True)
-        model_objects = traitlets.List().tag(sync=True)
-        workspaces = traitlets.List().tag(sync=True)
-        datasets = traitlets.Dict().tag(sync=True)
-        status = traitlets.Dict().tag(sync=True)
-        pending_action = traitlets.Dict().tag(sync=True)
-        run = traitlets.Int(0).tag(sync=True)
-        rebind_done = traitlets.Int(0).tag(sync=True)
-        fixes_saved = traitlets.Int(0).tag(sync=True)
-        connect_done = traitlets.Int(0).tag(sync=True)
-        busy = traitlets.Bool(False).tag(sync=True)
-        dark_mode = traitlets.Bool(False).tag(sync=True)
-
-    widget = LineageViewWidget(
-        dataset_name=ds_name,
-        dataset_id=ds_id,
-        workspace_name=ws_name or "",
-        workspace_id=ws_id,
-        connected=connected,
-        reports=initial_reports,
-        analyzed=False,
-        model_objects=initial_model_objects,
-        # Seed with the current workspace for an immediate default; the full
-        # tenant workspace list is fetched lazily when the rebind modal opens.
-        workspaces=initial_workspaces,
-        datasets=initial_datasets,
-        status=initial_status,
-        pending_action={},
-        run=0,
-        rebind_done=0,
-        fixes_saved=0,
-        connect_done=0,
-        busy=False,
-        dark_mode=bool(dark_mode),
-    )
+    # True once the view has been used (it then reloads when the model changes).
+    used = {"on": bool(load)}
 
     def _on_run(_change):
         nonlocal ws_id, ds_id, ws_name, ds_name
@@ -3283,9 +3273,15 @@ def lineage_view(
         action = data.get("action")
         if not action:
             return
+        used["on"] = True
         widget.busy = True
         try:
-            if action == "analyze":
+            if action == "load":
+                widget.reports = _build_reports(analyze=False)
+                widget.loaded = True
+                widget.status = {}
+
+            elif action == "analyze":
                 widget.reports = _build_reports(analyze=True)
                 widget.analyzed = True
                 widget.status = {}
@@ -3293,6 +3289,7 @@ def lineage_view(
             elif action == "refresh":
                 keep = widget.analyzed
                 widget.reports = _build_reports(analyze=keep)
+                widget.loaded = True
                 widget.status = {"message": "Lineage refreshed.", "kind": "success"}
 
             elif action == "list_datasets":
@@ -3328,6 +3325,7 @@ def lineage_view(
                 widget.model_objects = []
                 widget.analyzed = False
                 widget.reports = _build_reports(analyze=False)
+                widget.loaded = True
                 widget.connected = True
                 widget.connect_done = widget.connect_done + 1
                 widget.status = {}
@@ -3414,6 +3412,123 @@ def lineage_view(
         finally:
             widget.busy = False
 
-    widget.observe(_on_run, names=["run"])
+    def follow_model(workspace_name, workspace_id, dataset_name, dataset_id):
+        """Points the view at another semantic model (as the picker does)."""
+
+        nonlocal ws_id, ds_id, ws_name, ds_name
+        workspace_id, dataset_id = str(workspace_id or ""), str(dataset_id or "")
+        if (workspace_id, dataset_id) == (ws_id, ds_id):
+            return
+        ws_id, ds_id = workspace_id, dataset_id
+        ws_name, ds_name = str(workspace_name or ""), str(dataset_name or "")
+        report_ws.clear()
+        widget.dataset_name = ds_name
+        widget.dataset_id = ds_id
+        widget.workspace_name = ws_name
+        widget.workspace_id = ws_id
+        widget.model_objects = []
+        widget.analyzed = False
+        widget.status = {}
+        widget.connected = bool(ds_id)
+        widget.reports = []
+        widget.loaded = False
+        if used["on"] and ds_id:
+            try:
+                widget.reports = _build_reports(analyze=False)
+                widget.loaded = True
+            except Exception as e:
+                widget.status = {
+                    "message": f"Error loading lineage: {e}",
+                    "kind": "error",
+                }
+        widget.connect_done = widget.connect_done + 1
+
+    return _on_run, follow_model
+
+
+@log
+def lineage_view(
+    dataset: Optional[str | UUID] = None,
+    workspace: Optional[str | UUID] = None,
+    dark_mode: bool = False,
+):
+    """
+    Displays an interactive lineage view for a semantic model.
+
+    Shows a node graph placing the semantic model at the center with each downstream report
+    (i.e. the reports in any workspace that consume it, as returned by the
+    `Items - Get Downstream Relations <https://learn.microsoft.com/rest/api/fabric/core/items/get-downstream-relations(beta)>`_
+    API) arranged around
+    it. Each report can be analyzed for broken elements — references to columns,
+    measures or hierarchies that no longer exist in the semantic model — with a
+    side panel summarizing the results per report. Selecting a broken report
+    lists its broken objects (grouped by object); a valid replacement object can
+    be chosen from the model to stage a fix, and the staged fixes are written
+    back to the report(s) with the Save button. Reports can also be selected and
+    rebound to a different semantic model.
+
+    A folder on the local machine can additionally be scanned for Excel
+    workbooks that are connected to the same semantic model, or specific
+    workbooks can be picked instead; any matches are added to the diagram as
+    extra nodes. The workbooks are read in the browser (not on the kernel), so
+    this works when the notebook runs remotely.
+
+
+    Both the 'PBIR' and 'PBIRLegacy' report formats are supported for
+    broken-element analysis and fixes.
+
+    Parameters
+    ----------
+    dataset : str | uuid.UUID, default=None
+        Name or ID of the semantic model.
+        Defaults to None which opens the view on a workspace / semantic model
+        picker so the model to evaluate can be chosen interactively.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+    dark_mode : bool, default=False
+        If True, renders the view with a dark color theme. If False, renders with
+        a light color theme.
+    """
+
+    try:
+        import anywidget
+        import traitlets
+    except ImportError as e:
+        raise ImportError(
+            "The 'lineage_view' function requires the 'anywidget' package. "
+            "Install it with: pip install anywidget"
+        ) from e
+
+    from IPython.display import display
+    from sempy_labs._helper_functions import (
+        resolve_workspace_name_and_id,
+        resolve_dataset_name_and_id,
+    )
+
+    ws_name, ws_id = resolve_workspace_name_and_id(workspace)
+    ws_id = str(ws_id)
+    # When no dataset is supplied the view opens on the model/workspace picker
+    # and stays disconnected until the user chooses a model to evaluate.
+    if dataset is not None:
+        ds_name, ds_id = resolve_dataset_name_and_id(dataset, ws_id)
+        ds_id = str(ds_id)
+    else:
+        ds_name, ds_id = "", ""
+
+    LineageViewWidget = type(
+        "LineageViewWidget",
+        (anywidget.AnyWidget,),
+        {
+            "_esm": _WIDGET_JS,
+            "_css": _WIDGET_CSS,
+            "dark_mode": traitlets.Bool(False).tag(sync=True),
+            **_lineage_view_traits(traitlets),
+        },
+    )
+    widget = LineageViewWidget(dark_mode=bool(dark_mode))
+    on_run, _ = _lineage_view_attach(widget, ws_name, ws_id, ds_name, ds_id)
+    widget.observe(on_run, names=["run"])
 
     display(widget)
