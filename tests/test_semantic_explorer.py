@@ -3491,3 +3491,113 @@ def test_backup_files_and_restore_across_workspaces(monkeypatch):
     assert calls[1][1]["file_path"] == "Sales.abf"
     assert calls[1][1]["workspace"] == "ws2"
     assert result["message"].endswith("Restored 'Sales Copy' from 'Sales.abf'.")
+
+
+def _report_part(path, node):
+    import base64
+
+    return {
+        "path": path,
+        "payload": base64.b64encode(json.dumps(node).encode("utf-8")).decode("utf-8"),
+    }
+
+
+def _visual_query():
+    src = {"SourceRef": {"Source": "s"}}
+    return {
+        "From": [{"Name": "s", "Entity": "Sales"}, {"Name": "d", "Entity": "Date"}],
+        "Select": [
+            {"Column": {"Expression": src, "Property": "Amount"}},
+            {"Measure": {"Expression": src, "Property": "Total"}},
+            {"Measure": {"Expression": src, "Property": "Report only"}},
+            {
+                "HierarchyLevel": {
+                    "Expression": {
+                        "Hierarchy": {
+                            "Expression": {"SourceRef": {"Source": "d"}},
+                            "Hierarchy": "Calendar",
+                        }
+                    },
+                    "Level": "Year",
+                }
+            },
+        ],
+    }
+
+
+def _report_parts():
+    return [
+        _report_part("definition/pages/p/visuals/v/visual.json", _visual_query()),
+        _report_part(
+            "definition/reportExtensions.json",
+            {"entities": [{"name": "Sales", "measures": [{"name": "Report only"}]}]},
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "objects, expected",
+    [
+        # A table matches every reference to an object in it.
+        (
+            [{"objectType": "Table", "name": "sales"}],
+            {"Amount", "Total", "Report only"},
+        ),
+        ([{"objectType": "Column", "table": "Sales", "name": "Amount"}], {"Amount"}),
+        # Measures are model-wide; the report's own measures never match.
+        ([{"objectType": "Measure", "table": "Other", "name": "Total"}], {"Total"}),
+        ([{"objectType": "Measure", "name": "Report only"}], set()),
+        # A hierarchy matches references to its levels.
+        ([{"objectType": "Hierarchy", "table": "Date", "name": "Calendar"}], {"Year"}),
+        ([{"objectType": "Column", "table": "Sales", "name": "Qty"}], set()),
+    ],
+)
+def test_report_impact_matches_the_references_to_changed_objects(objects, expected):
+    from sempy_labs.semantic_model._lineage_view import _report_impact_matches
+
+    matches = _report_impact_matches(_report_parts(), objects)
+
+    assert {m["name"] for m in matches} == expected
+
+
+def test_report_fixes_rewrite_the_references_to_a_renamed_object(monkeypatch):
+    import base64
+    import sempy_labs._helper_functions as hf
+    from sempy_labs.semantic_model import _lineage_view as lv
+
+    calls = []
+
+    def _api(request, **kw):
+        calls.append((request, kw))
+        if request.endswith("/getDefinition"):
+            return {"definition": {"parts": _report_parts()}}
+        return 200
+
+    monkeypatch.setattr(hf, "_base_api", _api)
+    lv._apply_fixes_to_report(
+        "r1",
+        "ws1",
+        [
+            {
+                "objectType": "Column",
+                "oldTable": "Sales",
+                "oldName": "Amount",
+                "oldHierarchy": "",
+                "newTable": "Sales",
+                "newName": "Net amount",
+                "newHierarchy": "",
+            }
+        ],
+    )
+
+    request, kw = calls[-1]
+    assert request == "/v1/workspaces/ws1/reports/r1/updateDefinition"
+    parts = kw["payload"]["definition"]["parts"]
+    visual = json.loads(base64.b64decode(parts[0]["payload"]))
+    assert visual["Select"][0]["Column"]["Property"] == "Net amount"
+    assert (
+        lv._report_impact_matches(
+            parts, [{"objectType": "Column", "table": "Sales", "name": "Amount"}]
+        )
+        == []
+    )

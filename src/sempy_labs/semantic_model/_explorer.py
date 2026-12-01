@@ -461,6 +461,14 @@ pre.slls-sx-dialect {
 }
 .slls-sx-row:hover { background: var(--ui-surface-2); }
 .slls-sx-row.selected { background: var(--ui-accent-soft); }
+.slls-sx-row.multi { background: var(--ui-accent-soft); box-shadow: inset 2px 0 0 var(--ui-accent); }
+.slls-sx-multi-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 8px; }
+.slls-sx-multi-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
+.slls-sx-multi-row:hover { background: var(--ui-surface-2); }
+.slls-sx-multi-row svg { width: 14px; height: 14px; flex-shrink: 0; }
+.slls-sx-multi-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slls-sx-multi-row .slls-sx-pill { margin-left: auto; }
+.slls-sx-multi-row.deleted .slls-sx-multi-name { text-decoration: line-through; color: var(--ui-danger-text); }
 .slls-sx-row.flash { box-shadow: inset 0 0 0 1px var(--sx-warn); }
 .slls-sx-caret {
     width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center;
@@ -1474,6 +1482,28 @@ pre.slls-sx-dialect {
 .slls-sx-seg button svg { width: 13px; height: 13px; }
 .slls-sx-dep-root { font-weight: 600; }
 .slls-sx-dep-row .slls-sx-pill { margin-left: 4px; }
+/* Downstream report impact check (before saving renames / deletes) */
+.slls-sx-modal.slls-sx-impact { width: min(560px, 100%); }
+.slls-sx-impact-text { margin: 0 0 10px 0; font-size: 13px; }
+.slls-sx-impact-note { margin: 12px 0 0 0; font-size: 12px; color: var(--ui-text-secondary); }
+.slls-sx-impact-track { height: 6px; border-radius: 999px; background: var(--ui-bg-secondary); overflow: hidden; }
+.slls-sx-impact-fill { height: 100%; width: 0; border-radius: 999px; background: var(--ui-accent); transition: width 200ms ease; }
+.slls-sx-impact-fill.pending { width: 35%; animation: slls-sx-impact-sweep 1.2s ease-in-out infinite; }
+@keyframes slls-sx-impact-sweep { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+.slls-sx-impact-list { display: flex; flex-direction: column; gap: 8px; }
+.slls-sx-impact-report { border: 1px solid var(--ui-border); border-radius: 8px; padding: 9px 11px; background: var(--ui-surface); }
+.slls-sx-impact-head { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.slls-sx-impact-head svg { width: 14px; height: 14px; color: var(--ui-text-secondary); flex-shrink: 0; }
+.slls-sx-impact-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slls-sx-impact-ws { color: var(--ui-text-tertiary); font-size: 12px; white-space: nowrap; }
+.slls-sx-impact-head .slls-sx-link { margin-left: auto; font-size: 12px; }
+.slls-sx-impact-refs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.slls-sx-impact-refs .slls-sx-pill { margin-left: 0; }
+.slls-sx-impact-error { margin-top: 6px; font-size: 12px; color: var(--sx-warn); }
+/* Object names read as plain text (the icons carry the colour); they still
+   reveal the object in the model view when clicked. */
+.slls-sx-dep-row .slls-sx-link { color: var(--ui-text); }
+.slls-sx-dep-row .slls-sx-link:hover { color: var(--ui-text); text-decoration: underline; }
 .slls-sx-dep-row .slls-sx-caret { width: 16px; height: 16px; }
 .slls-sx-modal.graph .slls-sx-graph-body { padding: 0; position: relative; overflow: hidden; }
 .slls-sx-graph { position: absolute; inset: 0; overflow: auto; background: var(--ui-bg-tertiary); cursor: grab; }
@@ -1812,6 +1842,11 @@ function render({ model, el }) {
     let paneCollapsed = false;
     // Keys of the objects an embedded tool highlights in the model tree.
     let treeHighlight = null;
+    // Objects selected together in the model view (shift-click for a range,
+    // ctrl / cmd-click to add or remove one) for bulk actions, and the object a
+    // range starts from.
+    let multiKeys = new Set();
+    let anchorKey = null;
     let mode = "read";
     let propFilter = "";
     let staging = { edits: {}, ops: [], creates: [] };
@@ -2365,6 +2400,11 @@ function render({ model, el }) {
     function toggleOp(node, op) {
         if (saving) return;
         pushUndo("");
+        stageOpToggle(node, op);
+        afterChange();
+    }
+    // Stages (or unstages) an operation on an object, without an undo step.
+    function stageOpToggle(node, op) {
         const c = createFor(node);
         if (c && op === "delete") {
             const doomed = new Set([c.id]);
@@ -2376,7 +2416,6 @@ function render({ model, el }) {
             if (i >= 0) staging.ops.splice(i, 1);
             else staging.ops.push({ op, key: node.key, target: targetOf(node), label: objectLabel(node), objectType: node.type });
         }
-        afterChange();
     }
     function uniqueName(base, taken) {
         const lower = new Set([...taken].map((n) => String(n).toLowerCase()));
@@ -2543,11 +2582,173 @@ function render({ model, el }) {
     }
     function save() {
         if (saving || !pendingCount() || model.get("busy")) return;
+        const impact = reportImpactChanges();
+        if (impact.objects.length) checkReportImpact(impact);
+        else saveNow();
+    }
+
+    // ------------------------------------------------------------------
+    // Downstream report impact (as in the Tools app): renaming or deleting a
+    // table, column, measure or hierarchy which a downstream report uses
+    // breaks the report, so the reports are checked before saving such a
+    // change, with the option to update them to match the renames.
+    // ------------------------------------------------------------------
+    const IMPACT_TYPES = { table: "Table", column: "Column", measure: "Measure", hierarchy: "Hierarchy" };
+    // The staged renames and deletes a report could reference, by their saved
+    // names (as the reports know them).
+    function reportImpactChanges() {
+        const objects = [], changes = [];
+        for (const e of Object.values(staging.edits)) {
+            const t = IMPACT_TYPES[e.objectType];
+            if (!t || e.property !== "Name" || !e.newValue || same(e.newValue, e.oldValue)) continue;
+            const table = e.objectType === "table" ? String(e.oldValue) : e.target.table;
+            objects.push({ objectType: t, table, name: String(e.oldValue) });
+            changes.push({ objectType: t, table, oldName: String(e.oldValue), newName: String(e.newValue) });
+        }
+        for (const o of staging.ops) {
+            const t = IMPACT_TYPES[o.objectType];
+            if (!t || o.op !== "delete") continue;
+            const table = o.objectType === "table" ? o.target.name : o.target.table;
+            objects.push({ objectType: t, table, name: o.target.name });
+            changes.push({ objectType: t, table, oldName: o.target.name });
+        }
+        return { objects, changes };
+    }
+    const impactRef = (m) => m.objectType === "Measure" ? `[${m.name}]`
+        : m.objectType === "Hierarchy Level" ? `'${m.table}'[${m.hierarchy}].[${m.name}]`
+        : `'${m.table}'[${m.name}]`;
+    // Report fixes for the references to renamed objects (a deleted object's
+    // references can't be fixed).
+    function impactFixes(matches, changes) {
+        const low = (v) => String(v || "").toLowerCase();
+        const renamed = (type, table, name) => changes.find((c) => c.newName && c.objectType === type
+            && (type === "Table" || type === "Measure" || low(c.table) === low(table)) && low(c.oldName) === low(name));
+        const fixes = [];
+        for (const m of matches) {
+            const t = renamed("Table", "", m.table);
+            const direct = m.objectType === "Hierarchy Level" ? null : renamed(m.objectType, m.table, m.name);
+            const hier = m.objectType === "Hierarchy Level" ? renamed("Hierarchy", m.table, m.hierarchy) : null;
+            const fix = {
+                objectType: m.objectType, oldTable: m.table, oldName: m.name, oldHierarchy: m.hierarchy || "",
+                newTable: t ? t.newName : m.table, newName: direct ? direct.newName : m.name,
+                newHierarchy: hier ? hier.newName : (m.hierarchy || ""),
+            };
+            if (fix.newTable !== fix.oldTable || fix.newName !== fix.oldName || fix.newHierarchy !== fix.oldHierarchy) fixes.push(fix);
+        }
+        return fixes;
+    }
+    function checkReportImpact(impact) {
+        const m = modal("Checking downstream reports", "workflow");
+        m.box.classList.add("slls-sx-impact");
+        let stopped = false;
+        const prevClose = m.onClose;
+        m.onClose = () => { stopped = true; if (prevClose) prevClose(); };
+        const foot = h("div", "slls-sx-modal-foot");
+        m.box.appendChild(foot);
+        const footer = (...buttons) => { clear(foot); foot.append(...buttons); };
+        const skip = () => button("slls-sx-btn", "Skip the check and save", "", () => { m.close(); saveNow(); });
+        const progress = (done, total, current) => {
+            clear(m.body);
+            m.body.appendChild(h("p", "slls-sx-impact-text", total
+                ? `Checking report ${Math.min(done + 1, total)} of ${total}${current ? ` \u2014 ${current}` : ""}\u2026`
+                : "Listing the downstream reports\u2026"));
+            const track = h("div", "slls-sx-impact-track");
+            const fill = h("div", "slls-sx-impact-fill" + (total ? "" : " pending"));
+            if (total) fill.style.width = `${Math.round((done / total) * 100)}%`;
+            track.appendChild(fill);
+            m.body.appendChild(track);
+            m.body.appendChild(h("p", "slls-sx-impact-note",
+                "You are renaming or deleting objects which reports can use, so the reports built on this model are checked first."));
+        };
+        footer(button("slls-sx-btn", "Cancel", "", () => m.close()), skip());
+        progress(0, 0, "");
+        const failed = (error) => {
+            clear(m.body);
+            m.body.appendChild(h("p", "slls-sx-impact-text", `The downstream reports could not be checked: ${error}`));
+            footer(button("slls-sx-btn", "Cancel", "", () => m.close()),
+                button("slls-sx-btn primary", "Save anyway", "", () => { m.close(); saveNow(); }));
+        };
+        request("impact_reports", {}, (res) => {
+            if (stopped) return;
+            if (!res.ok) { failed(res.error || "unknown error"); return; }
+            const reports = (res.data && res.data.reports) || [];
+            const impacted = [];
+            const next = (i) => {
+                if (stopped) return;
+                if (i >= reports.length) {
+                    if (!impacted.length) { m.close(); saveNow(); return; }
+                    showImpact(m, footer, impact, impacted);
+                    return;
+                }
+                const r = reports[i];
+                progress(i, reports.length, r.name);
+                request("impact_report", { report_id: r.id, workspace_id: r.workspaceId, objects: impact.objects }, (one) => {
+                    if (stopped) return;
+                    const matches = one.ok ? ((one.data && one.data.matches) || []) : [];
+                    if (!one.ok || matches.length) impacted.push(Object.assign({}, r, { matches, error: one.ok ? "" : (one.error || "The report could not be read.") }));
+                    next(i + 1);
+                });
+            };
+            next(0);
+        });
+    }
+    function showImpact(m, footer, impact, impacted) {
+        m.box.querySelector(".slls-sx-modal-title").textContent = "Downstream reports may break";
+        clear(m.body);
+        const n = impacted.length;
+        m.body.appendChild(h("p", "slls-sx-impact-text",
+            `${n} downstream report${n === 1 ? "" : "s"} reference${n === 1 ? "s" : ""} objects you're renaming or deleting.`));
+        const list = h("div", "slls-sx-impact-list");
+        const plan = [];
+        for (const r of impacted) {
+            const item = h("div", "slls-sx-impact-report");
+            const head = h("div", "slls-sx-impact-head");
+            head.append(iconEl("file", ""), h("span", "slls-sx-impact-name", r.name));
+            if (r.workspaceName) head.appendChild(h("span", "slls-sx-impact-ws", r.workspaceName));
+            const a = h("a", "slls-sx-link", "Open");
+            a.href = `https://app.powerbi.com/groups/${encodeURIComponent(r.workspaceId)}/reports/${encodeURIComponent(r.id)}`;
+            a.target = "_blank"; a.rel = "noopener noreferrer";
+            head.appendChild(a);
+            item.appendChild(head);
+            if (r.error) item.appendChild(h("div", "slls-sx-impact-error", r.error));
+            else {
+                const refs = h("div", "slls-sx-impact-refs");
+                const seen = new Set();
+                for (const ref of r.matches) {
+                    const label = impactRef(ref);
+                    if (seen.has(label)) continue;
+                    seen.add(label);
+                    refs.appendChild(h("span", "slls-sx-pill", label));
+                }
+                item.appendChild(refs);
+                const fixes = impactFixes(r.matches, impact.changes);
+                if (fixes.length) plan.push({ report_id: r.id, workspace_id: r.workspaceId, report_name: r.name, fixes });
+            }
+            list.appendChild(item);
+        }
+        m.body.appendChild(list);
+        const fixable = plan.reduce((n, p) => n + p.fixes.length, 0);
+        const matched = impacted.reduce((n, r) => n + (r.matches || []).length, 0);
+        m.body.appendChild(h("p", "slls-sx-impact-note", plan.length
+            ? "\u201cUpdate reports & save\u201d saves the model, then updates these reports\u2019 references to match your renames."
+                + (fixable < matched ? " References to deleted objects can\u2019t be updated." : "")
+            : "None of these references can be updated automatically (they are to deleted objects)."));
+        const buttons = [
+            button("slls-sx-btn", "Cancel", "", () => m.close()),
+            button("slls-sx-btn", "Save anyway", "", () => { m.close(); saveNow(); }),
+        ];
+        if (plan.length) buttons.push(button("slls-sx-btn primary", "Update reports & save", "wand", () => { m.close(); saveNow(plan); }));
+        footer(...buttons);
+    }
+
+    function saveNow(reportFixes) {
+        if (saving || !pendingCount() || model.get("busy")) return;
         const sel = getNode(selectedKey);
         pendingSelect = sel ? { type: sel.type, name: effName(sel), table: sel.table ? tableDisplayName(sel.table) : "",
             hierarchy: sel.hierarchy || "" } : null;
         const changes = pendingItems();
         const payload = savePayload();
+        if (reportFixes && reportFixes.length) payload.report_fixes = reportFixes;
         saving = true;
         closeContextMenu();
         request("save", payload, (res) => {
@@ -6528,6 +6729,7 @@ function render({ model, el }) {
         if (node) row.dataset.key = node.key;
         if (node && node.key === selectedKey) row.classList.add("selected");
         if (node && treeHighlight && treeHighlight.has(node.key)) row.classList.add("usage-hl");
+        if (node && multiKeys.has(node.key)) row.classList.add("multi");
         if (r.folder || r.group) row.classList.add("folder");
         const caret = h("span", "slls-sx-caret" + (r.open ? " open" : ""));
         if (r.hasChildren) {
@@ -6574,14 +6776,22 @@ function render({ model, el }) {
             });
             row.appendChild(trail);
         }
-        row.addEventListener("click", () => {
-            if (node) select(node.key);
+        // Shift-click would otherwise select the rows' text.
+        row.addEventListener("mousedown", (ev) => { if (ev.shiftKey) ev.preventDefault(); });
+        row.addEventListener("click", (ev) => {
+            if (node && multiSelectable(node) && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) { multiClick(node, ev.shiftKey); return; }
+            if (node) { clearMulti(); anchorKey = node.key; select(node.key); }
             else toggleExpand(r.id);
         });
         row.addEventListener("dblclick", () => { if (r.hasChildren && node) toggleExpand(r.id); });
         row.addEventListener("contextmenu", (ev) => {
             ev.preventDefault();
-            if (node) select(node.key);
+            // Right-clicking one of several selected objects acts on all of them.
+            if (node && multiKeys.size > 1 && multiKeys.has(node.key)) {
+                showMenu(ev.clientX, ev.clientY, bulkMenuItems());
+                return;
+            }
+            if (node) { clearMulti(); anchorKey = node.key; select(node.key); }
             openContextMenu(ev.clientX, ev.clientY, node, r.folder);
         });
         return row;
@@ -6590,6 +6800,125 @@ function render({ model, el }) {
         if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
         renderTree();
     }
+    // ------------------------------------------------------------------
+    // Multi-selection and bulk actions
+    // ------------------------------------------------------------------
+    function multiSelectable(node) { return !!node && node.type !== "model"; }
+    function multiNodes() { return [...multiKeys].map(getNode).filter(Boolean); }
+    function clearMulti() {
+        if (!multiKeys.size) return;
+        multiKeys = new Set();
+        renderTree();
+        renderDetail();
+    }
+    function multiClick(node, range) {
+        const anchor = anchorKey && getNode(anchorKey) ? anchorKey : selectedKey;
+        const keys = treeRows.filter((r) => r.node && multiSelectable(r.node)).map((r) => r.node.key);
+        const a = keys.indexOf(anchor), b = keys.indexOf(node.key);
+        if (range && a >= 0 && b >= 0) {
+            // A range runs over the rows shown in the model view.
+            multiKeys = new Set(keys.slice(Math.min(a, b), Math.max(a, b) + 1));
+        } else {
+            const next = new Set(multiKeys);
+            if (!next.size && a >= 0) next.add(anchor);
+            if (next.has(node.key)) next.delete(node.key); else next.add(node.key);
+            multiKeys = next;
+            anchorKey = node.key;
+        }
+        if (multiKeys.size === 1) { const [only] = multiKeys; multiKeys = new Set(); select(only); renderTree(); return; }
+        if (!multiKeys.size) { renderTree(); renderDetail(); return; }
+        renderTree();
+        renderDetail();
+    }
+    const BULK_HIDEABLE = ["table", "column", "measure", "hierarchy", "function"];
+    const BULK_DUPLICABLE = ["table", "column", "measure", "hierarchy", "calculationItem", "role", "perspective", "expression", "function"];
+    // What the bulk actions apply to, and whether they undo a staged one.
+    function bulkPlan() {
+        const nodes = multiNodes();
+        const deletable = nodes.filter((n) => n.type !== "model" && (n.type !== "culture" || n.isNew));
+        const hideable = nodes.filter((n) => BULK_HIDEABLE.includes(n.type) && !isDeleted(n));
+        const dupable = nodes.filter((n) => !n.isNew && BULK_DUPLICABLE.includes(n.type) && !isDeleted(n));
+        return {
+            nodes, deletable, dupable,
+            restore: deletable.length > 0 && deletable.every((n) => hasOp(n, "delete")),
+            toHide: hideable.filter((n) => !isHidden(n)),
+            toUnhide: hideable.filter((n) => isHidden(n)),
+        };
+    }
+    const objectsText = (n) => `${n} object${n === 1 ? "" : "s"}`;
+    function bulkDelete(nodes, restore) {
+        if (saving || !nodes.length) return;
+        const go = () => {
+            pushUndo("");
+            for (const n of nodes) if (hasOp(n, "delete") === restore) stageOpToggle(n, "delete");
+            multiKeys = new Set();
+            afterChange();
+        };
+        if (restore) go();
+        else confirmDialog(`Delete these ${objectsText(nodes.length)}? The deletes are staged as pending changes and applied on Save.`, "Delete", go);
+    }
+    function bulkHide(nodes, hidden) {
+        if (saving || !nodes.length) return;
+        stageMany(nodes.map((n) => ({ node: n, prop: "IsHidden", value: hidden, label: "Hidden" })));
+    }
+    function bulkDuplicate(nodes) {
+        if (saving || !nodes.length) return;
+        pushUndo("");
+        for (const n of nodes) if (!isDuplicated(n)) stageOpToggle(n, "duplicate");
+        afterChange();
+    }
+    function bulkMenuItems() {
+        const write = mode === "write" && !saving;
+        const plan = bulkPlan();
+        const items = [];
+        if (plan.dupable.length) items.push([`Duplicate ${objectsText(plan.dupable.length)}`, "plus", () => bulkDuplicate(plan.dupable), !write]);
+        if (plan.toHide.length) items.push([`Hide ${objectsText(plan.toHide.length)}`, "eye_off", () => bulkHide(plan.toHide, true), !write]);
+        if (plan.toUnhide.length) items.push([`Unhide ${objectsText(plan.toUnhide.length)}`, "eye", () => bulkHide(plan.toUnhide, false), !write]);
+        if (plan.deletable.length) {
+            items.push(plan.restore
+                ? [`Restore ${objectsText(plan.deletable.length)}`, "undo", () => bulkDelete(plan.deletable, true), !write]
+                : [`Delete ${objectsText(plan.deletable.length)}`, "trash", () => bulkDelete(plan.deletable, false), !write, true]);
+        }
+        items.push(null, ["Clear selection", "close", () => clearMulti()]);
+        return tidyMenu(items);
+    }
+    // The detail pane while several objects are selected.
+    function renderMultiDetail() {
+        const plan = bulkPlan();
+        const write = mode === "write" && !saving;
+        const head = h("div", "slls-sx-detail-head no-stats");
+        head.appendChild(iconEl("list_tree", "slls-sx-objicon"));
+        const titles = h("div", "slls-sx-objtitle");
+        titles.append(h("div", "slls-sx-objname", `${objectsText(plan.nodes.length)} selected`),
+            h("div", "slls-sx-objtype", "Shift-click selects a range, ctrl-click adds or removes one object."));
+        head.appendChild(titles);
+        detailPane.appendChild(head);
+        const actions = h("div", "slls-sx-detail-actions");
+        const act = (label, icon, fn, enabled, cls) => {
+            const b = button("slls-sx-btn small" + (cls ? " " + cls : ""), label, icon, fn);
+            b.disabled = !write || !enabled;
+            if (!write) b.title = "Switch to edit mode to make changes";
+            actions.appendChild(b);
+        };
+        act("Duplicate", "plus", () => bulkDuplicate(plan.dupable), plan.dupable.length > 0);
+        act("Hide", "eye_off", () => bulkHide(plan.toHide, true), plan.toHide.length > 0);
+        act("Unhide", "eye", () => bulkHide(plan.toUnhide, false), plan.toUnhide.length > 0);
+        if (plan.restore) act("Restore", "undo", () => bulkDelete(plan.deletable, true), true);
+        else act("Delete", "trash", () => bulkDelete(plan.deletable, false), plan.deletable.length > 0, "danger");
+        const clearBtn = button("slls-sx-btn small", "Clear selection", "close", () => clearMulti());
+        actions.appendChild(clearBtn);
+        detailPane.appendChild(actions);
+        const list = h("div", "slls-sx-multi-list");
+        for (const n of plan.nodes) {
+            const row = h("div", "slls-sx-multi-row" + (isDeleted(n) ? " deleted" : ""));
+            row.append(iconEl(nodeIcon(n)), h("span", "slls-sx-multi-name", objectLabel(n)), h("span", "slls-sx-pill", typeLabel(n)));
+            row.title = "Select only this object";
+            row.addEventListener("click", () => { multiKeys = new Set(); anchorKey = n.key; selectedKey = n.key; renderTree(); select(n.key); });
+            list.appendChild(row);
+        }
+        detailPane.appendChild(list);
+    }
+
     function select(key) {
         selectedKey = key;
         propFilter = "";
@@ -7386,7 +7715,11 @@ function render({ model, el }) {
         document.addEventListener("mousedown", ctxOutside, true);
     }
     document.addEventListener("keydown", (ev) => {
-        if (ev.key === "Escape") closeContextMenu();
+        if (ev.key === "Escape") {
+            const open = !!ctxMenu || !!root.querySelector(".slls-sx-overlay");
+            closeContextMenu();
+            if (!open && multiKeys.size && root.isConnected) clearMulti();
+        }
         if (!root.isConnected) return;
         const viewEdit = kind() === "view" && vMode === "write";
         if (!viewEdit && (mode !== "write" || kind() === "view")) return;
@@ -7912,6 +8245,9 @@ function render({ model, el }) {
         // the scroll position; only selecting another object starts at the top.
         const previous = detailBody ? { key: detailBodyKey, top: detailBody.scrollTop } : null;
         clear(detailPane);
+        // Objects which no longer exist (e.g. after a save) drop out.
+        if (multiKeys.size) multiKeys = new Set([...multiKeys].filter((k) => getNode(k)));
+        if (multiKeys.size > 1) { renderMultiDetail(); return; }
         const node = getNode(selectedKey) || (data.model || null);
         if (!node) return;
         if (node.key !== selectedKey) selectedKey = node.key;
@@ -20401,6 +20737,8 @@ def _restore_model(data: dict) -> dict:
 
 
 _BACKGROUND_ACTIONS = (
+    "impact_reports",
+    "impact_report",
     "daxlib_catalog",
     "daxlib_package",
     "generate_descriptions",
@@ -20767,10 +21105,16 @@ def semantic_explorer(
     Direct Lake models, the source of a shared expression can be changed
     (Edit Direct Lake source), a Direct Lake table's columns can be synced
     with its source table, and a Direct Lake table can be converted to import
-    mode. Renaming a
+    mode. Several objects can be selected in the model view (shift-click
+    selects a range, ctrl-click adds or removes one) to duplicate, hide,
+    unhide or delete them together. Renaming a
     table, column or measure automatically updates the DAX expressions which
     reference it. Changes are staged locally (with undo / redo and a change
-    history) and are only written to the semantic model on Save.
+    history) and are only written to the semantic model on Save. Before
+    saving renames or deletes, the downstream reports of the model are checked
+    for references to the objects; if any would break, a warning lists them
+    and their references to renamed objects can be updated along with the
+    save.
 
     The Tools menu's Vertipaq analyzer shows the model's storage statistics
     (from :func:`sempy_labs.vertipaq_analyzer`) in sortable, filterable tabs
@@ -21753,6 +22097,26 @@ def semantic_explorer(
                     ctx["dataset_id"], ctx["workspace_id"], str(data.get("table") or "")
                 )
                 _reply(data, True, state)
+            elif action == "impact_reports":
+                # The reports a rename / delete could break (see "impact_report").
+                from sempy_labs.semantic_model._lineage_view import (
+                    _downstream_reports,
+                )
+
+                reports = _downstream_reports(ctx["dataset_id"], ctx["workspace_id"])
+                _reply(data, True, {"reports": reports})
+            elif action == "impact_report":
+                from sempy_labs.semantic_model._lineage_view import (
+                    _report_definition_parts,
+                    _report_impact_matches,
+                )
+
+                parts = _report_definition_parts(
+                    str(data.get("report_id") or ""),
+                    str(data.get("workspace_id") or ctx["workspace_id"]),
+                )
+                matches = _report_impact_matches(parts, list(data.get("objects") or []))
+                _reply(data, True, {"matches": matches})
             elif action == "save":
                 with connect_semantic_model(
                     dataset=ctx["dataset_id"],
@@ -21766,11 +22130,41 @@ def semantic_explorer(
                         list(data.get("ops") or []),
                     )
                 _load(ctx["dataset_id"], ctx["workspace_id"])
-                widget.status = {
-                    "message": f"Saved {count} change{'s' if count != 1 else ''} "
-                    "to the semantic model.",
-                    "kind": "success",
-                }
+                message = (
+                    f"Saved {count} change{'s' if count != 1 else ''} "
+                    "to the semantic model."
+                )
+                kind = "success"
+                # Reports referencing renamed objects are updated to match (once
+                # the model is saved, so they never point at missing objects).
+                report_fixes = list(data.get("report_fixes") or [])
+                if report_fixes:
+                    from sempy_labs.semantic_model._lineage_view import (
+                        _apply_fixes_to_report,
+                    )
+
+                    fixed, failed = 0, []
+                    for item in report_fixes:
+                        try:
+                            _apply_fixes_to_report(
+                                str(item.get("report_id") or ""),
+                                str(item.get("workspace_id") or ctx["workspace_id"]),
+                                list(item.get("fixes") or []),
+                            )
+                            fixed += 1
+                        except Exception as e:
+                            failed.append(f"{item.get('report_name') or ''}: {e}")
+                    if fixed:
+                        message += (
+                            f" Updated {fixed} downstream report"
+                            f"{'s' if fixed != 1 else ''} to match."
+                        )
+                    if failed:
+                        kind = "error"
+                        message += " These reports could not be updated: " + "; ".join(
+                            failed
+                        )
+                widget.status = {"message": message, "kind": kind}
                 _reply(data, True, {"count": count})
         except Exception as e:
             if action in ("list_workspaces", "list_datasets"):
