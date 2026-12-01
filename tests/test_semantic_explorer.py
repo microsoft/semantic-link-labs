@@ -3673,40 +3673,75 @@ def test_new_calculated_table_is_calculated_on_save(fake_clr):
         sx._apply_changes(_tom(model), creates, [], [])
 
 
-def test_new_tables_read_a_model_or_new_source_in_each_storage_mode(
-    fake_clr, monkeypatch
-):
+def test_new_table_partitions_are_planned_from_the_source(fake_clr, monkeypatch):
     import sempy_labs.directlake._generate_shared_expression as gse
 
-    _table_creation_tom(fake_clr)
     monkeypatch.setattr(
         gse,
         "generate_shared_expression",
         lambda item, item_type, workspace, use_sql_endpoint: f"onelake {item}",
     )
     model = _build_model()
-    customers = _direct_lake_table(model)
+    _direct_lake_table(model)
+    model.Expressions["DatabaseQuery"].Expression = (
+        'let\n\tdatabase = Sql.Database("srv.fabric.microsoft.com", "ep1")\nin\n\tdatabase'
+    )
+    model.Expressions.Add(_Obj("Expression", Name="Lake", Expression="onelake lh9"))
     tom = _tom(model)
     tom.get_direct_lake_sources = lambda: [
-        {
-            "expressionName": "DatabaseQuery",
-            "itemType": "Lakehouse",
-            "workspaceId": "ws1",
-            "itemId": "lh1",
-        }
+        {"expressionName": "DatabaseQuery", "itemType": "Lakehouse"}
     ]
+    existing = {"kind": "existing", "expressionName": "DatabaseQuery"}
     lake = {"kind": "new", "sourceType": "Lakehouse", "workspaceId": "ws2"}
+    tables = [{"schema": "sales", "entity": "orders"}, {"schema": "", "entity": "a"}]
+
+    assert sx._source_table_plan(tom, existing, "DirectLake", tables) == {
+        "expression_name": "DatabaseQuery"
+    }
+    assert sx._source_table_plan(
+        tom, dict(lake, itemId="lh2", itemName="My Lake!"), "DirectLake", tables
+    ) == {
+        "expression_name": "",
+        "new_expression_name": "DL_My Lake",
+        "shared_expression": "onelake lh2",
+    }
+    # An identical shared expression is reused.
+    assert sx._source_table_plan(
+        tom, dict(lake, itemId="lh9"), "DirectLake", tables
+    ) == {"expression_name": "Lake"}
+    # Import reads a SQL endpoint source through its server and database...
+    sql = sx._source_table_plan(tom, existing, "Import", tables)["expressions"]
+    assert 'Source{[Schema="sales",Item="orders"]}[Data]' in sql[0]
+    assert 'Source{[Schema="dbo",Item="a"]}[Data]' in sql[1]
+    # ... and a new lakehouse through the Lakehouse connector.
+    [m] = sx._source_table_plan(
+        tom, dict(lake, itemId="lh3"), "DirectQuery", tables[:1]
+    )["expressions"]
+    assert 'Workspace{[lakehouseId="lh3"]}' in m
+    assert 'Name="orders", ItemKind="Table", Schema="sales"' in m
+
+
+def test_new_tables_get_their_staged_m_or_entity_partitions(fake_clr):
+    _table_creation_tom(fake_clr)
+    model = _build_model()
+    tom = _tom(model)
     creates = [
+        {"type": "expression", "name": "DL_Lake", "props": {"Expression": "onelake"}},
         {
             "type": "table",
             "kind": "data",
             "name": "Orders",
-            "source": {
-                "kind": "existing",
-                "expressionName": "DatabaseQuery",
-                "mode": "DirectLake",
-                "schema": "sales",
-                "entity": "orders",
+            "source": {"mode": "DirectLake", "schema": "sales", "entity": "orders"},
+        },
+        {
+            "type": "partition",
+            "kind": "entity",
+            "name": "Orders",
+            "table": "Orders",
+            "props": {
+                "Source.EntityName": "orders",
+                "Source.SchemaName": "sales",
+                "ExpressionSource": "DL_Lake",
             },
         },
         {
@@ -3719,53 +3754,43 @@ def test_new_tables_read_a_model_or_new_source_in_each_storage_mode(
         {
             "type": "table",
             "kind": "data",
-            "name": "Stock",
-            "source": dict(
-                lake,
-                itemId="lh2",
-                itemName="My Lake!",
-                mode="DirectLake",
-                entity="stock",
-            ),
-        },
-        {
-            "type": "table",
-            "kind": "data",
-            "name": "Shops",
-            "source": dict(lake, itemId="lh2", mode="DirectLake", entity="shops"),
-        },
-        {
-            "type": "table",
-            "kind": "data",
             "name": "Rates",
-            "source": dict(lake, itemId="lh3", mode="Import", entity="rates"),
+            "source": {"mode": "DirectQuery", "entity": "rates"},
+        },
+        {
+            "type": "partition",
+            "kind": "m",
+            "name": "Rates",
+            "table": "Rates",
+            "props": {"Mode": "DirectQuery", "Expression": "let x = 1 in x"},
         },
     ]
 
     sx._apply_changes(tom, creates, [], [])
 
     orders = model.Tables["Orders"]
-    [part] = orders.Partitions
-    assert (part.Mode, part.Source.EntityName, part.Source.SchemaName) == (
-        "DirectLake",
-        "orders",
-        "sales",
-    )
-    assert part.Source.ExpressionSource is model.Expressions["DatabaseQuery"]
     assert orders.SourceLineageTag == "[sales].[orders]"
+    [entity] = orders.Partitions
+    assert (entity.Name, entity.Mode, str(entity.SourceType)) == (
+        "Orders",
+        "DirectLake",
+        "Entity",
+    )
+    assert (entity.Source.EntityName, entity.Source.SchemaName) == ("orders", "sales")
+    assert entity.Source.ExpressionSource is model.Expressions["DL_Lake"]
+    assert model.Expressions["DL_Lake"].Expression == "onelake"
     id_column = orders.Columns["Id"]
     assert (id_column.SourceColumn, str(id_column.DataType)) == ("id", "Int64")
-    # A new source gets one shared expression, reused by its other tables.
-    stock_source = model.Tables["Stock"].Partitions[0].Source.ExpressionSource
-    assert (stock_source.Name, stock_source.Expression) == ("DL_My Lake", "onelake lh2")
-    assert model.Tables["Shops"].Partitions[0].Source.ExpressionSource is stock_source
-    rates = model.Tables["Rates"].Partitions[0]
-    assert rates.Mode == "Import"
-    assert 'Workspace{[lakehouseId="lh3"]}' in rates.Source.Expression
-    assert 'Name="rates", ItemKind="Table", Schema="dbo"' in rates.Source.Expression
-    with pytest.raises(ValueError, match="already exists"):
-        sx._apply_changes(tom, creates[:1], [], [])
-    assert customers.Columns.ContainsName("Name")
+    [rates] = model.Tables["Rates"].Partitions
+    assert (rates.Mode, str(rates.SourceType), rates.Source.Expression) == (
+        "DirectQuery",
+        "M",
+        "let x = 1 in x",
+    )
+    creates[2]["props"]["ExpressionSource"] = "Missing"
+    creates[1]["name"] = creates[2]["table"] = "Orders 2"
+    with pytest.raises(ValueError, match="'Missing' source expression"):
+        sx._apply_changes(tom, creates[1:3], [], [])
 
 
 def test_calculated_columns_on_direct_lake_tables_use_the_user_context(fake_clr):
@@ -3784,3 +3809,170 @@ def test_calculated_columns_on_direct_lake_tables_use_the_user_context(fake_clr)
     # The property needs compatibility level 1705.
     assert model.Database.CompatibilityLevel == 1705
     assert model.Tables["Sales"].Columns["Double"].ExpressionContext is None
+
+
+def test_new_levels_build_and_reorder_hierarchies(fake_clr):
+    fake_clr.Hierarchy = lambda: _Obj("Hierarchy", Levels=_Coll())
+    fake_clr.Level = lambda: _Obj("Level", Ordinal=0)
+    model = _build_model()
+    sales = model.Tables["Sales"]
+    geo = _Obj("Hierarchy", Name="Geo", Levels=_Coll())
+    sales.Hierarchies.Add(geo)
+    for i, name in enumerate(["Region", "Amount"]):
+        geo.Levels.Add(_Obj("Level", Name=name, Ordinal=i, Column=sales.Columns[name]))
+    level = {"type": "level", "table": "Sales"}
+    creates = [
+        # A new hierarchy with its staged levels (no seeded level).
+        {"type": "hierarchy", "name": "Calc", "table": "Sales"},
+        dict(
+            level,
+            name="Calc",
+            hierarchy="Calc",
+            props={"Column": "Double Amount", "Ordinal": 0},
+        ),
+        dict(
+            level,
+            name="Region",
+            hierarchy="Calc",
+            props={"Column": "Region", "Ordinal": 1},
+        ),
+        # A new first level of a saved hierarchy, which moves the others down.
+        dict(
+            level,
+            name="Double",
+            hierarchy="Geo",
+            props={"Column": "Double Amount", "Ordinal": 0},
+        ),
+    ]
+    target = {"type": "level", "table": "Sales", "hierarchy": "Geo"}
+    edits = [
+        {"target": dict(target, name="Region"), "property": "Ordinal", "value": 2},
+        {"target": dict(target, name="Amount"), "property": "Ordinal", "value": 1},
+    ]
+
+    sx._apply_changes(_tom(model), creates, edits, [])
+
+    def order(hierarchy):
+        levels = sorted(hierarchy.Levels, key=lambda lv: lv.Ordinal)
+        return [(lv.Ordinal, lv.Name, lv.Column.Name) for lv in levels]
+
+    assert order(sales.Hierarchies["Calc"]) == [
+        (0, "Calc", "Double Amount"),
+        (1, "Region", "Region"),
+    ]
+    assert order(geo) == [
+        (0, "Double", "Double Amount"),
+        (1, "Amount", "Amount"),
+        (2, "Region", "Region"),
+    ]
+    with pytest.raises(ValueError, match="column was not found"):
+        sx._apply_changes(
+            _tom(model),
+            [dict(level, name="X", hierarchy="Geo", props={"Column": "Nope"})],
+            [],
+            [],
+        )
+
+
+def test_calculated_table_column_maps_to_the_expression_result(fake_clr):
+    model = _build_model()
+    creates = [
+        {
+            "type": "column",
+            "kind": "calculatedTable",
+            "name": "Year",
+            "table": "Dates",
+            "props": {"IsHidden": True},
+        }
+    ]
+
+    sx._apply_changes(_tom(model), creates, [], [])
+
+    year = model.Tables["Dates"].Columns["Year"]
+    assert (year.Type, year.SourceColumn, year.IsNameInferred) == (
+        "CalculatedTableColumn",
+        "[Year]",
+        False,
+    )
+    assert year.IsDataTypeInferred is True and year.IsHidden is True
+    with pytest.raises(ValueError, match="not a calculated table"):
+        sx._apply_changes(_tom(model), [dict(creates[0], table="Sales")], [], [])
+
+
+def test_tmdl_of_a_new_object_applies_the_pending_changes(fake_clr, monkeypatch):
+    import contextlib
+    import IPython.display
+    import sempy_labs.tom
+    import sempy_labs._ui_components as ui
+
+    fake_clr.Measure = lambda: _Obj("Measure", Expression="")
+    fake_clr.JsonSerializer = types.SimpleNamespace(
+        SerializeObject=lambda o: f"{o.ObjectType} {o.Name} = {o.Expression}"
+    )
+    model = _build_model()
+
+    @contextlib.contextmanager
+    def connect(**kwargs):
+        assert kwargs["readonly"] is True
+        yield _tom(model)
+
+    shown = []
+    monkeypatch.setattr(IPython.display, "display", shown.append)
+    monkeypatch.setattr(ui, "run_widget_task", lambda fn, args: fn(*args))
+    monkeypatch.setattr(sempy_labs.tom, "connect_semantic_model", connect)
+    monkeypatch.setattr(
+        sx,
+        "_collect_explorer_state",
+        lambda ds, ws: {
+            "dataset_name": "Sales Model",
+            "dataset_id": "ds",
+            "workspace_name": "WS",
+            "workspace_id": "ws",
+            "payload": {},
+        },
+    )
+    sx.semantic_explorer(dataset="ds", workspace="ws")
+    widget = shown[0]
+    pending = {
+        "creates": [{"type": "measure", "name": "Margin", "table": "Sales"}],
+        "edits": [
+            {
+                "target": {"type": "measure", "table": "Sales", "name": "Margin"},
+                "property": "Expression",
+                "value": "[Total] * 0.1",
+            }
+        ],
+        "ops": [],
+    }
+
+    widget.pending_action = {
+        "action": "tmdl",
+        "request_id": 1,
+        "target": {"type": "measure", "table": "Sales", "name": "Margin"},
+        "pending": pending,
+    }
+    widget.run += 1
+
+    assert widget.result["ok"], widget.result
+    assert widget.result["data"]["text"] == "Measure Margin = [Total] * 0.1"
+    # The read-only connection's in-memory changes are discarded.
+    assert model.undone is True
+
+
+def test_new_object_templates_list_the_properties_each_kind_lacks(fake_clr):
+    def column(column_type, **props):
+        return lambda: _Obj(
+            "Column", Name="", Type=column_type, IsHidden=False, DataType=None, **props
+        )
+
+    fake_clr.DataColumn = column("Data", SourceColumn="")
+    fake_clr.CalculatedColumn = column("Calculated")
+    ctx = {"specs": {}, "enums": {}}
+
+    templates = sx._new_object_templates(ctx)
+
+    assert "SourceColumn" in templates["column:calculated"]["x"]
+    assert "SourceColumn" not in templates["column:data"]["x"]
+    assert templates["column:data"]["v"]["Type"] == "Data"
+    # Kinds the TOM library can't create are left out.
+    assert "measure" not in templates

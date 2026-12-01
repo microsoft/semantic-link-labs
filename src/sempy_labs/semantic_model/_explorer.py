@@ -462,6 +462,10 @@ pre.slls-sx-dialect {
 .slls-sx-row:hover { background: var(--ui-surface-2); }
 .slls-sx-row.selected { background: var(--ui-accent-soft); }
 .slls-sx-row.multi { background: var(--ui-accent-soft); box-shadow: inset 2px 0 0 var(--ui-accent); }
+.slls-sx-row.dragging { opacity: 0.5; }
+.slls-sx-row.drop-in { background: var(--ui-accent-soft); box-shadow: inset 0 0 0 1.5px var(--ui-accent); }
+.slls-sx-row.drop-before { box-shadow: inset 0 2px 0 var(--ui-accent); }
+.slls-sx-row.drop-after { box-shadow: inset 0 -2px 0 var(--ui-accent); }
 .slls-sx-multi-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 8px; }
 .slls-sx-multi-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
 .slls-sx-multi-row:hover { background: var(--ui-surface-2); }
@@ -759,6 +763,7 @@ pre.slls-sx-dialect {
 .slls-sx-addt-col .slls-sx-seg { align-self: flex-start; }
 .slls-sx-addt-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
 .slls-sx-addt-hint { font-size: 12px; color: var(--ui-text-secondary); line-height: 1.4; }
+.slls-sx-addt-notice:empty { display: none; }
 .slls-sx-addt-panes { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; }
 .slls-sx-addt-pane { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--ui-border); border-radius: 10px; overflow: hidden; }
 .slls-sx-addt-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--ui-border); background: var(--ui-surface-2);
@@ -1806,6 +1811,9 @@ function render({ model, el }) {
         relationship: "Relationship", expression: "Expression", function: "Function",
         perspective: "Perspective", role: "Role", culture: "Culture",
     };
+    // Object types with dependencies, and those which can be duplicated.
+    const DEPENDENCY_TYPES = ["table", "column", "measure", "calculationItem", "hierarchy", "partition", "expression", "function", "relationship"];
+    const DUPLICABLE_TYPES = ["table", "column", "measure", "hierarchy", "calculationItem", "role", "perspective", "expression", "function"];
     const TABLE_KIND_LABEL = {
         table: "Table", calculated_table: "Calculated table", calculation_group: "Calculation group",
         field_parameter: "Field parameter", date_table: "Date table",
@@ -2091,7 +2099,8 @@ function render({ model, el }) {
     function createFor(node) { return node && node.isNew ? staging.creates.find((c) => c.id === node.createId) : null; }
     function syntheticNode(c) {
         const parent = c.parentKey ? getNode(c.parentKey) : null;
-        const tableName = parent ? parent.name : "";
+        // A level's parent is its hierarchy; everything else's is its table.
+        const tableName = !parent ? "" : c.type === "level" ? parent.table : parent.name;
         const enumOf = (name) => ((data.enums || {})[name] ? name : name);
         const P = (key, label, group, kind, extra) => Object.assign({ key, label, group, kind, editable: true, value: null }, extra || {});
         const node = {
@@ -2104,6 +2113,20 @@ function render({ model, el }) {
                 P("DisplayFolder", "Display folder", "Formatting", "text"), P("FormatString", "Format string", "Formatting", "text"));
             node.expressions = [{ prop: "Expression", label: "Expression", lang: "dax", value: "" },
                 { prop: "FormatStringExpression", label: "Format string expression", lang: "dax", value: "" }];
+        } else if (c.type === "column" && c.kind === "calculatedTable") {
+            // A column of a calculated table, mapped to a column of its
+            // expression's result; its data type is inferred.
+            node.column_type = "CalculatedTableColumn";
+            node.props.push(P("IsHidden", "Hidden", "General", "bool", { value: false }),
+                P("SourceColumn", "Source column", "General", "text", { value: `[${c.name}]` }),
+                P("DisplayFolder", "Display folder", "Formatting", "text"), P("FormatString", "Format string", "Formatting", "text"),
+                P("SummarizeBy", "Summarize by", "Formatting", "enum", { enum: enumOf("AggregateFunction"), value: "Default" }));
+        } else if (c.type === "level") {
+            node.hierarchy = parent ? parent.name : "";
+            const column = c.columnKey ? getNode(c.columnKey) : null;
+            node.column = column ? (column.isNew ? effName(column) : column.name) : "";
+            node.props.push(P("Ordinal", "Ordinal", "General", "number", { editable: false, value: c.props.Ordinal }),
+                P("Column", "Column", "General", "text", { editable: false, value: node.column }));
         } else if (c.type === "column") {
             const dataColumn = c.kind === "data";
             node.column_type = dataColumn ? "Data" : "Calculated";
@@ -2121,18 +2144,38 @@ function render({ model, el }) {
                 P("DisplayFolder", "Display folder", "Formatting", "text"));
             // Saved with the table's first column as its level.
             node.levels = [];
+        } else if (c.type === "partition" && c.kind === "entity") {
+            // A Direct Lake partition of a new table (see openAddTables).
+            node.mode = "DirectLake";
+            node.source_type = "Entity";
+            node.expression_source = c.props.ExpressionSource || "";
+            node.props.push(P("Mode", "Mode", "General", "text", { editable: false, value: "DirectLake" }),
+                P("SourceType", "Source type", "Source", "text", { editable: false, value: "Entity" }),
+                P("Source.EntityName", "Entity name", "Source", "text"),
+                P("Source.SchemaName", "Schema name", "Source", "text"),
+                P("ExpressionSource", "Expression source", "Source", "text", { editable: false }));
         } else if (c.type === "partition") {
-            node.mode = "Import";
+            node.mode = String(c.props.Mode || "Import");
             node.source_type = "M";
-            node.props.push(P("Mode", "Mode", "General", "enum", { enum: enumOf("ModeType"), value: "Import" }));
+            node.props.push(P("Mode", "Mode", "General", "enum", { enum: enumOf("ModeType"), value: "Import" }),
+                P("SourceType", "Source type", "Source", "text", { editable: false, value: "M" }));
             node.expressions = [{ prop: "Expression", label: "Expression", lang: "m", value: NEW_M_PARTITION }];
         } else if (c.type === "calculationItem") {
             node.props.push(P("Ordinal", "Ordinal", "General", "number"));
             node.expressions = [{ prop: "Expression", label: "Expression", lang: "dax", value: "SELECTEDMEASURE()" },
                 { prop: "FormatStringExpression", label: "Format string expression", lang: "dax", value: "" }];
+        } else if (c.type === "table" && !c.kind) {
+            // A calculation group: saved with the next precedence.
+            node.kind = "calculation_group";
+            node.table = "";
+            const saved = (data.tables || []).filter((t) => t.kind === "calculation_group").map((t) => Number(value(t, "CalculationGroup.Precedence")) || 0);
+            const before = staging.creates.filter((x) => x.type === "table" && !x.kind);
+            const precedence = (saved.length ? Math.max(...saved) : -1) + 1 + Math.max(0, before.findIndex((x) => x.id === c.id));
+            node.props.push(P("IsHidden", "Hidden", "General", "bool", { value: false }),
+                P("CalculationGroup.Precedence", "Precedence", "General", "number", { value: precedence }));
+            node.columns = []; node.measures = []; node.hierarchies = []; node.calculation_items = []; node.partitions = [];
         } else if (c.type === "table") {
-            // c.kind: "calculated_table", "data" (from a data source) or none
-            // (a calculation group).
+            // c.kind: "calculated_table" or "data" (from a data source).
             node.kind = c.kind === "calculated_table" ? "calculated_table" : c.kind === "data" ? "table" : "calculation_group";
             node.table = "";
             node.props.push(P("IsHidden", "Hidden", "General", "bool", { value: false }));
@@ -2160,6 +2203,8 @@ function render({ model, el }) {
             node.expressions = [{ prop: "Expression", label: "Expression", lang: "dax", value: NEW_FUNCTION }];
         } else if (c.type === "role") {
             node.props.push(P("ModelPermission", "Model permission", "General", "enum", { enum: enumOf("ModelPermission"), value: "Read" }));
+        } else if (c.type === "perspective") {
+            node.counts = { tables: 0, columns: 0, measures: 0, hierarchies: 0 };
         } else if (c.type === "expression") {
             node.expressions = [{ prop: "Expression", label: "Expression", lang: "m",
                 value: NEW_EXPRESSION }];
@@ -2173,7 +2218,40 @@ function render({ model, el }) {
                 P("CrossFilteringBehavior", "Cross filtering", "Behavior", "enum", { enum: enumOf("CrossFilteringBehavior") }),
             ];
         }
+        applyTemplate(c, node);
         return node;
+    }
+    // New objects show the properties saved objects of their kind show (from
+    // the payload's templates of fresh TOM objects): every editable property
+    // the kind supports, and descriptive read-only ones. Values the editor
+    // sets on creation win over the templates' defaults.
+    const NEW_OBJECT_INFO = new Set(["Type", "SourceType", "Kind"]);
+    function templateKind(c) {
+        if (c.type === "table") return c.kind ? "table" : "table:calculation_group";
+        if (c.type === "fieldParameter") return "table";
+        if (c.type === "column") return "column:" + (c.kind === "data" ? "data" : c.kind === "calculatedTable" ? "calculatedTable" : "calculated");
+        if (c.type === "partition") return c.kind === "entity" ? "partition:entity" : "partition:m";
+        return c.type;
+    }
+    function applyTemplate(c, node) {
+        const tpl = ((data && data.templates) || {})[templateKind(c)];
+        if (!tpl) return;
+        const values = tpl.v || {};
+        const absent = new Set(tpl.x || []);
+        const own = new Map(node.props.map((p) => [p.key, p]));
+        const props = [];
+        for (const [key, label, group, editable, kind, en] of ((data.specs || {})[tpl.type]) || []) {
+            const set = own.get(key);
+            if (set) {
+                own.delete(key);
+                props.push(Object.assign({}, set, { label, group, value: set.value != null ? set.value : (key in values ? values[key] : null) }));
+                continue;
+            }
+            if (absent.has(key) || (!editable && !(NEW_OBJECT_INFO.has(key) && key in values))) continue;
+            props.push({ key, label, group, editable, kind, enum: en, value: key in values ? values[key] : (kind === "bool" ? false : null) });
+        }
+        for (const p of own.values()) props.push(p);
+        node.props = props;
     }
     function newNodes(type, parentKey) {
         return staging.creates.filter((c) => c.type === type && (c.parentKey || "") === (parentKey || "")).map(syntheticNode);
@@ -2287,7 +2365,7 @@ function render({ model, el }) {
     }
     function pendingCount() {
         // A new table's source columns count as part of adding the table.
-        return Object.keys(staging.edits).length + staging.ops.length + staging.creates.filter((c) => !c.fromSource).length;
+        return Object.keys(staging.edits).length + staging.ops.length + staging.creates.filter((c) => !c.fromSource && !c.part).length;
     }
     function objectLabel(node) {
         if (node.type === "table" || !node.table) return displayLabel(node);
@@ -2450,6 +2528,47 @@ function render({ model, el }) {
         stageOpToggle(node, op);
         afterChange();
     }
+    // Adds a copy of a new (unsaved) object, with its parts (a table's
+    // columns, partitions and hierarchies, a hierarchy's levels, ...).
+    function siblingNames(node) {
+        const tables = [...(data.tables || []), ...newNodes("table", ""), ...newNodes("fieldParameter", "")];
+        const p = node.parent;
+        switch (node.type) {
+            case "table": return tables.map(effName);
+            case "measure": return tables.flatMap((t) => [...(t.measures || []), ...newNodes("measure", t.key)]).map(effName);
+            case "column": return [...(p.columns || []), ...(p.measures || []), ...newNodes("column", p.key), ...newNodes("measure", p.key)].map(effName);
+            case "hierarchy": return [...(p.hierarchies || []), ...newNodes("hierarchy", p.key)].map(effName);
+            case "calculationItem": return [...(p.calculation_items || []), ...newNodes("calculationItem", p.key)].map(effName);
+            default: return [...(data[FOLDER_OF_TYPE[node.type]] || []), ...newNodes(node.type, "")].map(effName);
+        }
+    }
+    function duplicateNew(node) {
+        const c = createFor(node);
+        if (!c || saving || mode !== "write") return;
+        const family = [c];
+        const collect = (key) => staging.creates.filter((x) => x.parentKey === key).forEach((x) => { family.push(x); collect("new:" + x.id); });
+        collect("new:" + c.id);
+        const ids = new Map(family.map((x) => [x.id, ++createSeq + "-" + Date.now().toString(36)]));
+        const remap = (key) => (key && key.startsWith("new:") && ids.has(key.slice(4)) ? "new:" + ids.get(key.slice(4)) : key);
+        const name = uniqueName(`${c.name} copy`, siblingNames(node));
+        const measures = node.type === "table" ? siblingNames({ type: "measure" }) : [];
+        const copies = family.map((x) => {
+            const copy = JSON.parse(JSON.stringify(x));
+            copy.id = ids.get(x.id);
+            copy.parentKey = remap(x.parentKey);
+            if (x.columnKey) copy.columnKey = remap(x.columnKey);
+            if (x === c) copy.name = name;
+            // A table's partition is named after it; measures are unique model-wide.
+            else if (x.type === "partition" && x.name === c.name) copy.name = name;
+            else if (x.type === "measure") { copy.name = uniqueName(`${x.name} copy`, measures); measures.push(copy.name); }
+            return copy;
+        });
+        pushUndo("");
+        staging.creates.push(...copies);
+        selectedKey = "new:" + copies[0].id;
+        afterChange();
+        scrollToSelected();
+    }
     // Stages (or unstages) an operation on an object, without an undo step.
     function stageOpToggle(node, op) {
         const c = createFor(node);
@@ -2472,6 +2591,96 @@ function render({ model, el }) {
         return `${base} ${i}`;
     }
     const FOLDER_OF_TYPE = { role: "roles", perspective: "perspectives", expression: "expressions", culture: "cultures", function: "functions" };
+
+    // ------------------------------------------------------------------
+    // Hierarchy levels: added from columns (drag a column onto a
+    // hierarchy, or right-click > Add to hierarchy), reordered by dragging,
+    // and new hierarchies from selected columns.
+    // ------------------------------------------------------------------
+    // A hierarchy's levels (saved and new) in their staged order.
+    function hierarchyLevels(hi) {
+        const all = [...(hi.levels || []), ...newNodes("level", hi.key)];
+        return all.map((lv, i) => [lv, i])
+            .sort((a, b) => (Number(value(a[0], "Ordinal")) || 0) - (Number(value(b[0], "Ordinal")) || 0) || a[1] - b[1])
+            .map(([lv]) => lv);
+    }
+    // The hierarchies of a column's table, saved and new.
+    function tableHierarchies(table) {
+        return [...(table.hierarchies || []), ...newNodes("hierarchy", table.key)].filter((hi) => !isDeleted(hi));
+    }
+    function columnLevelName(column) { return column.isNew ? effName(column) : column.name; }
+    function hasLevelFor(hi, column) {
+        const name = columnLevelName(column);
+        return hierarchyLevels(hi).some((lv) => !isDeleted(lv) && lv.column === name);
+    }
+    function levelCreate(hiCreateOrNode, column, ordinal, part) {
+        const parentKey = hiCreateOrNode.key || "new:" + hiCreateOrNode.id;
+        const hi = getNode(parentKey);
+        const taken = hi ? hierarchyLevels(hi).map(effName) : [];
+        const id = ++createSeq + "-" + Date.now().toString(36);
+        const c = { id, type: "level", parentKey, name: uniqueName(effName(column), taken), columnKey: column.key, props: { Ordinal: ordinal } };
+        if (part) c.part = true;
+        return c;
+    }
+    // Numbers the levels 0, 1, ... in the given order: a new level's ordinal
+    // is on its create, a saved level's is staged as an edit.
+    // A table's columns, saved and new.
+    function tableColumns(table) {
+        return [...liveColumns(table), ...newNodes("column", table.key)].filter((c) => !isDeleted(c));
+    }
+    function stageLevelOrder(levels) {
+        levels.forEach((lv, i) => {
+            const c = createFor(lv);
+            if (c) c.props.Ordinal = i;
+            else stageValue(lv, "Ordinal", i, "Ordinal");
+        });
+    }
+    // Adds a column as a level of a hierarchy of its table, at a position
+    // (default: last).
+    function addLevel(hi, column, position) {
+        if (saving || mode !== "write" || hasLevelFor(hi, column)) return;
+        pushUndo("");
+        const levels = hierarchyLevels(hi);
+        const at = position === undefined ? levels.length : Math.max(0, Math.min(position, levels.length));
+        const c = levelCreate(hi, column, at);
+        staging.creates.push(c);
+        const lv = getNode("new:" + c.id);
+        levels.splice(at, 0, lv);
+        stageLevelOrder(levels);
+        expanded.add(hi.key);
+        afterChange();
+    }
+    // Moves a level before / after another level of its hierarchy.
+    function moveLevel(level, target, after) {
+        const hi = level.parent;
+        if (saving || mode !== "write" || !hi || level.key === target.key) return;
+        const levels = hierarchyLevels(hi).filter((lv) => lv.key !== level.key);
+        const at = levels.findIndex((lv) => lv.key === target.key);
+        if (at < 0) return;
+        pushUndo("");
+        levels.splice(after ? at + 1 : at, 0, level);
+        stageLevelOrder(levels);
+        afterChange();
+    }
+    // A new hierarchy with the given columns (of one table) as its levels.
+    function createHierarchyFrom(columns) {
+        const table = columns.length ? columns[0].parent : null;
+        if (saving || mode !== "write" || !table || columns.some((c) => !c.parent || c.parent.key !== table.key)) return;
+        pushUndo("");
+        const id = ++createSeq + "-" + Date.now().toString(36);
+        const created = { id, type: "hierarchy", parentKey: table.key, props: {},
+            name: uniqueName("New hierarchy", [...(table.hierarchies || []), ...newNodes("hierarchy", table.key)].map(effName)) };
+        staging.creates.push(created);
+        columns.forEach((col, i) => staging.creates.push(levelCreate(created, col, i, true)));
+        multiKeys = new Set();
+        expanded.add("model");
+        expanded.add("folder:tables");
+        expanded.add(table.key);
+        expanded.add("new:" + id);
+        selectedKey = "new:" + id;
+        afterChange();
+        scrollToSelected();
+    }
     function addObject(type, parent, opts) {
         // Objects are only added in Edit mode (the menus disable it otherwise).
         if (saving || mode !== "write") return;
@@ -2496,7 +2705,7 @@ function render({ model, el }) {
             base = "New measure";
             for (const t of tables) for (const m of [...(t.measures || []), ...newNodes("measure", t.key)]) taken.push(effName(m));
         } else if (type === "column") {
-            base = "New column";
+            base = kindOpt === "calculatedTable" ? "New table column" : "New column";
             taken = [...(parent.columns || []), ...(parent.measures || []), ...newNodes("column", parent.key)].map(effName);
         } else if (type === "hierarchy") {
             base = "New hierarchy";
@@ -2530,6 +2739,10 @@ function render({ model, el }) {
         if (upgrade) created.props.upgradeCompatibility = true;
         staging.creates.push(created);
         if (type === "partition") expanded.add(parent.key + "#partitions");
+        if (type === "hierarchy") {
+            const seed = tableColumns(parent)[0];
+            if (seed) staging.creates.push(levelCreate(created, seed, 0, true));
+        }
         if (type === "table" && kindOpt === "calculated_table") created.props.Expression = NEW_CALCULATED_TABLE;
         else if (type === "table") {
             staging.creates.push({ id: id + "-item", type: "calculationItem", parentKey: "new:" + id, name: "Item", props: {} });
@@ -2568,14 +2781,18 @@ function render({ model, el }) {
                         + (c.props.upgradeCompatibility ? ` and upgrade to compatibility level ${DAXLIB_MIN_COMPAT}` : "") });
                 continue;
             }
-            if (c.fromSource) continue;
+            // Parts of a new object (a new table's columns and partition, a new
+            // hierarchy's first levels) are listed with it.
+            if (c.fromSource || c.part) continue;
             const node = syntheticNode(c);
-            const sourceColumns = staging.creates.filter((x) => x.fromSource && x.parentKey === "new:" + c.id).length;
+            const sourceColumns = staging.creates.filter((x) => x.fromSource && x.type === "column" && x.parentKey === "new:" + c.id).length;
             const title = c.type === "table" && c.kind === "calculated_table" ? `Add calculated table '${c.name}'`
                 : c.type === "table" && c.kind === "data" ? `Add table '${c.name}' (${MODE_LABEL[c.source.mode] || c.source.mode}, `
                     + `from ${c.source.itemName ? c.source.itemName + " \u00b7 " : ""}${c.source.schema ? c.source.schema + "." : ""}${c.source.entity}, `
                     + `${plural(sourceColumns, "column")})`
                 : c.type === "table" ? `Add calculation group '${c.name}'`
+                : c.type === "level" ? `Add level '${c.name}' to hierarchy '${node.table}'[${node.hierarchy}] (column ${node.column})`
+                : c.type === "column" && c.kind === "calculatedTable" ? `Add calculated table column ${objectLabel(node)}`
                 : c.type === "fieldParameter" ? `Add field parameter '${c.name}'`
                 : `Add ${TYPE_LABEL[c.type].toLowerCase()} ${objectLabel(node)}`
                     + (c.type === "function" && c.props.upgradeCompatibility ? ` and upgrade to compatibility level ${DAXLIB_MIN_COMPAT}` : "");
@@ -2621,6 +2838,14 @@ function render({ model, el }) {
             const spec = { type: c.type, name: c.name, table, props };
             if (c.kind) spec.kind = c.kind;
             if (c.source) spec.source = c.source;
+            if (c.type === "level" && parent) {
+                // Creates come before renames: saved names for saved objects.
+                const tableNode = parent.parent;
+                const column = getNode(c.columnKey);
+                spec.table = tableNode ? (tableNode.isNew ? effName(tableNode) : tableNode.name) : parent.table;
+                spec.hierarchy = parent.isNew ? effName(parent) : parent.name;
+                props.Column = column ? (column.isNew ? effName(column) : column.name) : "";
+            }
             return spec;
         });
         const deleted = new Set(staging.ops.filter((o) => o.op === "delete").map((o) => o.key));
@@ -6592,7 +6817,10 @@ function render({ model, el }) {
     }
     function fieldTrailing(f) {
         if (f.type === "column") return { trailing: String(value(f, "DataType") || ""), trailTitle: "Data type" };
-        if (f.type === "hierarchy" && (f.levels || []).length) return { trailing: String(f.levels.length), trailTitle: plural(f.levels.length, "level") };
+        if (f.type === "hierarchy") {
+            const n = hierarchyLevels(f).length;
+            if (n) return { trailing: String(n), trailTitle: plural(n, "level") };
+        }
         return {};
     }
     // Pushes a table's field rows, grouped by display folder: folders (sorted)
@@ -6660,9 +6888,10 @@ function render({ model, el }) {
             for (const f of tableFields(t)) {
                 if (!inPerspective(f) || !allowField(f)) continue;
                 if (typeOn && fieldTypes && !typeFilter.has(fieldFilterId(f))) continue;
-                const levels = f.type === "hierarchy" ? (f.levels || []).filter((lv) => tableHit || hit(f) || hit(lv)) : [];
+                const allLevels = f.type === "hierarchy" ? hierarchyLevels(f) : [];
+                const levels = allLevels.filter((lv) => tableHit || hit(f) || hit(lv));
                 if (!tableHit && !hit(f) && !levels.length) continue;
-                fields.push({ node: f, levels: f.type === "hierarchy" ? (tableHit || hit(f) ? f.levels || [] : levels) : [] });
+                fields.push({ node: f, levels: f.type === "hierarchy" ? (tableHit || hit(f) ? allLevels : levels) : [] });
             }
             const showTable = (tableTypeOk && (!q || tableHit) && (!fieldTypes || !tableTypes || typeFilter.has(tableFilterId(t))))
                 || fields.length || partitions.length;
@@ -6774,6 +7003,60 @@ function render({ model, el }) {
         if (node.isNew || treeDirtyKeys.has(node.key)) return true;
         return node.type === "table" && (node.partitions || []).some((p) => treeDirtyKeys.has(p.key));
     }
+    // Drag a column onto a hierarchy of its table (or between its levels) to
+    // add it as a level; drag a level within its hierarchy to reorder it.
+    // dragover can't read the drag data, so the dragged object is kept here.
+    let treeDrag = null;
+    function levelDropTarget(node, ev, row) {
+        if (!treeDrag || mode !== "write" || saving) return null;
+        const hi = node.type === "hierarchy" ? node : node.type === "level" ? node.parent : null;
+        if (!hi || isDeleted(hi) || isDeleted(node)) return null;
+        const rect = row.getBoundingClientRect();
+        const after = ev.clientY > rect.top + rect.height / 2;
+        const dragged = treeDrag.node;
+        if (treeDrag.kind === "column") {
+            if (!dragged.parent || !hi.parent || dragged.parent.key !== hi.parent.key || hasLevelFor(hi, dragged)) return null;
+            if (node.type === "hierarchy") return { hi, where: "in" };
+            const at = hierarchyLevels(hi).findIndex((lv) => lv.key === node.key);
+            return { hi, where: after ? "after" : "before", position: at + (after ? 1 : 0) };
+        }
+        if (node.type !== "level" || !dragged.parent || dragged.parent.key !== hi.key || dragged.key === node.key) return null;
+        return { hi, where: after ? "after" : "before", target: node, after };
+    }
+    function clearDropMarks() {
+        for (const el of tree.querySelectorAll(".drop-in, .drop-before, .drop-after")) el.classList.remove("drop-in", "drop-before", "drop-after");
+    }
+    function wireLevelDrag(row, node) {
+        if ((node.type === "column" || node.type === "level") && mode === "write" && !saving && !isDeleted(node)) {
+            row.draggable = true;
+            row.addEventListener("dragstart", (ev) => {
+                treeDrag = { kind: node.type, node };
+                ev.dataTransfer.effectAllowed = node.type === "level" ? "move" : "copy";
+                ev.dataTransfer.setData("text/plain", objectLabel(node));
+                row.classList.add("dragging");
+            });
+            row.addEventListener("dragend", () => { treeDrag = null; row.classList.remove("dragging"); clearDropMarks(); });
+        }
+        if (node.type !== "hierarchy" && node.type !== "level") return;
+        row.addEventListener("dragover", (ev) => {
+            const t = levelDropTarget(node, ev, row);
+            if (!t) return;
+            ev.preventDefault();
+            ev.dataTransfer.dropEffect = treeDrag.kind === "level" ? "move" : "copy";
+            if (!row.classList.contains("drop-" + t.where)) { clearDropMarks(); row.classList.add("drop-" + t.where); }
+        });
+        row.addEventListener("dragleave", (ev) => { if (!row.contains(ev.relatedTarget)) row.classList.remove("drop-in", "drop-before", "drop-after"); });
+        row.addEventListener("drop", (ev) => {
+            const t = levelDropTarget(node, ev, row);
+            clearDropMarks();
+            if (!t) return;
+            ev.preventDefault();
+            const dragged = treeDrag.node;
+            treeDrag = null;
+            if (dragged.type === "column") addLevel(t.hi, dragged, t.position);
+            else moveLevel(dragged, t.target, t.after);
+        });
+    }
     function treeRowElement(r, i) {
         const node = r.node;
         const row = h("div", "slls-sx-row");
@@ -6831,6 +7114,7 @@ function render({ model, el }) {
             });
             row.appendChild(trail);
         }
+        if (node) wireLevelDrag(row, node);
         // Shift-click would otherwise select the rows' text.
         row.addEventListener("mousedown", (ev) => { if (ev.shiftKey) ev.preventDefault(); });
         row.addEventListener("click", (ev) => {
@@ -6893,8 +7177,12 @@ function render({ model, el }) {
         const deletable = nodes.filter((n) => n.type !== "model" && (n.type !== "culture" || n.isNew));
         const hideable = nodes.filter((n) => BULK_HIDEABLE.includes(n.type) && !isDeleted(n));
         const dupable = nodes.filter((n) => !n.isNew && BULK_DUPLICABLE.includes(n.type) && !isDeleted(n));
+        const order = new Map(treeRows.map((r, i) => [r.node ? r.node.key : r.id, i]));
+        const columns = nodes.filter((n) => n.type === "column" && !isDeleted(n));
+        const oneTable = columns.length === nodes.length && columns.every((c) => c.parent && c.parent.key === columns[0].parent.key);
         return {
             nodes, deletable, dupable,
+            hierarchyColumns: oneTable ? columns.slice().sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0)) : [],
             restore: deletable.length > 0 && deletable.every((n) => hasOp(n, "delete")),
             toHide: hideable.filter((n) => !isHidden(n)),
             toUnhide: hideable.filter((n) => isHidden(n)),
@@ -6926,6 +7214,10 @@ function render({ model, el }) {
         const write = mode === "write" && !saving;
         const plan = bulkPlan();
         const items = [];
+        if (plan.hierarchyColumns.length) {
+            items.push([`Create hierarchy from ${plural(plan.hierarchyColumns.length, "column")}`, "hierarchy",
+                () => createHierarchyFrom(plan.hierarchyColumns), !write, false, "", "A new hierarchy with these columns as its levels, in the order shown"], null);
+        }
         if (plan.dupable.length) items.push([`Duplicate ${objectsText(plan.dupable.length)}`, "plus", () => bulkDuplicate(plan.dupable), !write]);
         if (plan.toHide.length) items.push([`Hide ${objectsText(plan.toHide.length)}`, "eye_off", () => bulkHide(plan.toHide, true), !write]);
         if (plan.toUnhide.length) items.push([`Unhide ${objectsText(plan.toUnhide.length)}`, "eye", () => bulkHide(plan.toUnhide, false), !write]);
@@ -6955,6 +7247,7 @@ function render({ model, el }) {
             if (!write) b.title = "Switch to edit mode to make changes";
             actions.appendChild(b);
         };
+        if (plan.hierarchyColumns.length) act("Create hierarchy", "hierarchy", () => createHierarchyFrom(plan.hierarchyColumns), true);
         act("Duplicate", "plus", () => bulkDuplicate(plan.dupable), plan.dupable.length > 0);
         act("Hide", "eye_off", () => bulkHide(plan.toHide, true), plan.toHide.length > 0);
         act("Unhide", "eye", () => bulkHide(plan.toUnhide, false), plan.toUnhide.length > 0);
@@ -7594,6 +7887,12 @@ function render({ model, el }) {
     function ctxOutside(ev) {
         if (ctxMenu && !ctxMenu.contains(ev.target) && !(ctxFlyout && ctxFlyout.contains(ev.target))) closeContextMenu();
     }
+    // A calculated table (also one marked as a date table), not a field
+    // parameter or calculation group.
+    function isCalculatedTable(node) {
+        if (!node || node.type !== "table" || node.kind === "field_parameter" || node.kind === "calculation_group") return false;
+        return node.kind === "calculated_table" || (node.partitions || []).some((p) => p.source_type === "Calculated");
+    }
     // Whether a table (saved, or new from a data source) reads Direct Lake.
     function usesDirectLake(node) {
         if (!node || node.type !== "table") return false;
@@ -7620,17 +7919,24 @@ function render({ model, el }) {
         if (node && node.type === "table") {
             if (isDeleted(node)) return null;
             const calcGroup = node.kind === "calculation_group";
-            const calculated = node.kind === "calculated_table" || node.kind === "field_parameter";
+            const calculated = isCalculatedTable(node) || node.kind === "field_parameter";
             const directLake = isDirectLakeTable(node);
             if (!calcGroup) sub.push(["Measure", "measure", () => addObject("measure", node)]);
-            if (!calcGroup && !calculated && !node.isNew) sub.push(["Column", "column", () => addObject("column", node, { kind: "data" })]);
+            const newSource = node.isNew ? (createFor(node) || {}).source : null;
+            if (!calcGroup && !calculated && (!node.isNew || newSource)) sub.push(["Column", "column", () => addObject("column", node, { kind: "data" })]);
+            if (isCalculatedTable(node)) {
+                sub.push(["Calculated table column", "column", () => addObject("column", node, { kind: "calculatedTable" }), false, false, "",
+                    "A column of the table expression\u2019s result (its data type is inferred)"]);
+            }
             if (!calcGroup) {
                 sub.push(usesDirectLake(node)
                     ? ["Calculated column (preview)", "calculated_column", () => addObject("column", node), false, false, "", DL_CALC_COLUMN_NOTE]
                     : ["Calculated column", "calculated_column", () => addObject("column", node)]);
             }
-            if (!calcGroup && !node.isNew && liveColumns(node).length) sub.push(["Hierarchy", "hierarchy", () => addObject("hierarchy", node)]);
-            if (!calcGroup && !calculated && !directLake && !node.isNew) sub.push(["M partition", "partition", () => addObject("partition", node)]);
+            if (!calcGroup && tableColumns(node).length) sub.push(["Hierarchy", "hierarchy", () => addObject("hierarchy", node)]);
+            if (!calcGroup && !calculated && !directLake && (!node.isNew || (newSource && newSource.mode !== "DirectLake"))) {
+                sub.push(["M partition", "partition", () => addObject("partition", node)]);
+            }
             if (calcGroup) sub.push(["Calculation item", "calculation_item", () => addObject("calculationItem", node)]);
         } else if ((node && node.type === "model") || folder === "tables") {
             sub.push(["Table from a data source\u2026", "table", () => openAddTables(), false, false, "",
@@ -7666,10 +7972,20 @@ function render({ model, el }) {
         if (!node) return items;
         const add = addMenu(node, "");
         if (add) items.push(add, null);
+        if (node.type === "column" && node.parent && !isDeleted(node)) {
+            const targets = tableHierarchies(node.parent).filter((hi) => !hasLevelFor(hi, node));
+            if (targets.length) {
+                items.push({ label: "Add to hierarchy", icon: "hierarchy", disabled: !write,
+                    submenu: targets.sort(byLabel).map((hi) => [effName(hi), "hierarchy", () => addLevel(hi, node)]) });
+            }
+            items.push(["Create hierarchy", "hierarchy", () => createHierarchyFrom([node]), !write, false, "",
+                "A new hierarchy with this column as its level"], null);
+        }
         const hideable = ["table", "column", "measure", "hierarchy", "function"].includes(node.type);
-        const dupable = !node.isNew && ["table", "column", "measure", "hierarchy", "calculationItem", "role", "perspective", "expression", "function"].includes(node.type);
+        const dupable = DUPLICABLE_TYPES.includes(node.type) && !isDeleted(node);
         const deletable = node.type !== "model" && (node.type !== "culture" || node.isNew);
-        if (dupable) items.push([isDuplicated(node) ? "Undo duplicate" : "Duplicate", "plus", () => toggleOp(node, "duplicate"), !write]);
+        if (dupable && node.isNew) items.push(["Duplicate", "plus", () => duplicateNew(node), !write]);
+        else if (dupable) items.push([isDuplicated(node) ? "Undo duplicate" : "Duplicate", "plus", () => toggleOp(node, "duplicate"), !write]);
         if (hideable) {
             const hidden = isHidden(node);
             items.push([hidden ? "Unhide" : "Hide", hidden ? "eye" : "eye_off", () => setValue(node, "IsHidden", !hidden, { label: "Hidden" }), !write]);
@@ -7690,12 +8006,8 @@ function render({ model, el }) {
                 !write || isDeleted(node)]);
         }
         items.push(null);
-        if (!node.isNew) {
-            if (["table", "column", "measure", "calculationItem", "hierarchy", "partition", "expression", "function", "relationship"].includes(node.type)) {
-                items.push(["Show dependencies", "workflow", () => openDependencies(node)]);
-            }
-            items.push(["View TMDL", "file", () => openTmdl(node)]);
-        }
+        if (DEPENDENCY_TYPES.includes(node.type)) items.push(["Show dependencies", "workflow", () => openDependencies(node)]);
+        if (canShowTmdl(node)) items.push(["View TMDL", "file", () => openTmdl(node)]);
         return tidyMenu(items);
     }
     // Drops leading, trailing and repeated separators.
@@ -8355,7 +8667,7 @@ function render({ model, el }) {
             stat((node.columns || []).length + newNodes("column", node.key).length, "columns");
             stat((node.measures || []).length + newNodes("measure", node.key).length, "measures");
             stat((node.hierarchies || []).length + newNodes("hierarchy", node.key).length, "hierarchies");
-            stat((node.partitions || []).length, "partitions");
+            stat((node.partitions || []).length + newNodes("partition", node.key).length, "partitions");
         } else if (node.type === "role") {
             stat(jsonValue(node, "Members", []).length, "members");
             stat(Object.values(jsonValue(node, "RlsFilters", {})).filter((f) => f !== null && String(f).trim()).length, "table filters");
@@ -8368,11 +8680,12 @@ function render({ model, el }) {
         fitDetailHead(head, titles, nameEl, stats);
 
         const actions = h("div", "slls-sx-detail-actions");
-        if (!node.isNew) {
-            actions.appendChild(button("slls-sx-btn small", "TMDL", "file", () => openTmdl(node), "View the TMDL definition"));
-            if (["table", "column", "measure", "calculationItem", "hierarchy", "partition", "expression", "function", "relationship"].includes(node.type)) {
-                actions.appendChild(button("slls-sx-btn small", "Dependencies", "workflow", () => openDependencies(node), "Show dependencies"));
-            }
+        if (canShowTmdl(node)) {
+            actions.appendChild(button("slls-sx-btn small", "TMDL", "file", () => openTmdl(node),
+                node.isNew ? "View the TMDL definition it will have (with the pending changes)" : "View the TMDL definition"));
+        }
+        if (DEPENDENCY_TYPES.includes(node.type)) {
+            actions.appendChild(button("slls-sx-btn small", "Dependencies", "workflow", () => openDependencies(node), "Show dependencies"));
         }
         if (mode === "write" && !saving) {
             if (node.type === "model") {
@@ -8383,16 +8696,23 @@ function render({ model, el }) {
             if (node.type === "table" && !isDeleted(node)) {
                 actions.appendChild(button("slls-sx-btn small", "Measure", "plus", () => addObject("measure", node), "Add a measure to this table"));
                 if (node.kind === "calculation_group") actions.appendChild(button("slls-sx-btn small", "Item", "plus", () => addObject("calculationItem", node), "Add a calculation item"));
-                else actions.appendChild(button("slls-sx-btn small", "Column", "plus", () => addObject("column", node),
-                    usesDirectLake(node) ? "Add a calculated column. " + DL_CALC_COLUMN_NOTE : "Add a calculated column"));
+                else {
+                    if (isCalculatedTable(node)) {
+                        actions.appendChild(button("slls-sx-btn small", "Table column", "plus", () => addObject("column", node, { kind: "calculatedTable" }),
+                            "Add a calculated table column (a column of the table expression\u2019s result)"));
+                    }
+                    actions.appendChild(button("slls-sx-btn small", "Column", "plus", () => addObject("column", node),
+                        usesDirectLake(node) ? "Add a calculated column. " + DL_CALC_COLUMN_NOTE : "Add a calculated column"));
+                }
             }
             if (["table", "column", "measure", "hierarchy", "function"].includes(node.type) && !isDeleted(node)) {
                 const hidden = isHidden(node);
                 actions.appendChild(button("slls-sx-btn small", hidden ? "Unhide" : "Hide", hidden ? "eye" : "eye_off",
                     () => setValue(node, "IsHidden", !hidden, { label: "Hidden" })));
             }
-            if (!node.isNew && ["table", "column", "measure", "hierarchy", "calculationItem", "role", "perspective", "expression", "function"].includes(node.type) && !isDeleted(node)) {
-                actions.appendChild(button("slls-sx-btn small", isDuplicated(node) ? "Undo duplicate" : "Duplicate", "plus", () => toggleOp(node, "duplicate")));
+            if (DUPLICABLE_TYPES.includes(node.type) && !isDeleted(node)) {
+                if (node.isNew) actions.appendChild(button("slls-sx-btn small", "Duplicate", "plus", () => duplicateNew(node), "Add a copy of this new object"));
+                else actions.appendChild(button("slls-sx-btn small", isDuplicated(node) ? "Undo duplicate" : "Duplicate", "plus", () => toggleOp(node, "duplicate")));
             }
             if (node.type !== "model" && (node.type !== "culture" || node.isNew)) {
                 const del = staging.ops.some((o) => o.op === "delete" && o.key === node.key);
@@ -8482,10 +8802,14 @@ function render({ model, el }) {
         if (!placed) renderExpressions(node, b, true);
         if (propFilter) return;
         if (node.type === "hierarchy") {
-            b.appendChild(subList("Levels", node.levels || [], (lv) => columnDisplayName(node.table, lv.column)));
+            b.appendChild(subList("Levels", hierarchyLevels(node), (lv) => columnDisplayName(node.table, lv.column)));
+            if (write) {
+                b.appendChild(h("div", "slls-sx-picker-note",
+                    "Drag a column of this table onto the hierarchy (or between its levels) in the model view to add a level; drag levels to reorder them."));
+            }
         }
-        if (node.type === "table" && !node.isNew) {
-            b.appendChild(subList("Partitions", node.partitions || [], (p) => `${p.mode} \u00b7 ${p.source_type}`));
+        if (node.type === "table" && (!node.isNew || newNodes("partition", node.key).length)) {
+            b.appendChild(subList("Partitions", [...(node.partitions || []), ...newNodes("partition", node.key)], (p) => `${p.mode} \u00b7 ${p.source_type}`));
         }
         if (node.type === "perspective" && node.counts) {
             const c = card("Members");
@@ -8509,17 +8833,15 @@ function render({ model, el }) {
             b.appendChild(c.el);
         }
         if (node.type === "role") roleCards(node, b, write);
-        if (["table", "column", "measure", "hierarchy"].includes(node.type) && (data.perspectives || []).length && !node.isNew) {
+        if (["table", "column", "measure", "hierarchy"].includes(node.type) && (data.perspectives || []).length) {
             b.appendChild(perspectivesCard(node, write));
         }
-        if (["table", "column", "measure", "hierarchy", "level"].includes(node.type) && (data.cultures || []).length && !node.isNew) {
+        if (["table", "column", "measure", "hierarchy", "level"].includes(node.type) && (data.cultures || []).length) {
             b.appendChild(translationsCard(node, write));
         }
-        if (!node.isNew) {
-            b.appendChild(kvCard("Annotations", node, "Annotations", jsonValue(node, "Annotations", {}), write));
-            const ext = node.extended_properties || {};
-            if (Object.keys(ext).length) b.appendChild(kvCard("Extended properties", node, "ExtendedProperties", ext, false));
-        }
+        b.appendChild(kvCard("Annotations", node, "Annotations", jsonValue(node, "Annotations", {}), write));
+        const ext = node.extended_properties || {};
+        if (Object.keys(ext).length) b.appendChild(kvCard("Extended properties", node, "ExtendedProperties", ext, false));
     }
 
     // ------------------------------------------------------------------
@@ -8899,31 +9221,70 @@ function render({ model, el }) {
             loadColumns(sel);
             paint();
         }
+        // The kernel works out how the tables read the source (the M query of
+        // each Import / DirectQuery partition, or the Direct Lake shared
+        // expression), so their partitions are staged with the tables.
+        let adding = false, addError = null;
         function add() {
-            if (!canAdd()) return;
+            if (!canAdd() || adding) return;
             const x = sourceKind === "existing" ? existingSource() : null;
             const items0 = items[itemsKey()] || [];
             const itemName = x ? x.itemName : ((items0.find((i) => i.id === itemId) || {}).name || "");
+            const base = {
+                kind: sourceKind, expressionName: x ? expressionName : "", sourceType: x ? x.itemType : sourceType,
+                workspaceId: x ? x.workspaceId : wsId, itemId: x ? x.itemId : itemId, itemName,
+            };
+            const list = [...selected.values()];
+            const planMode = addMode;
+            adding = true; addError = null;
+            paint();
+            request("add_table_partitions", { source: base, mode: planMode, tables: list.map((sel) => ({ schema: sel.schema, entity: sel.entity })) }, (res) => {
+                adding = false;
+                if (!res.ok) { addError = res.error || "The partitions of the new tables could not be prepared."; paint(); return; }
+                if (!m.overlay.isConnected || mode !== "write" || saving) return;
+                stageTables(base, planMode, list, res.data || {});
+            });
+        }
+        function stageTables(base, planMode, list, plan) {
             pushUndo("");
+            let expressionName = plan.expression_name || "";
+            if (planMode === "DirectLake" && !expressionName) {
+                // A new source: one new shared expression, reused when an
+                // identical one is already staged.
+                const text = String(plan.shared_expression || "");
+                const staged = staging.creates.find((c) => c.type === "expression" && String(c.props.Expression || "").trim() === text.trim());
+                if (staged) expressionName = staged.name;
+                else {
+                    const taken = [...(data.expressions || []), ...newNodes("expression", "")].map(effName);
+                    expressionName = uniqueName(plan.new_expression_name || "DatabaseQuery", taken);
+                    const eid = ++createSeq + "-" + Date.now().toString(36);
+                    staging.creates.push({ id: eid, type: "expression", parentKey: "", name: expressionName, props: { Expression: text } });
+                    expanded.add("folder:expressions");
+                }
+            }
             let first = "";
-            for (const sel of selected.values()) {
+            list.forEach((sel, i) => {
                 const id = ++createSeq + "-" + Date.now().toString(36);
-                const source = {
-                    kind: sourceKind, mode: addMode, schema: sel.schema, entity: sel.entity,
-                    expressionName: x ? expressionName : "", sourceType: x ? x.itemType : sourceType,
-                    workspaceId: x ? x.workspaceId : wsId, itemId: x ? x.itemId : itemId, itemName,
-                };
-                staging.creates.push({ id, type: "table", kind: "data", parentKey: "", name: sel.name.trim(), props: {}, source });
+                const tableName = sel.name.trim();
+                const source = Object.assign({}, base, { mode: planMode, schema: sel.schema, entity: sel.entity });
+                if (planMode === "DirectLake") source.expressionName = expressionName;
+                staging.creates.push({ id, type: "table", kind: "data", parentKey: "", name: tableName, props: {}, source });
+                const partition = planMode === "DirectLake"
+                    ? { kind: "entity", props: { "Source.EntityName": sel.entity, "Source.SchemaName": sel.schema, ExpressionSource: expressionName } }
+                    : { kind: "m", props: { Mode: planMode, Expression: String((plan.expressions || [])[i] || NEW_M_PARTITION) } };
+                staging.creates.push(Object.assign({ id: id + "-p", type: "partition", parentKey: "new:" + id, name: tableName, fromSource: true }, partition));
                 const names = [];
                 for (const col of sel.columns) {
-                    if (!sel.picked.has(col.name) || !usable(col)) continue;
+                    if (!sel.picked.has(col.name) || !(planMode !== "DirectLake" || col.modelType !== "Binary")) continue;
                     const name = uniqueName(col.name, names);
                     names.push(name);
                     staging.creates.push({ id: `${id}-c${names.length}`, type: "column", kind: "data", parentKey: "new:" + id, name,
                         fromSource: true, props: { SourceColumn: col.name, DataType: col.modelType || "String" } });
                 }
+                expanded.add("new:" + id);
+                expanded.add("new:" + id + "#partitions");
                 if (!first) first = "new:" + id;
-            }
+            });
             expanded.add("model");
             expanded.add("folder:tables");
             selectedKey = first;
@@ -8934,6 +9295,7 @@ function render({ model, el }) {
 
         const top = h("div", "slls-sx-addt-top");
         const panes = h("div", "slls-sx-addt-panes");
+        const notice = h("div", "slls-sx-addt-notice");
         const left = h("div", "slls-sx-addt-pane");
         const right = h("div", "slls-sx-addt-pane");
         panes.append(left, right);
@@ -8943,8 +9305,8 @@ function render({ model, el }) {
             clear(foot);
             const n = selected.size;
             const note = h("span", "slls-sx-addt-foot-note", n ? `${plural(n, "table")} selected \u00b7 staged until you save` : "");
-            addBtn = button("slls-sx-btn primary", n > 1 ? `Add ${n} tables` : "Add table", "plus", add);
-            addBtn.disabled = !canAdd();
+            addBtn = button("slls-sx-btn primary", adding ? "Preparing\u2026" : n > 1 ? `Add ${n} tables` : "Add table", adding ? "" : "plus", add);
+            addBtn.disabled = adding || !canAdd();
             foot.append(note, button("slls-sx-btn", "Cancel", "", () => m.close()), addBtn);
         }
         function paintTop() {
@@ -9114,7 +9476,9 @@ function render({ model, el }) {
                 if (addBtn) addBtn.disabled = true;
                 return;
             }
-            if (!top.isConnected) { clear(m.body); m.body.append(top, panes); }
+            if (!top.isConnected) { clear(m.body); m.body.append(top, notice, panes); }
+            clear(notice);
+            if (addError) notice.appendChild(toolNotice(false, addError, () => { addError = null; paint(); }));
             // Keep the focused filter / name box across repaints.
             const focused = m.body.contains(document.activeElement) && document.activeElement.matches("input[type=search]");
             const leftScroll = left.querySelector(".slls-sx-addt-list"), rightScroll = right.querySelector(".slls-sx-addt-list");
@@ -9349,16 +9713,33 @@ function render({ model, el }) {
         });
     }
     function toggleConvertToImport(node) { toggleOp(node, "convert_to_import"); }
+    // New relationships are named on save, so they can't be found before.
+    function canShowTmdl(node) { return !node.isNew || node.type !== "relationship"; }
+    // A new object by the names it has once the pending changes are applied.
+    function effectiveTarget(node) {
+        const t = { type: node.type, table: "", hierarchy: "", name: effName(node) };
+        if (node.type === "level") {
+            t.hierarchy = effName(node.parent);
+            t.table = node.parent && node.parent.parent ? effName(node.parent.parent) : node.table;
+        } else if (node.parent && node.parent.type === "table") t.table = effName(node.parent);
+        return t;
+    }
     function openTmdl(node) {
         const m = modal(`TMDL \u2014 ${objectLabel(node)}`, "file", { wide: true });
         loadingInto(m.body, "Serializing\u2026");
-        request("tmdl", { target: targetOf(node) }, (res) => {
+        // A new object only exists with the pending changes applied.
+        const payload = node.isNew ? { target: effectiveTarget(node), pending: savePayload() } : { target: targetOf(node) };
+        request("tmdl", payload, (res) => {
             if (!m.overlay.isConnected) return;
             if (!res.ok) { errorInto(m.body, res.error || "Could not serialize the object."); return; }
             clear(m.body);
             const data_ = res.data || {};
             const text = data_.text || "";
-            if (isDirty(node)) {
+            if (node.isNew) {
+                const note = h("div", "slls-sx-picker-note", "Not saved yet \u2014 the definition it will have, with the pending changes applied.");
+                note.style.margin = "0 0 8px";
+                m.body.appendChild(note);
+            } else if (isDirty(node)) {
                 const note = h("div", "slls-sx-code-error", "Showing the saved definition \u2014 pending changes are not included.");
                 note.style.margin = "0 0 8px";
                 m.body.appendChild(note);
@@ -9517,6 +9898,65 @@ function render({ model, el }) {
         return `M ${x1} ${ay} C ${c[0]} ${ay}, ${c[1]} ${by}, ${x2} ${by}`;
     }
 
+    // The model's dependencies come from the server, which doesn't know new
+    // (unsaved) objects: their DAX references are added to a copy of the graph.
+    function stagedDaxReferences(node) {
+        const texts = (node.expressions || []).filter((e) => e.lang === "dax").map((e) => String(value(node, e.prop) || "")).filter(Boolean);
+        if (!texts.length) return [];
+        const tables = [...(data.tables || []), ...newNodes("table", ""), ...newNodes("fieldParameter", "")].filter((t) => !isDeleted(t));
+        const tableNamed = (name) => tables.find((t) => ciEq(effName(t), name));
+        const columnsOf = (t) => [...(t.columns || []), ...newNodes("column", t.key)].filter((x) => !isDeleted(x));
+        const measures = tables.flatMap((t) => [...(t.measures || []), ...newNodes("measure", t.key)]).filter((x) => !isDeleted(x));
+        const functions = [...(data.functions || []), ...newNodes("function", "")].filter((x) => !isDeleted(x));
+        const home = node.type === "table" ? null : node.parent;
+        const refs = new Map();
+        for (const text of texts) {
+            const tokens = tokenizeDax(text);
+            tokens.forEach((tok, i) => {
+                let hit = null;
+                if (tok.type === "TABLE_COLUMN") {
+                    const at = tok.text.indexOf("[");
+                    const t = tableNamed(unquoteTable(tok.text.slice(0, at)));
+                    const name = tok.text.slice(at + 1, -1);
+                    if (t) hit = columnsOf(t).find((x) => ciEq(effName(x), name)) || measures.find((x) => ciEq(effName(x), name));
+                } else if (tok.type === "COLUMN") {
+                    const name = tok.text.slice(1, -1);
+                    hit = measures.find((x) => ciEq(effName(x), name))
+                        || (home && home.type === "table" ? columnsOf(home).find((x) => ciEq(effName(x), name)) : null);
+                } else if (tok.type === "IDENTIFIER" || tok.type === "QUOTED_IDENTIFIER") {
+                    const next = nextSignificant(tokens, i + 1);
+                    if (tok.type === "IDENTIFIER" && next && next.type === "LPAREN") hit = functions.find((x) => ciEq(effName(x), tok.text));
+                    else hit = tableNamed(unquoteTable(tok.text));
+                }
+                if (hit && hit.key !== node.key) refs.set(hit.key, hit);
+            });
+        }
+        return [...refs.values()];
+    }
+    function withStagedDependencies(g) {
+        const sources = staging.creates.filter((c) => ["table", "fieldParameter", "column", "measure", "calculationItem", "function"].includes(c.type))
+            .map((c) => getNode("new:" + c.id)).filter((n) => n && !isDeleted(n));
+        if (!sources.length) return g;
+        const forward = new Map([...g.forward].map(([k, v]) => [k, v.slice()]));
+        const reverse = new Map([...g.reverse].map(([k, v]) => [k, v.slice()]));
+        const indexOf = (n) => {
+            if (!g.byKey.has(n.key)) {
+                g.nodes.push({ key: n.key, type: n.type, table: n.table || "", name: effName(n) });
+                g.byKey.set(n.key, g.nodes.length - 1);
+            }
+            return g.byKey.get(n.key);
+        };
+        const link = (map, a, b) => { if (!map.has(a)) map.set(a, []); if (!map.get(a).includes(b)) map.get(a).push(b); };
+        for (const src of sources) {
+            const a = indexOf(src);
+            for (const ref of stagedDaxReferences(src)) {
+                const b = indexOf(ref);
+                link(forward, a, b);
+                link(reverse, b, a);
+            }
+        }
+        return { nodes: g.nodes, byKey: g.byKey, forward, reverse };
+    }
     function openDependencies(node) {
         let rootKey = node.key;
         let direction = "depends_on";
@@ -9707,7 +10147,7 @@ function render({ model, el }) {
         loadDependencyGraph((g, error) => {
             if (!m.overlay.isConnected) return;
             if (error) { errorInto(m.body, error); return; }
-            graph = { nodes: g.nodes.map((n) => Object.assign({}, n)), byKey: new Map(g.byKey), forward: g.forward, reverse: g.reverse };
+            graph = withStagedDependencies({ nodes: g.nodes.map((n) => Object.assign({}, n)), byKey: new Map(g.byKey), forward: g.forward, reverse: g.reverse });
             draw();
         });
     }
@@ -16040,6 +16480,79 @@ def _props(obj, obj_type: str, specs, ctx: dict) -> Tuple[dict, list]:
     return values, absent
 
 
+def _new_object_templates(ctx: dict) -> Dict[str, dict]:
+    """
+    The properties of new objects, from fresh TOM objects of each kind: their
+    default values and the editable properties they don't support (as for
+    saved objects), so a new object shows the same properties.
+    """
+
+    import Microsoft.AnalysisServices.Tabular as TOM
+
+    def _partition(source):
+        def make():
+            partition = TOM.Partition()
+            partition.Source = getattr(TOM, source)()
+            return partition
+
+        return make
+
+    def _calculation_group():
+        table = TOM.Table()
+        table.CalculationGroup = TOM.CalculationGroup()
+        return table
+
+    def _expression():
+        expression = TOM.NamedExpression()
+        expression.Kind = TOM.ExpressionKind.M
+        return expression
+
+    kinds = {
+        "table": ("table", _TABLE_SPECS, lambda: TOM.Table()),
+        "table:calculation_group": ("table", _TABLE_SPECS, _calculation_group),
+        "column:data": ("column", _COLUMN_SPECS, lambda: TOM.DataColumn()),
+        "column:calculated": ("column", _COLUMN_SPECS, lambda: TOM.CalculatedColumn()),
+        "column:calculatedTable": (
+            "column",
+            _COLUMN_SPECS,
+            lambda: TOM.CalculatedTableColumn(),
+        ),
+        "measure": ("measure", _MEASURE_SPECS, lambda: TOM.Measure()),
+        "hierarchy": ("hierarchy", _HIERARCHY_SPECS, lambda: TOM.Hierarchy()),
+        "level": ("level", _LEVEL_SPECS, lambda: TOM.Level()),
+        "calculationItem": (
+            "calculationItem",
+            _CALCULATION_ITEM_SPECS,
+            lambda: TOM.CalculationItem(),
+        ),
+        "partition:m": ("partition", _PARTITION_SPECS, _partition("MPartitionSource")),
+        "partition:entity": (
+            "partition",
+            _PARTITION_SPECS,
+            _partition("EntityPartitionSource"),
+        ),
+        "relationship": (
+            "relationship",
+            _RELATIONSHIP_SPECS,
+            lambda: TOM.SingleColumnRelationship(),
+        ),
+        "expression": ("expression", _EXPRESSION_SPECS, _expression),
+        "function": ("function", _FUNCTION_SPECS, lambda: TOM.Function()),
+        "perspective": ("perspective", _PERSPECTIVE_SPECS, lambda: TOM.Perspective()),
+        "role": ("role", _ROLE_SPECS, lambda: TOM.ModelRole()),
+        "culture": ("culture", _CULTURE_SPECS, lambda: TOM.Culture()),
+    }
+    templates = {}
+    for kind, (obj_type, specs, make) in kinds.items():
+        try:
+            values, absent = _props(make(), obj_type, specs, ctx)
+        except Exception:
+            # e.g. an object type the installed TOM library doesn't have.
+            continue
+        templates[kind] = {"type": obj_type, "v": values, "x": absent}
+    return templates
+
+
 def _spec_payload(registry: Dict[str, dict]) -> Dict[str, list]:
     """The per-type property specs as sent to the frontend."""
 
@@ -16438,8 +16951,13 @@ def _model_payload(tom) -> dict:
     except Exception:
         compatibility_level = 0
 
+    # Registered before the specs are sent: they fill in the property metadata
+    # of object types the model has none of.
+    templates = _new_object_templates(ctx)
+
     return {
         "model": model_node,
+        "templates": templates,
         "tables": tables,
         "relationships": relationships,
         "expressions": expressions,
@@ -17068,114 +17586,134 @@ def _new_calculated_table(model, name: str, expression: str):
     return table
 
 
-def _source_table_expression(model, source: dict):
+def _use_v3_data_sources(model) -> None:
+    """Direct Lake entity partitions need the V3 data source version."""
+
+    import Microsoft.AnalysisServices.Tabular as TOM
+
+    try:
+        v3 = TOM.PowerBIDataSourceVersion.PowerBI_V3
+        if model.DefaultPowerBIDataSourceVersion != v3:
+            model.DefaultPowerBIDataSourceVersion = v3
+    except AttributeError:
+        pass
+
+
+def _entity_partition_source(model, props: dict):
     """
-    The shared expression a new Direct Lake table reads from: an existing
-    one, or one for a new source (reusing an identical expression).
+    A Direct Lake partition's source from the staged entity name, schema and
+    shared expression (popped from ``props``).
     """
 
     import Microsoft.AnalysisServices.Tabular as TOM
-    from sempy_labs.directlake._generate_shared_expression import (
-        generate_shared_expression,
-    )
 
-    if source.get("kind") == "existing":
-        name = str(source.get("expressionName") or "")
-        if not model.Expressions.ContainsName(name):
-            raise ValueError(f"The '{name}' source expression was not found.")
-        return model.Expressions[name]
-    item_type = str(source.get("sourceType") or "Lakehouse")
-    item_id = str(source.get("itemId") or "")
-    workspace_id = str(source.get("workspaceId") or "")
-    if not item_id or not workspace_id:
-        raise ValueError("Choose the source workspace and item of the new table.")
-    text = generate_shared_expression(
-        item=item_id,
-        item_type=item_type,
-        workspace=workspace_id,
-        use_sql_endpoint=False,
-    )
-    for existing in model.Expressions:
-        if str(existing.Expression or "").strip() == str(text).strip():
-            return existing
-    expression = TOM.NamedExpression()
-    label = re.sub(r"[^\w ]+", "", str(source.get("itemName") or item_type)).strip()
-    expression.Name = _unique_name(
-        f"DL_{label or item_type}", model.Expressions.ContainsName
-    )
-    expression.Kind = TOM.ExpressionKind.M
-    expression.Expression = text
-    _new_lineage_tag(expression)
-    model.Expressions.Add(expression)
-    return expression
+    entity = str(props.pop("Source.EntityName", "") or "").strip()
+    schema = str(props.pop("Source.SchemaName", "") or "").strip()
+    expression = str(props.pop("ExpressionSource", "") or "")
+    if not entity:
+        raise ValueError("A Direct Lake partition needs an entity (source table).")
+    if not model.Expressions.ContainsName(expression):
+        raise ValueError(f"The '{expression}' source expression was not found.")
+    _use_v3_data_sources(model)
+    source = TOM.EntityPartitionSource()
+    source.EntityName = entity
+    if schema:
+        source.SchemaName = schema
+    source.ExpressionSource = model.Expressions[expression]
+    return source
 
 
-def _new_source_table(tom, name: str, source: dict):
+def _source_table_plan(tom, source: dict, mode: str, tables: list) -> dict:
     """
-    Adds a table reading a source table (of a lakehouse, warehouse, ...) in
-    Direct Lake, Import or DirectQuery mode. Its columns are staged as new
-    data columns of the table.
+    How new tables read their source, so their partitions can be staged:
+    the M query of each Import / DirectQuery partition, or the shared
+    expression of the Direct Lake partitions (an existing one, or the text
+    and a suggested name of a new one).
     """
-
-    import Microsoft.AnalysisServices.Tabular as TOM
 
     model = tom.model
-    mode = str(source.get("mode") or "DirectLake")
+    tables = [dict(t or {}) for t in tables]
+    existing = source.get("kind") == "existing"
+    expression_name = str(source.get("expressionName") or "")
+    if existing and not model.Expressions.ContainsName(expression_name):
+        raise ValueError(f"The '{expression_name}' source expression was not found.")
+    if mode == "DirectLake":
+        if existing:
+            return {"expression_name": expression_name}
+        from sempy_labs.directlake._generate_shared_expression import (
+            generate_shared_expression,
+        )
+
+        item_type = str(source.get("sourceType") or "Lakehouse")
+        item_id = str(source.get("itemId") or "")
+        workspace_id = str(source.get("workspaceId") or "")
+        if not item_id or not workspace_id:
+            raise ValueError("Choose the source workspace and item of the new tables.")
+        text = str(
+            generate_shared_expression(
+                item=item_id,
+                item_type=item_type,
+                workspace=workspace_id,
+                use_sql_endpoint=False,
+            )
+        )
+        for expression in model.Expressions:
+            if str(expression.Expression or "").strip() == text.strip():
+                return {"expression_name": str(expression.Name)}
+        label = re.sub(r"[^\w ]+", "", str(source.get("itemName") or "")).strip()
+        return {
+            "expression_name": "",
+            "new_expression_name": _unique_name(
+                f"DL_{label or item_type}", model.Expressions.ContainsName
+            ),
+            "shared_expression": text,
+        }
+    if existing:
+        # The model source's item, read in import mode.
+        coords = next(
+            (
+                s
+                for s in tom.get_direct_lake_sources()
+                if s.get("expressionName") == expression_name
+            ),
+            {},
+        )
+        shared = str(model.Expressions[expression_name].Expression or "")
+    else:
+        coords = {
+            "workspaceId": source.get("workspaceId"),
+            "itemId": source.get("itemId"),
+            "itemType": source.get("sourceType") or "Lakehouse",
+        }
+        shared = ""
+    return {
+        "expressions": [
+            _import_partition_expression(
+                coords,
+                shared,
+                str(t.get("schema") or ""),
+                str(t.get("entity") or ""),
+            )
+            for t in tables
+        ]
+    }
+
+
+def _new_source_table(model, name: str, source: dict):
+    """
+    Adds a table reading a source table (of a lakehouse, warehouse, ...); its
+    partition and columns are staged as new objects of the table.
+    """
+
+    import Microsoft.AnalysisServices.Tabular as TOM
+
     schema = str(source.get("schema") or "").strip()
     entity = str(source.get("entity") or "").strip()
-    if not entity:
-        raise ValueError(f"The '{name}' table needs a source table.")
     table = TOM.Table()
     table.Name = name
     _new_lineage_tag(table)
-    table.SourceLineageTag = f"[{schema or 'dbo'}].[{entity}]"
-    partition = TOM.Partition()
-    partition.Name = name
-    if mode == "DirectLake":
-        try:
-            v3 = TOM.PowerBIDataSourceVersion.PowerBI_V3
-            if model.DefaultPowerBIDataSourceVersion != v3:
-                model.DefaultPowerBIDataSourceVersion = v3
-        except AttributeError:
-            pass
-        entity_source = TOM.EntityPartitionSource()
-        entity_source.EntityName = entity
-        entity_source.ExpressionSource = _source_table_expression(model, source)
-        if schema:
-            entity_source.SchemaName = schema
-        partition.Source = entity_source
-        partition.Mode = TOM.ModeType.DirectLake
-    else:
-        if source.get("kind") == "existing":
-            # The existing Direct Lake source's item, read in import mode.
-            expression_name = str(source.get("expressionName") or "")
-            coords = next(
-                (
-                    s
-                    for s in tom.get_direct_lake_sources()
-                    if s.get("expressionName") == expression_name
-                ),
-                {},
-            )
-            shared = ""
-            if model.Expressions.ContainsName(expression_name):
-                shared = str(model.Expressions[expression_name].Expression or "")
-        else:
-            coords = {
-                "workspaceId": source.get("workspaceId"),
-                "itemId": source.get("itemId"),
-                "itemType": source.get("sourceType") or "Lakehouse",
-            }
-            shared = ""
-        m_source = TOM.MPartitionSource()
-        m_source.Expression = _import_partition_expression(
-            coords, shared, schema, entity
-        )
-        partition.Source = m_source
-        partition.Mode = (
-            TOM.ModeType.DirectQuery if mode == "DirectQuery" else TOM.ModeType.Import
-        )
-    table.Partitions.Add(partition)
+    if entity:
+        table.SourceLineageTag = f"[{schema or 'dbo'}].[{entity}]"
     model.Tables.Add(table)
     return table
 
@@ -17226,6 +17764,20 @@ def _create_object(tom, spec: dict):
         obj.Expression = ""
         _new_lineage_tag(obj)
         _table().Measures.Add(obj)
+    elif obj_type == "column" and spec.get("kind") == "calculatedTable":
+        table = _table()
+        if not any(str(p.SourceType) == "Calculated" for p in table.Partitions):
+            raise ValueError(f"The '{table_name}' table is not a calculated table.")
+        obj = TOM.CalculatedTableColumn()
+        obj.Name = name
+        # The column of the table expression's result it maps to; its data
+        # type is inferred from the expression.
+        obj.SourceColumn = f"[{name}]"
+        obj.IsNameInferred = False
+        # A data type chosen for it is kept; otherwise it is inferred.
+        obj.IsDataTypeInferred = "DataType" not in props
+        _new_lineage_tag(obj)
+        table.Columns.Add(obj)
     elif obj_type == "column":
         if spec.get("kind") == "data":
             obj = TOM.DataColumn()
@@ -17246,30 +17798,50 @@ def _create_object(tom, spec: dict):
 
             _set_expression_context(model, obj, "UserContext")
     elif obj_type == "hierarchy":
-        table = _table()
-        # A hierarchy needs a level, so it starts with the table's first column.
-        seed = next((c for c in table.Columns if str(c.Type) != "RowNumber"), None)
-        if seed is None:
-            raise ValueError(f"The '{table_name}' table has no column for a level.")
+        # Its levels are staged as new levels (see _apply_changes for one
+        # without any).
         obj = TOM.Hierarchy()
         obj.Name = name
         _new_lineage_tag(obj)
-        level = TOM.Level()
-        level.Name = str(seed.Name)
-        level.Ordinal = 0
-        level.Column = seed
-        _new_lineage_tag(level)
-        obj.Levels.Add(level)
-        table.Hierarchies.Add(obj)
+        _table().Hierarchies.Add(obj)
+    elif obj_type == "level":
+        table = _table()
+        hierarchy_name = str(spec.get("hierarchy") or "")
+        if not table.Hierarchies.ContainsName(hierarchy_name):
+            raise ValueError(
+                f"The '{table_name}'[{hierarchy_name}] hierarchy was not found."
+            )
+        hierarchy = table.Hierarchies[hierarchy_name]
+        column_name = str(props.pop("Column", "") or "")
+        if not table.Columns.ContainsName(column_name):
+            raise ValueError(f"The '{table_name}'[{column_name}] column was not found.")
+        if hierarchy.Levels.ContainsName(name):
+            raise ValueError(
+                f"The '{table_name}'[{hierarchy_name}] hierarchy already has a "
+                f"'{name}' level."
+            )
+        obj = TOM.Level()
+        obj.Name = name
+        obj.Column = table.Columns[column_name]
+        ordinal = props.pop("Ordinal", None)
+        obj.Ordinal = int(ordinal) if ordinal is not None else hierarchy.Levels.Count
+        _new_lineage_tag(obj)
+        hierarchy.Levels.Add(obj)
     elif obj_type == "partition":
+        table = _table()
         obj = TOM.Partition()
         obj.Name = name
-        obj.Mode = TOM.ModeType.Import
-        source = TOM.MPartitionSource()
-        source.Expression = _NEW_M_PARTITION
-        obj.Source = source
+        if spec.get("kind") == "entity":
+            obj.Source = _entity_partition_source(model, props)
+            obj.Mode = TOM.ModeType.DirectLake
+            props.pop("Mode", None)
+        else:
+            obj.Mode = TOM.ModeType.Import
+            source = TOM.MPartitionSource()
+            source.Expression = _NEW_M_PARTITION
+            obj.Source = source
         _new_lineage_tag(obj)
-        _table().Partitions.Add(obj)
+        table.Partitions.Add(obj)
     elif obj_type == "calculationItem":
         table = _table()
         if table.CalculationGroup is None:
@@ -17287,7 +17859,7 @@ def _create_object(tom, spec: dict):
                 model, name, str(props.pop("Expression", "") or "")
             )
         elif kind == "data":
-            obj = _new_source_table(tom, name, dict(spec.get("source") or {}))
+            obj = _new_source_table(model, name, dict(spec.get("source") or {}))
         else:
             obj = _new_calculation_group(model, name)
     elif obj_type == "fieldParameter":
@@ -17457,6 +18029,37 @@ def _detach_metadata(model, obj) -> None:
             members = getattr(tables[obj.Table.Name], member_types[obj_type][0])
             if members.ContainsName(obj.Name):
                 members.Remove(members[obj.Name])
+
+
+def _seed_level(table, hierarchy) -> None:
+    """A hierarchy needs a level: it starts with its table's first column."""
+
+    import Microsoft.AnalysisServices.Tabular as TOM
+
+    seed = next((c for c in table.Columns if str(c.Type) != "RowNumber"), None)
+    if seed is None:
+        raise ValueError(f"The '{table.Name}' table has no column for a level.")
+    level = TOM.Level()
+    level.Name = str(seed.Name)
+    level.Ordinal = 0
+    level.Column = seed
+    _new_lineage_tag(level)
+    hierarchy.Levels.Add(level)
+
+
+def _renumber_levels(hierarchies) -> None:
+    """Numbers the levels of hierarchies 0, 1, ... in their (staged) order."""
+
+    seen = set()
+    for hierarchy in hierarchies:
+        if id(hierarchy) in seen:
+            continue
+        seen.add(id(hierarchy))
+        ordered = sorted(
+            enumerate(hierarchy.Levels), key=lambda pair: (pair[1].Ordinal, pair[0])
+        )
+        for ordinal, (_, level) in enumerate(ordered):
+            level.Ordinal = ordinal
 
 
 def _remove_level(model, hierarchy, level) -> None:
@@ -17819,9 +18422,28 @@ def _apply_changes(tom, creates: list, edits: list, ops: list) -> int:
 
     model = tom.model
     try:
+
+        def _hierarchy(table: str, name: str):
+            table = model.Tables[table]
+            return table, table.Hierarchies[name]
+
+        # Hierarchies whose levels are added or reordered: (table, hierarchy).
+        hierarchies = []
         for spec in creates:
-            _create_object(tom, spec)
+            created = _create_object(tom, spec)
+            if spec.get("type") == "hierarchy":
+                hierarchies.append((model.Tables[spec["table"]], created))
+            elif spec.get("type") == "level":
+                hierarchies.append(_hierarchy(spec["table"], spec["hierarchy"]))
+        for table, hierarchy in hierarchies:
+            if hierarchy.Levels.Count == 0:
+                _seed_level(table, hierarchy)
         resolved_edits = [(_resolve_object(model, e["target"]), e) for e in edits]
+        hierarchies += [
+            _hierarchy(e["target"]["table"], e["target"]["hierarchy"])
+            for _, e in resolved_edits
+            if e["property"] == "Ordinal" and e["target"].get("type") == "level"
+        ]
         resolved_ops = [(_resolve_object(model, o["target"]), o) for o in ops]
         # Columns a sync removes are resolved by their saved names as well.
         sync_removals = {
@@ -17844,6 +18466,7 @@ def _apply_changes(tom, creates: list, edits: list, ops: list) -> int:
                 raise ValueError(
                     f"Could not set '{edit['property']}' on {label}: {e}"
                 ) from e
+        _renumber_levels([hierarchy for _, hierarchy in hierarchies])
         for obj, op in resolved_ops:
             if op.get("op") == "duplicate":
                 _duplicate_object(model, obj)
@@ -21355,6 +21978,7 @@ _BACKGROUND_ACTIONS = (
     "dl_source_expression",
     "dl_sync_columns",
     "add_table_sources",
+    "add_table_partitions",
     "source_tables",
     "source_columns",
     "check_errors",
@@ -21702,7 +22326,13 @@ def semantic_explorer(
     Lake, Import or DirectQuery mode, with the chosen columns; a new
     calculated table is calculated when it is saved. Calculated columns added
     to Direct Lake tables (a preview feature) use the 'UserContext' expression
-    context, which raises the model to compatibility level 1705 if needed. Adding a DAX function
+    context, which raises the model to compatibility level 1705 if needed.
+    Calculated tables can get calculated table columns (columns of the table
+    expression's result). Columns are added to a hierarchy of their table by
+    dragging them onto it in the model view (or right-click > Add to
+    hierarchy), levels are reordered by dragging them, and a new hierarchy
+    can be created from one or more selected columns of a table (right-click
+    > Create hierarchy). Adding a DAX function
     to a model below compatibility level 1702 upgrades it on Save, once
     confirmed. Role members are entered as user principal names (e.g.
     user@contoso.com) separated by ";", and are validated as they are added. In
@@ -22581,7 +23211,29 @@ def semantic_explorer(
                     workspace=ctx["workspace_id"],
                     readonly=True,
                 ) as tom:
-                    text, language = _object_tmdl(tom.model, data.get("target") or {})
+                    pending = data.get("pending")
+                    if pending:
+                        # A new object: the staged changes are applied in
+                        # memory (a read-only connection never saves them).
+                        try:
+                            _apply_changes(
+                                tom,
+                                list(pending.get("creates") or []),
+                                list(pending.get("edits") or []),
+                                list(pending.get("ops") or []),
+                            )
+                            text, language = _object_tmdl(
+                                tom.model, data.get("target") or {}
+                            )
+                        finally:
+                            try:
+                                tom.model.UndoLocalChanges()
+                            except Exception:
+                                pass
+                    else:
+                        text, language = _object_tmdl(
+                            tom.model, data.get("target") or {}
+                        )
                 _reply(data, True, {"text": text, "language": language})
             elif action == "vertipaq":
                 state = _vertipaq_state(
@@ -22713,6 +23365,19 @@ def semantic_explorer(
                     True,
                     {"sources": sources, "source_types": list(_SOURCE_TYPES)},
                 )
+            elif action == "add_table_partitions":
+                with connect_semantic_model(
+                    dataset=ctx["dataset_id"],
+                    workspace=ctx["workspace_id"],
+                    readonly=True,
+                ) as tom:
+                    plan = _source_table_plan(
+                        tom,
+                        dict(data.get("source") or {}),
+                        str(data.get("mode") or "DirectLake"),
+                        list(data.get("tables") or []),
+                    )
+                _reply(data, True, plan)
             elif action == "source_tables":
                 from sempy_labs.semantic_model._direct_lake_manager import (
                     _list_source_tables,
