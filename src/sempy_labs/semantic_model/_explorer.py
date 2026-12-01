@@ -513,7 +513,8 @@ pre.slls-sx-dialect {
 .slls-sx-lv-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .slls-sx-lv-host > .slls-lv { flex: 1 1 auto; }
 .slls-sx-modal.slls-sx-fuo-dialog { width: min(560px, 100%); }
-.slls-sx-modal .slls-sx-dlmig-body { padding: 0; overflow: auto; }
+/* Scrolls as a whole (the shared tool body clips its content). */
+.slls-sx-modal .slls-sx-tool-body.slls-sx-dlmig-body { display: block; padding: 0; overflow: auto; }
 .slls-sx-fuo-dialog > .slls-sx-modal-head { display: none; }
 .slls-sx-fuo-dialog > .slls-sx-modal-body { padding: 0; }
 .slls-sx-rm-label svg { width: 13px; height: 13px; }

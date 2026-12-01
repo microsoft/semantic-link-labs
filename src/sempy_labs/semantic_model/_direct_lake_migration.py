@@ -3458,7 +3458,44 @@ from sempy_labs._ui_components import (  # noqa: E402
 
 _WIDGET_CSS += """
 /* Embedded in a host tool's window (see the "embedded" model key). */
-.slls-mdl.slls-mdl-embedded { max-width: none; border: none; border-radius: 0; box-shadow: none; padding: 18px 20px; }
+.slls-mdl.slls-mdl-embedded { max-width: none; border: none; border-radius: 0; box-shadow: none; padding: 14px 18px 0; }
+/* The window scrolls; the step's buttons stay in view at its bottom edge. */
+.slls-mdl-embedded .slls-mdl-footer {
+    position: sticky; bottom: 0; z-index: 5; margin: 14px -18px 0; padding: 10px 18px;
+    background: var(--slls-bg-solid); border-top: 1px solid var(--slls-border);
+}
+.slls-mdl-embedded .slls-mdl-body { min-height: 160px; }
+.slls-mdl-embedded .slls-mdl-header { margin-bottom: 12px; }
+.slls-mdl-embedded .slls-mdl-steps { margin-bottom: 12px; }
+/* Compact analysis: smaller stat cards and result panels show more at once. */
+.slls-mdl-embedded .slls-mdl-stats { gap: 8px; margin-bottom: 10px; }
+.slls-mdl-embedded .slls-mdl-stat { padding: 7px 12px; gap: 1px; }
+.slls-mdl-embedded .slls-mdl-stat-label { font-size: 10px; }
+.slls-mdl-embedded .slls-mdl-stat-value { font-size: 18px; line-height: 1.2; }
+.slls-mdl-embedded .slls-mdl-link { font-size: 12.5px; margin-bottom: 8px; }
+.slls-mdl-embedded .slls-mdl-lead { font-size: 12.5px; margin: 12px 0 6px; }
+.slls-mdl-embedded .slls-mdl-change { padding: 7px 12px; margin-bottom: 6px; }
+.slls-mdl-embedded .slls-mdl-change-head { gap: 8px; margin-bottom: 2px; }
+.slls-mdl-embedded .slls-mdl-change-title { font-size: 13px; }
+.slls-mdl-embedded .slls-mdl-change-detail { font-size: 12px; line-height: 1.4; }
+.slls-mdl-embedded .slls-mdl-chip { padding: 1px 8px; font-size: 10.5px; }
+.slls-mdl-embedded .slls-mdl-removed { font-size: 12px; margin-top: 4px; gap: 4px; }
+.slls-mdl-embedded .slls-mdl-details { margin-top: 4px; }
+.slls-mdl-embedded .slls-mdl-details > summary { font-size: 12px; }
+.slls-mdl-embedded .slls-mdl-details .slls-mdl-code { margin-top: 6px; }
+.slls-mdl-embedded .slls-mdl-code { padding: 8px 12px; font-size: 11.5px; max-height: 220px; margin-bottom: 8px; }
+.slls-mdl-embedded .slls-mdl-cat { margin-bottom: 6px; }
+.slls-mdl-embedded .slls-mdl-cat > summary { padding: 6px 12px; font-size: 12.5px; }
+.slls-mdl-embedded .slls-mdl-group-item { padding: 5px 12px; gap: 0; }
+.slls-mdl-embedded .slls-mdl-group-item .slls-mdl-obj { font-size: 12.5px; }
+.slls-mdl-embedded .slls-mdl-group-item .slls-mdl-reason { font-size: 11px; }
+.slls-mdl-embedded .slls-mdl-note { padding: 8px 12px; margin-bottom: 8px; font-size: 12px; }
+.slls-mdl-embedded .slls-mdl-note a { color: var(--slls-accent); }
+.slls-mdl-embedded .slls-mdl-group { margin-bottom: 8px; }
+.slls-mdl-embedded .slls-mdl-group-head { padding: 6px 12px; }
+.slls-mdl-embedded .slls-mdl-radio { padding: 8px 12px; margin-bottom: 6px; }
+.slls-mdl-embedded .slls-mdl-field { margin-bottom: 10px; }
+.slls-mdl-embedded .slls-mdl-map { padding: 8px 12px; }
 """
 _WIDGET_CSS += _UI_SEARCH_SELECT_CSS + _ui_scoped_button_press_css(".slls-mdl")
 
