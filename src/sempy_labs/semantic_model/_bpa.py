@@ -654,6 +654,7 @@ function render({ model, el }) {
     // Icons injected from sempy_labs._ui_components.ICONS (single source of truth).
     const ICON = {
         shield: `__SLLS_ICON_SHIELD_CHECK__`,
+        bpa: `__SLLS_ICON_BEST_PRACTICE_ANALYZER__`,
         globe: `__SLLS_ICON_GLOBE__`,
         sun: `__SLLS_ICON_SUN__`,
         moon: `__SLLS_ICON_MOON__`,
@@ -1171,7 +1172,7 @@ function render({ model, el }) {
     header.className = "slls-bpa-header";
     root.appendChild(header);
 
-    header.appendChild(iconSpan(ICON.shield, "slls-bpa-title-icon"));
+    header.appendChild(iconSpan(ICON.bpa, "slls-bpa-title-icon"));
 
     const titleWrap = document.createElement("div");
     titleWrap.className = "slls-bpa-titlewrap";
@@ -1642,7 +1643,7 @@ function render({ model, el }) {
     if (EMBEDDED) {
         const start = document.createElement("div");
         start.className = "slls-bpa-embedded-start";
-        start.appendChild(iconSpan(ICON.shield, "slls-bpa-embedded-start-icon"));
+        start.appendChild(iconSpan(ICON.bpa, "slls-bpa-embedded-start-icon"));
         const text = document.createElement("div");
         text.textContent = "Run the Best Practice Analyzer on this model.";
         start.appendChild(text);
@@ -4021,6 +4022,9 @@ _WIDGET_JS = (
         ),
     )
     .replace("__SLLS_ICON_SHIELD_CHECK__", _UI_ICONS["shield_check"])
+    .replace(
+        "__SLLS_ICON_BEST_PRACTICE_ANALYZER__", _UI_ICONS["best_practice_analyzer"]
+    )
     .replace("__SLLS_ICON_GLOBE__", _UI_ICONS["globe"])
     .replace("__SLLS_ICON_SUN__", _UI_ICONS["sun"])
     .replace("__SLLS_ICON_MOON__", _UI_ICONS["moon"])

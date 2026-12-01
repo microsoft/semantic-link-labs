@@ -1140,14 +1140,28 @@ ICONS: dict[str, str] = {
         '<path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>'
         '<path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>'
     ),
-    # A cube: a semantic model.
+    # A cube drawn as a small network: three related nodes on its outline,
+    # joined to a central hub.
     "semantic_model": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-        'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
+        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
         'aria-hidden="true">'
-        '<path d="M12 2.6 20.4 7.3v9.4L12 21.4l-8.4-4.7V7.3Z"/>'
-        '<path d="M3.6 7.3 12 12l8.4-4.7"/>'
-        '<path d="M12 12v9.4"/></svg>'
+        '<path d="M19.62 9.85L19.62 15.8L14.47 18.78M9.53 18.78L4.38 15.8L4.38 9.85M6.85 5.57L12 2.6L17.15 5.58"/>'
+        '<path d="M9.36 9.88L6.85 8.42M14.64 9.88L17.15 8.43M12 14.45L12 17.35"/>'
+        '<circle cx="19.62" cy="7" r="2.1"/>'
+        '<circle cx="12" cy="20.2" r="2.1"/>'
+        '<circle cx="4.38" cy="7" r="2.1"/>'
+        '<circle cx="12" cy="11.4" r="2.3" fill="currentColor" stroke="none"/></svg>'
+    ),
+    # A scalloped seal with a check mark: the Best Practice Analyzer.
+    "best_practice_analyzer": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M15.21 4.24A3.47 3.47 0 0 1 19.76 8.79A3.47 3.47 0 0 1 19.76 15.21'
+        "A3.47 3.47 0 0 1 15.21 19.76A3.47 3.47 0 0 1 8.79 19.76A3.47 3.47 0 0 1 4.24 15.21"
+        'A3.47 3.47 0 0 1 4.24 8.79A3.47 3.47 0 0 1 8.79 4.24A3.47 3.47 0 0 1 15.21 4.24Z"/>'
+        '<path d="m8.6 12.2 2.4 2.4 4.6-4.9"/></svg>'
     ),
     # Connected nodes in a frame: the datasets, relationships and metrics a
     # semantic view defines.

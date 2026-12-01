@@ -2669,7 +2669,10 @@ function render({ model, el }) {
                 s.disabled = !count || !!busy || saving;
                 group.append(u, r, s);
             }
-            const hist = button("slls-sx-btn icon", "", "history", openHistory, "Change history");
+            const pending = pendingCount();
+            const hist = button("slls-sx-btn icon slls-sx-histbtn", "", "history", openHistory,
+                pending ? `Change history \u2014 ${plural(pending, "pending change")}` : "Change history");
+            if (pending) hist.appendChild(h("span", "count", pending > 99 ? "99+" : String(pending)));
             group.appendChild(hist);
             header.appendChild(group);
             const errs = (data.errors || []).length;
@@ -6952,7 +6955,7 @@ function render({ model, el }) {
         const close = () => { bpaOpen = false; renderBody(); };
         if (bpaCollapsed) {
             const strip = h("div", "slls-sx-rm-strip");
-            const icon = iconEl("shield_check");
+            const icon = iconEl("best_practice_analyzer");
             icon.title = "Best practice analyzer";
             strip.append(icon,
                 button("slls-sx-iconbtn slls-sx-flip", "", "panel_expand", () => { bpaCollapsed = false; renderBpaPane(); }, "Expand Best practice analyzer"),
@@ -6962,7 +6965,7 @@ function render({ model, el }) {
             const head = h("div", "slls-sx-pane-head");
             const label = h("span", "slls-sx-pane-label slls-sx-rm-label");
             label.title = "Best practice analyzer";
-            label.append(iconEl("shield_check", ""), h("span", "slls-sx-bpa-label-text", "Best practice analyzer"));
+            label.append(iconEl("best_practice_analyzer", ""), h("span", "slls-sx-bpa-label-text", "Best practice analyzer"));
             const tools = h("div", "slls-sx-pane-tools");
             tools.append(bpaToolbar,
                 button("slls-sx-iconbtn slls-sx-flip", "", "panel_collapse", () => { bpaCollapsed = true; renderBpaPane(); }, "Collapse Best practice analyzer"),
@@ -8734,7 +8737,7 @@ function render({ model, el }) {
     // ------------------------------------------------------------------
     const TOOLS = [
         { label: "Backup, copy, restore", icon: "database_backup", open: () => openBackupRestore() },
-        { label: "Best practice analyzer", icon: "shield_check", open: () => openBpaSidebar() },
+        { label: "Best practice analyzer", icon: "best_practice_analyzer", open: () => openBpaSidebar() },
         { label: "Create .vpax file", icon: "file_box", open: () => openCreateVpax() },
         { label: "Data dictionary", icon: "book", open: () => openDataDictionary() },
         { label: "DAXLib package manager", icon: "package", open: () => openDaxLibManager() },
@@ -14589,7 +14592,7 @@ _EXPLORER_ICON_NAMES = (
     "more", "arrow_up", "arrow_down", "external_link", "info", "package", "calendar",
     "download", "check_circle", "arrow_left", "network", "key_round", "focus", "lightbulb",
     "snowflake", "languages", "unlink", "arrow_left_right", "cable", "layers", "waves", "git_branch",
-    "semantic_model", "semantic_view",
+    "semantic_model", "semantic_view", "best_practice_analyzer",
     "link", "reset", "user", "sparkles", "flame", "server", "file_box", "chevron_right",
     "warehouse", "upload", "vertipaq", "book", "database_zap", "delta_stats", "database_backup",
     "hard_drive_upload", "hard_drive_download", "folder_sync", "archive_restore",
