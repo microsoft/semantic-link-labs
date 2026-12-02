@@ -1556,6 +1556,23 @@ pre.slls-sx-dialect {
 .slls-sx-sve-spin svg { width: 13px; height: 13px; color: var(--ui-text-tertiary); }
 .slls-sx-sve-pending { font-size: 12px; color: var(--ui-text-tertiary); }
 
+/* Add from semantic model */
+.slls-sx-modal.slls-sx-sva { width: min(980px, 100%); height: min(760px, 100%); }
+.slls-sx-sva > .slls-sx-modal-body { display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.slls-sx-sva-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; flex-shrink: 0; }
+.slls-sx-sva-notices { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.slls-sx-sva-notices .slls-sx-tool-notice { margin: 0; }
+.slls-sx-sva-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex-shrink: 0; }
+.slls-sx-sva-bar .slls-sx-search { flex: 1 1 200px; min-width: 160px; }
+.slls-sx-sva-bar .slls-sx-switch { white-space: nowrap; }
+.slls-sx-sva-list { flex: 1 1 0; min-height: 120px; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--sx-radius-sm); }
+.slls-sx-sva-row .slls-sx-pill { margin-left: 0; flex-shrink: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slls-sx-sva-row .slls-sx-sva-text { display: flex; align-items: baseline; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.slls-sx-sva-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ui-text-tertiary); }
+.slls-sx-sva-summary { margin-right: auto; align-self: center; font-size: 12px; color: var(--ui-text-secondary); }
+.slls-sx-sva-shortcuts { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 12.5px; }
+.slls-sx-sva-shortcuts .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Create .vpax file */
 .slls-sx-modal.slls-sx-vpax { width: min(560px, 100%); }
 .slls-sx-vpax .slls-sx-modal-body { display: flex; flex-direction: column; gap: 12px; overflow: visible; }
@@ -13976,6 +13993,7 @@ function render({ model, el }) {
     const VIEW_TOOLS = [
         { label: "Relationship diagram", icon: "network", open: () => openViewRelationshipDiagram() },
         { label: "Semantic view eligibility", icon: "scan", open: () => openViewEligibility() },
+        { label: "Add from semantic model", icon: "semantic_model", open: () => openAddFromModel() },
     ];
     // Header actions of a view tool: in edit mode the pending count, undo and
     // save, then the view's read-only / edit switch.
@@ -14332,6 +14350,7 @@ function render({ model, el }) {
             ["Direct Lake source", 280, "The items the semantic model is associated with in its upstream relations."],
             ["Tables", 150, "The number of Direct Lake tables, and of other tables with source data.", "num"],
             ["Details", 320, "Why the semantic model isn\u2019t eligible, or what to know about it."],
+            ["", 190, "Add an eligible semantic model\u2019s tables and measures to the open semantic view."],
         ]) {
             const th = h("th", cls || "", label);
             th.dataset.columnWidth = String(w);
@@ -14427,7 +14446,7 @@ function render({ model, el }) {
                     const tr = h("tr", "");
                     const td = h("td", "slls-sx-empty", s.listing ? "Listing the semantic models\u2026"
                         : models.length ? "No semantic models match the current filters." : s.models ? "No semantic models found." : "");
-                    td.colSpan = 6;
+                    td.colSpan = 7;
                     tr.appendChild(td);
                     tbody.appendChild(tr);
                     return;
@@ -14474,7 +14493,15 @@ function render({ model, el }) {
                     const details = r ? [r.reason, ...(r.notes || [])].filter(Boolean).join(" ") : "";
                     const detailTd = h("td", "wrap", details);
                     detailTd.title = details;
-                    tr.append(nameTd, wsTd, stTd, srcTd, h("td", "num", tables), detailTd);
+                    const addTd = h("td", "");
+                    if (st === "eligible") {
+                        const add = button("slls-sx-btn small", "Add to semantic view", "plus",
+                            () => openAddFromModel({ workspace_id: it.workspace_id, id: it.id, name: it.name }),
+                            "Choose tables and measures of this semantic model to add to the open semantic view");
+                        add.disabled = !vCanAdd() || vSaving;
+                        addTd.appendChild(add);
+                    }
+                    tr.append(nameTd, wsTd, stTd, srcTd, h("td", "num", tables), detailTd, addTd);
                     tbody.appendChild(tr);
                 }
             });
@@ -14495,6 +14522,475 @@ function render({ model, el }) {
         }
         sve.win = { m, paint };
         paint();
+    }
+    // ---- Add from semantic model ----
+    // Adds the Direct Lake tables of an eligible semantic model to the view as
+    // datasets (sourced from their lakehouse tables), its measures as metrics
+    // and the relationships between those tables, staged as pending changes
+    // in the chosen YAML file. Tables from another lakehouse are linked into
+    // the view's lakehouse with OneLake shortcuts first (once confirmed),
+    // never replacing an existing table or shortcut. `preset` ({ workspace_id,
+    // id, name }) opens it on a model (from the eligibility scan).
+    const sva = { objects: new Map() };
+    const svaLc = (v) => String(v || "").trim().toLowerCase();
+    // Tables, columns and measures a model measure's DAX refers to.
+    function svaDaxRefs(dax, measureNames) {
+        const tables = new Set(), measures = new Set(), columns = [];
+        const tokens = tokenizeDax(String(dax || ""));
+        tokens.forEach((tok, i) => {
+            if (tok.type === "COLUMN") {
+                const name = tok.text.slice(1, -1);
+                if (measureNames.has(svaLc(name))) measures.add(svaLc(name));
+            } else if (tok.type === "TABLE_COLUMN") {
+                const at = tok.text.indexOf("[");
+                const table = unquoteTable(tok.text.slice(0, at));
+                const name = tok.text.slice(at + 1, -1);
+                if (measureNames.has(svaLc(name))) measures.add(svaLc(name));
+                else { tables.add(svaLc(table)); columns.push([svaLc(table), svaLc(name)]); }
+            } else if (tok.type === "QUOTED_IDENTIFIER") tables.add(svaLc(unquoteTable(tok.text)));
+            else if (tok.type === "IDENTIFIER") {
+                const next = nextSignificant(tokens, i + 1);
+                if (!next || next.type !== "LPAREN") tables.add(svaLc(tok.text));
+            }
+        });
+        return { tables, measures, columns };
+    }
+    // A model measure's DAX for the view: measures are referred to as
+    // [Metric], and columns by their lakehouse (source) column names.
+    function svaViewDax(dax, tablesByName, measureNames) {
+        const text = String(dax || "");
+        let out = "", cursor = 0;
+        for (const tok of tokenizeDax(text)) {
+            out += text.slice(cursor, tok.position);
+            cursor = tok.position + tok.text.length;
+            let repl = tok.text;
+            if (tok.type === "TABLE_COLUMN") {
+                const at = tok.text.indexOf("[");
+                const table = unquoteTable(tok.text.slice(0, at));
+                const name = tok.text.slice(at + 1, -1);
+                const t = tablesByName.get(svaLc(table));
+                const col = t && t.columns.find((c) => ciEq(c.name, name));
+                if (measureNames.has(svaLc(name)) && !col) repl = `[${name}]`;
+                else if (col && col.source_column && col.source_column !== name) repl = `${daxTableRef(t.name)}[${col.source_column}]`;
+            }
+            out += repl;
+        }
+        return out + text.slice(cursor);
+    }
+    function openAddFromModel(preset) {
+        if (!viewOpen()) return;
+        const m = modal("Add from semantic model", "semantic_model", { wide: true });
+        m.box.classList.add("slls-sx-sva");
+        const viewLh = sveView().lakehouse_name || "the view\u2019s";
+        let wsId = (preset && preset.workspace_id) || sveView().workspace_id || "";
+        let modelId = (preset && preset.id) || "";
+        let modelName = (preset && preset.name) || "";
+        let file = vNewObjectFile("datasets");
+        let tab = "tables", search = "", adding = false, addError = "";
+        let includeRels = true, includeDeps = true;
+        const pickedTables = new Set(), pickedMeasures = new Set();
+        const wsSel = createSearchSelect({ placeholder: "Select a workspace\u2026", searchPlaceholder: "Filter workspaces\u2026",
+            ariaLabel: "Workspace", emptyLabel: "Loading workspaces\u2026", onChange: (o) => {
+                if (o.value === wsId) return;
+                wsId = o.value; modelId = ""; modelName = "";
+                reset();
+                paint();
+                loadModels();
+            } });
+        const modelSel = createSearchSelect({ placeholder: "Select a semantic model\u2026", searchPlaceholder: "Filter semantic models\u2026",
+            ariaLabel: "Semantic model", emptyLabel: "Select a workspace first", onChange: (o) => {
+                if (o.value === modelId) return;
+                modelId = o.value; modelName = o.label;
+                reset();
+                paint();
+                loadObjects();
+            } });
+        function reset() { pickedTables.clear(); pickedMeasures.clear(); search = ""; addError = ""; }
+        const pickField = (label, control) => { const f = h("div", "slls-sx-tool-field"); f.append(h("span", "", label), control); return f; };
+        const top = h("div", "slls-sx-sva-top");
+        top.append(pickField("Workspace", wsSel.el), pickField("Semantic model", modelSel.el));
+        const fileHost = h("div", "");
+        top.appendChild(fileHost);
+        const notices = h("div", "slls-sx-sva-notices");
+        const bar = h("div", "slls-sx-sva-bar");
+        const listEl = h("div", "slls-sx-multi-list slls-sx-sva-list");
+        listEl.dataset.scroll = "sva";
+        m.body.append(top, notices, bar, listEl);
+        const foot = h("div", "slls-sx-modal-foot");
+        const summary = h("div", "slls-sx-sva-summary");
+        const ok = button("slls-sx-btn primary", "", "plus", () => add());
+        ok.appendChild(document.createTextNode(""));
+        const cancel = button("slls-sx-btn", "Cancel", "", () => m.close());
+        foot.append(summary, cancel, ok);
+        m.box.appendChild(foot);
+        // Selection keeps the focus where it is (the notebook scrolls the
+        // cell into view when the focus changes in it).
+        const keepFocus = (el) => el.addEventListener("mousedown", (ev) => { if (!ev.target.closest("input")) ev.preventDefault(); });
+
+        function current() { return modelId ? sva.objects.get(modelId) || null : null; }
+        function loadModels() { if (wsId) sveBrowse(wsId, () => { if (m.overlay.isConnected) paint(); }); }
+        function loadObjects(force) {
+            if (!modelId || !wsId) return;
+            if (!force && sva.objects.has(modelId) && !sva.objects.get(modelId).error) return;
+            const target = modelId;
+            sva.objects.set(target, { loading: true });
+            request("sva_objects", { workspace_id: wsId, dataset_id: target, name: modelName }, (res) => {
+                sva.objects.set(target, res.ok ? Object.assign({ loading: false }, res.data)
+                    : { loading: false, error: res.error || "The semantic model couldn\u2019t be read." });
+                if (m.overlay.isConnected) paint();
+            });
+        }
+
+        // What the selection adds, given the model's objects and the view.
+        function plan(o) {
+            const eligible = o.eligibility && o.eligibility.status === "eligible";
+            const tablesByName = new Map(o.tables.map((t) => [svaLc(t.name), t]));
+            const measureNames = new Set(o.measures.map((x) => svaLc(x.name)));
+            const takenMetric = (name) => vLive("metrics").find((x) => ciEq(x.name, name)) || null;
+            // A table: addable, already in the view (same source), or blocked.
+            const tableInfo = new Map();
+            for (const t of o.tables) {
+                let state = "add", reason = "";
+                const existing = vDataset(t.name);
+                if (!eligible) { state = "blocked"; reason = "The semantic model isn\u2019t eligible"; }
+                else if (!t.direct_lake) {
+                    state = "blocked";
+                    reason = t.kind === "calculated_table" ? "Calculated table" : t.kind === "calculation_group" ? "Calculation group"
+                        : `${(t.modes || []).join(" / ") || "Not"} mode`;
+                } else if (!t.lakehouse) { state = "blocked"; reason = "Its lakehouse couldn\u2019t be identified"; }
+                else if (existing && vSourceKey(existing.source) === vSourceKey(t.source)) { state = "inview"; reason = "Already in the view"; }
+                else if (existing) { state = "blocked"; reason = `A dataset named \u201c${existing.name}\u201d with another source is in the view`; }
+                else if (takenMetric(t.name)) { state = "blocked"; reason = `A metric named \u201c${t.name}\u201d is in the view`; }
+                tableInfo.set(svaLc(t.name), { t, state, reason });
+            }
+            const refs = new Map(o.measures.map((x) => [svaLc(x.name), svaDaxRefs(x.expression, measureNames)]));
+            const measureInfo = new Map();
+            for (const x of o.measures) {
+                let state = "add", reason = "";
+                const existing = takenMetric(x.name);
+                if (!eligible) { state = "blocked"; reason = "The semantic model isn\u2019t eligible"; }
+                else if (existing) { state = "inview"; reason = "A metric with this name is in the view"; }
+                else if (vDataset(x.name)) { state = "blocked"; reason = `A dataset named \u201c${x.name}\u201d is in the view`; }
+                measureInfo.set(svaLc(x.name), { x, state, reason, problems: [] });
+            }
+            // The selection, plus (optionally) what the selected measures use.
+            const tables = new Set([...pickedTables].filter((k) => (tableInfo.get(k) || {}).state === "add"));
+            const measures = new Set([...pickedMeasures].filter((k) => (measureInfo.get(k) || {}).state === "add"));
+            const auto = new Set();
+            if (includeDeps) {
+                const queue = [...measures];
+                while (queue.length) {
+                    const r = refs.get(queue.shift());
+                    if (!r) continue;
+                    for (const k of r.measures) {
+                        if ((measureInfo.get(k) || {}).state === "add" && !measures.has(k)) { measures.add(k); auto.add("m:" + k); queue.push(k); }
+                    }
+                    for (const k of r.tables) {
+                        if ((tableInfo.get(k) || {}).state === "add" && !tables.has(k)) { tables.add(k); auto.add("t:" + k); }
+                    }
+                }
+            }
+            // A measure can't be added when it uses a table (or a calculated
+            // column) which isn't in the view and can't be added.
+            const available = (k) => tables.has(k) || (tableInfo.get(k) || {}).state === "inview";
+            for (const [k, info] of measureInfo) {
+                if (info.state !== "add") continue;
+                const r = refs.get(k);
+                const picked = measures.has(k);
+                for (const tk of r.tables) {
+                    const ti = tableInfo.get(tk);
+                    if (!ti) continue;
+                    if (ti.state === "blocked") info.problems.push({ blocking: true, text: `uses ${ti.t.name} (${ti.reason.toLowerCase()})` });
+                    else if (picked && !available(tk)) info.problems.push({ blocking: false, text: `uses ${ti.t.name}, which isn\u2019t selected` });
+                }
+                for (const [tk, ck] of r.columns) {
+                    const ti = tableInfo.get(tk);
+                    const col = ti && ti.t.columns.find((c) => svaLc(c.name) === ck);
+                    if (col && col.type === "Calculated") info.problems.push({ blocking: true, text: `uses the calculated column ${ti.t.name}[${col.name}], which isn\u2019t in the lakehouse` });
+                }
+                for (const mk of r.measures) {
+                    const mi = measureInfo.get(mk);
+                    if (mi && mi.state === "blocked") info.problems.push({ blocking: true, text: `uses ${mi.x.name} (${mi.reason.toLowerCase()})` });
+                    else if (picked && mi && mi.state === "add" && !measures.has(mk)) info.problems.push({ blocking: false, text: `uses ${mi.x.name}, which isn\u2019t selected` });
+                }
+                if (info.problems.some((p) => p.blocking)) { info.state = "blocked"; info.reason = "It can\u2019t be added"; }
+            }
+            // Blocked measures leave the selection, and so does what only
+            // they pulled in.
+            for (const k of [...measures]) if (measureInfo.get(k).state !== "add") measures.delete(k);
+            // Relationships between the added tables (and the view's).
+            const viewRels = new Set(vLive("relationships").map((r) => [r.from, r.from_column, r.to, r.to_column].map(svaLc).join("\u0001")));
+            const relationships = [], skipped = [];
+            if (includeRels) {
+                for (const r of o.relationships) {
+                    const a = svaLc(r.from), b = svaLc(r.to);
+                    if (!(tables.has(a) || tables.has(b)) || !available(a) || !available(b)) continue;
+                    const fa = tableInfo.get(a).t, fb = tableInfo.get(b).t;
+                    const ca = fa.columns.find((c) => ciEq(c.name, r.from_column)), cb = fb.columns.find((c) => ciEq(c.name, r.to_column));
+                    const text = `'${fa.name}'[${r.from_column}] \u2192 '${fb.name}'[${r.to_column}]`;
+                    if (!r.active) { skipped.push(`${text} (inactive)`); continue; }
+                    if (!ca || !cb || ca.type !== "Data" || cb.type !== "Data" || !ca.source_column || !cb.source_column) { skipped.push(`${text} (not on lakehouse columns)`); continue; }
+                    const rel = { from: fa.name, to: fb.name, from_column: ca.source_column, to_column: cb.source_column, text };
+                    if (viewRels.has([rel.from, rel.from_column, rel.to, rel.to_column].map(svaLc).join("\u0001"))) continue;
+                    relationships.push(rel);
+                }
+            }
+            const addTables = o.tables.filter((t) => tables.has(svaLc(t.name)));
+            const shortcuts = addTables.filter((t) => t.shortcut && !t.shortcut.exists);
+            return { eligible, tableInfo, measureInfo, tables, measures, auto, relationships, skipped, addTables,
+                addMeasures: o.measures.filter((x) => measures.has(svaLc(x.name))), shortcuts, tablesByName, measureNames };
+        }
+
+        function paintNotices(o) {
+            clear(notices);
+            if (addError) notices.appendChild(toolNotice(false, addError, () => { addError = ""; paint(); }));
+            if (!vCanAdd()) notices.appendChild(toolNotice(false, "The view has no YAML file which can be edited (they are all read through shortcuts)."));
+            if (o && o.eligibility && o.eligibility.status !== "eligible") {
+                const [label] = SVE_STATUS[o.eligibility.status] || [o.eligibility.status];
+                const why = o.eligibility.status === "ineligible" ? "" : ` (${label})`;
+                notices.appendChild(toolNotice(false, `${modelName} isn\u2019t eligible${why}: `
+                    + `${o.eligibility.reason || "it doesn\u2019t use Direct Lake on a lakehouse."} Only the Direct Lake tables of an eligible semantic model can be added.`));
+            }
+            notices.style.display = notices.childNodes.length ? "" : "none";
+        }
+        function row(on, state, icon, name, meta, pills, title, flip) {
+            const blocked = state !== "add";
+            const r = h("div", "slls-sx-multi-row slls-sx-sve-ws slls-sx-sva-row" + (on ? " on" : "") + (blocked ? " disabled" : ""));
+            r.title = title || name;
+            const sw = switchEl(on, `Add ${name}`, flip, "");
+            sw.disabled = blocked || adding;
+            r.addEventListener("click", (ev) => { if (!blocked && !adding && !ev.target.closest(".slls-sx-switch")) flip(); });
+            keepFocus(r);
+            const text = h("div", "slls-sx-sva-text");
+            text.append(h("span", "slls-sx-multi-name", name));
+            if (meta) text.appendChild(h("span", "slls-sx-sva-meta", meta));
+            r.append(sw, iconEl(icon, ""), text);
+            for (const p of pills) if (p) r.appendChild(p);
+            return r;
+        }
+        const pill = (text, cls, title) => { const p = h("span", "slls-sx-pill" + (cls ? " " + cls : ""), text); if (title) p.title = title; return p; };
+        function paintList(o, p) {
+            const keep = listEl.scrollTop;
+            clear(listEl);
+            const q = search.trim().toLowerCase();
+            if (tab === "tables") {
+                const shown = o.tables.filter((t) => !q || t.name.toLowerCase().includes(q));
+                if (!shown.length) listEl.appendChild(h("div", "slls-sx-empty", o.tables.length ? "No matching tables" : "The semantic model has no tables."));
+                for (const t of shown) {
+                    const k = svaLc(t.name);
+                    const info = p.tableInfo.get(k);
+                    const on = p.tables.has(k);
+                    const pills = [];
+                    let meta = "";
+                    if (info.state === "inview") pills.push(inViewPill([t.name]));
+                    else if (info.state === "blocked") pills.push(pill(info.reason, "", info.reason));
+                    if (t.lakehouse && info.state === "add") {
+                        meta = `${t.source} \u00b7 ${t.lakehouse.name}`;
+                        if (t.shortcut) {
+                            pills.push(t.shortcut.exists
+                                ? pill("Existing shortcut", "", `The ${viewLh} lakehouse already has a shortcut to this table: ${t.shortcut.name}`)
+                                : pill(`Shortcut: ${t.shortcut.name}`, "warn", `The table is in the ${t.lakehouse.name} lakehouse (${t.lakehouse.workspace_name || t.lakehouse.workspace_id}); `
+                                    + `a OneLake shortcut named ${t.shortcut.name} is created to it in the ${viewLh} lakehouse`));
+                        }
+                    }
+                    if (p.auto.has("t:" + k)) pills.push(pill("Used by a metric", "new", "Added because a selected measure uses it"));
+                    const calc = t.columns.filter((c) => c.type === "Calculated").length;
+                    if (on && calc) {
+                        pills.push(pill(`${plural(calc, "calculated column")} skipped`, "",
+                            "Calculated columns aren\u2019t in the lakehouse table, so the dataset doesn\u2019t have them"));
+                    }
+                    listEl.appendChild(row(on, info.state, "table", t.name, meta, pills, info.reason ? `${t.name}: ${info.reason}` : t.name, () => {
+                        if (pickedTables.has(k)) pickedTables.delete(k); else pickedTables.add(k);
+                        paint();
+                    }));
+                }
+            } else {
+                const shown = o.measures.filter((x) => !q || x.name.toLowerCase().includes(q) || x.table.toLowerCase().includes(q));
+                if (!shown.length) listEl.appendChild(h("div", "slls-sx-empty", o.measures.length ? "No matching measures" : "The semantic model has no measures."));
+                for (const x of shown) {
+                    const k = svaLc(x.name);
+                    const info = p.measureInfo.get(k);
+                    const on = p.measures.has(k);
+                    const pills = [];
+                    if (info.state === "inview") pills.push(inViewPill([x.name]));
+                    else if (info.state === "blocked" && !info.problems.length) pills.push(pill(info.reason, "", info.reason));
+                    const problems = info.problems.map((pr) => pr.text);
+                    if (problems.length) {
+                        const blocking = info.problems.some((pr) => pr.blocking);
+                        pills.push(pill(blocking ? "Can\u2019t be added" : "Check", blocking ? "" : "warn", `${x.name} ${problems.join("; ")}`));
+                    }
+                    if (p.auto.has("m:" + k)) pills.push(pill("Used by a metric", "new", "Added because a selected measure uses it"));
+                    listEl.appendChild(row(on, info.state, "measure", x.name, x.table, pills,
+                        problems.length ? `${x.name} ${problems.join("; ")}` : info.reason ? `${x.name}: ${info.reason}` : x.name, () => {
+                            if (pickedMeasures.has(k)) pickedMeasures.delete(k); else pickedMeasures.add(k);
+                            paint();
+                        }));
+                }
+            }
+            listEl.scrollTop = keep;
+        }
+        function paint() {
+            const workspaces = sve.workspaces || [];
+            wsSel.setOptions(workspaces.map((w) => ({ value: w.id, label: w.name })), wsId);
+            wsSel.setEmptyLabel(sve.workspaces ? "No workspaces" : sve.workspacesError || "Loading workspaces\u2026");
+            wsSel.setDisabled(adding || !workspaces.length);
+            const entry = wsId ? sve.browse.get(sveLc(wsId)) : null;
+            const models = entry && !entry.loading ? entry.models : [];
+            const modelOptions = models.map((x) => ({ value: x.id, label: x.name }));
+            if (modelId && !modelOptions.some((x) => x.value === modelId)) modelOptions.unshift({ value: modelId, label: modelName || modelId });
+            modelSel.setOptions(modelOptions, modelId);
+            modelSel.setEmptyLabel(!wsId ? "Select a workspace first" : !entry || entry.loading ? "Loading semantic models\u2026"
+                : entry.error || "No semantic models in this workspace");
+            modelSel.setDisabled(adding || !modelOptions.length);
+            clear(fileHost);
+            if (vWritableFiles().length > 1) {
+                if (!vWritableFiles().includes(file)) file = vWritableFiles()[0];
+                fileHost.appendChild(pickField("Add to", yamlFilePicker(file, vWritableFiles(), (v) => { file = v; }, "YAML file for the new objects")));
+            }
+            const o = current();
+            paintNotices(o && !o.loading && !o.error ? o : null);
+            clear(bar);
+            clear(summary);
+            ok.disabled = true;
+            ok.lastChild.textContent = adding ? "Adding\u2026" : "Add";
+            cancel.disabled = adding;
+            if (!modelId) { clear(listEl); listEl.appendChild(h("div", "slls-sx-empty", "Select a semantic model to choose the tables and measures to add.")); return; }
+            if (!o || o.loading) { clear(listEl); listEl.appendChild(loadingBox(`Reading ${modelName || "the semantic model"}\u2026`)); return; }
+            if (o.error) {
+                clear(listEl);
+                const err = h("div", "slls-sx-dlm-error");
+                err.append(iconEl("alert", ""), h("div", "", o.error), button("slls-sx-btn small", "Try again", "refresh", () => { loadObjects(true); paint(); }));
+                listEl.appendChild(err);
+                return;
+            }
+            const p = plan(o);
+            const addable = (map) => [...map.values()].filter((i) => i.state === "add").length;
+            bar.appendChild(segmented("Objects", [["tables", `Tables (${p.tables.size}/${addable(p.tableInfo)})`],
+                ["measures", `Measures (${p.measures.size}/${addable(p.measureInfo)})`]], tab, adding, (id) => { tab = id; search = ""; paint(); }));
+            bar.appendChild(searchBox(tab === "tables" ? "Filter tables\u2026" : "Filter measures\u2026", search, (v) => { search = v; paintList(o, plan(o)); }));
+            const rels = switchEl(includeRels, "Add the relationships between the tables", () => { includeRels = !includeRels; paint(); }, "Relationships");
+            rels.title = "Add the model\u2019s active relationships between the added tables (and the view\u2019s datasets for its other tables)";
+            const deps = switchEl(includeDeps, "Add what the selected measures use", () => { includeDeps = !includeDeps; paint(); }, "What measures use");
+            deps.title = "Also add the tables and measures which the selected measures refer to";
+            rels.disabled = deps.disabled = adding;
+            bar.append(rels, deps);
+            // Select all: every addable shown object (or none, when they are).
+            const pool = tab === "tables" ? [...p.tableInfo].filter(([, i]) => i.state === "add").map(([k]) => k)
+                : [...p.measureInfo].filter(([, i]) => i.state === "add").map(([k]) => k);
+            const picked = tab === "tables" ? pickedTables : pickedMeasures;
+            const allOn = pool.length && pool.every((k) => picked.has(k));
+            const all = button("slls-sx-btn small", allOn ? "Clear" : "Select all", "", () => {
+                if (allOn) pool.forEach((k) => picked.delete(k)); else pool.forEach((k) => picked.add(k));
+                paint();
+            }, allOn ? "Clear the selection" : `Select every ${tab === "tables" ? "Direct Lake table" : "measure"} which can be added`);
+            all.disabled = !pool.length || adding;
+            bar.appendChild(all);
+            paintList(o, p);
+            const parts = [];
+            if (p.addTables.length) parts.push(plural(p.addTables.length, "dataset"));
+            if (p.addMeasures.length) parts.push(plural(p.addMeasures.length, "metric"));
+            if (p.relationships.length) parts.push(plural(p.relationships.length, "relationship"));
+            summary.textContent = parts.length ? `Adds ${parts.join(", ")}` + (p.shortcuts.length ? ` \u00b7 creates ${plural(p.shortcuts.length, "shortcut")}` : "") : "";
+            if (p.skipped.length) summary.title = `Relationships not added: ${p.skipped.join("; ")}`;
+            ok.lastChild.textContent = adding ? "Adding\u2026" : parts.length ? `Add ${parts.join(", ")}` : "Add";
+            ok.disabled = adding || !parts.length || !vCanAdd() || vSaving;
+        }
+
+        function add() {
+            const o = current();
+            if (!o || o.loading || o.error || adding) return;
+            const p = plan(o);
+            if (!p.addTables.length && !p.addMeasures.length) return;
+            if (!p.shortcuts.length) { stage(o, p, null); return; }
+            const c = modal("Create shortcuts", "link");
+            c.body.appendChild(h("p", "slls-sx-dlm-text", `${plural(p.shortcuts.length, "table")} ${p.shortcuts.length === 1 ? "is" : "are"} in another lakehouse. `
+                + `OneLake shortcuts to ${p.shortcuts.length === 1 ? "it are" : "them are"} created in the ${viewLh} lakehouse now, so the datasets can use them. `
+                + "Existing tables and shortcuts are never replaced."));
+            const list = h("div", "slls-sx-sva-shortcuts");
+            for (const t of p.shortcuts) {
+                const r = h("div", "slls-sx-sve-src");
+                r.append(iconEl("link", ""), h("span", "name", t.shortcut.name), h("span", "meta",
+                    `\u2192 ${t.shortcut.source_path}/${t.shortcut.source_table} in ${t.lakehouse.name} (${t.lakehouse.workspace_name || t.lakehouse.workspace_id})`));
+                list.appendChild(r);
+            }
+            c.body.appendChild(list);
+            const cf = h("div", "slls-sx-modal-foot");
+            const go = button("slls-sx-btn primary", "Create shortcuts and add", "link", () => { c.close(); createShortcuts(o, p); });
+            cf.append(button("slls-sx-btn", "Cancel", "", () => c.close()), go);
+            c.box.appendChild(cf);
+            setTimeout(() => go.focus(), 0);
+        }
+        function createShortcuts(o, p) {
+            adding = true; addError = "";
+            paint();
+            request("sva_shortcuts", { shortcuts: p.shortcuts.map((t) => t.shortcut) }, (res) => {
+                adding = false;
+                if (!res.ok) { addError = res.error || "The shortcuts couldn\u2019t be created."; if (m.overlay.isConnected) paint(); return; }
+                if (Array.isArray(res.data.tables)) { vTables = res.data.tables; vTablesLoading = false; }
+                const created = new Set((res.data.created || []).map(svaLc));
+                const failed = new Set(p.shortcuts.filter((t) => !created.has(svaLc(t.shortcut.name))).map((t) => svaLc(t.name)));
+                for (const t of p.shortcuts) if (created.has(svaLc(t.shortcut.name))) t.shortcut.exists = true;
+                const errors = res.data.errors || [];
+                stage(o, p, failed, errors);
+            });
+        }
+        // Stages the datasets, metrics and relationships (one undo step),
+        // leaving out the tables whose shortcut couldn't be created and what
+        // depends on them.
+        function stage(o, p, failed, errors) {
+            if (!m.overlay.isConnected || !viewOpen()) return;
+            const lost = failed || new Set();
+            const tables = p.addTables.filter((t) => !lost.has(svaLc(t.name)));
+            const refs = (x) => svaDaxRefs(x.expression, p.measureNames);
+            const measures = p.addMeasures.filter((x) => ![...refs(x).tables].some((k) => lost.has(k)));
+            const rels = p.relationships.filter((r) => !lost.has(svaLc(r.from)) && !lost.has(svaLc(r.to)));
+            if (!tables.length && !measures.length) {
+                addError = `Nothing was added. ${(errors || []).join("; ")}`;
+                paint();
+                return;
+            }
+            if (vMode !== "write") setViewMode("write");
+            if (vMode !== "write" || !vWork) return;
+            vBeginStep("");
+            let first = "";
+            for (const t of tables) {
+                const id = `new-dataset-${++vNewSeq}`;
+                vWork.datasets.push({ id, key: id, type: "dataset", isNew: true, deleted: false, file, name: t.name, source: t.source, description: t.description || "" });
+                vColCache[String(t.source).toLowerCase()] = { loading: false, columns: t.columns.filter((c) => c.type === "Data" && c.source_column).map((c) => ({
+                    name: c.source_column, data_type: c.data_type, description: c.description, source_column: c.source_column, format_string: "", is_hidden: c.is_hidden })) };
+                if (!first) first = id;
+            }
+            for (const x of measures) {
+                const id = `new-metric-${++vNewSeq}`;
+                vWork.metrics.push({ id, key: id, type: "metric", isNew: true, deleted: false, file, name: x.name, description: x.description || "",
+                    dax: svaViewDax(x.expression, p.tablesByName, p.measureNames) });
+                if (!first) first = id;
+            }
+            for (const r of rels) {
+                const id = `new-relationship-${++vNewSeq}`;
+                vWork.relationships.push({ id, key: id, type: "relationship", isNew: true, deleted: false, file,
+                    name: uniqueViewName("relationships", `${relSlug(r.from)}_to_${relSlug(r.to)}`),
+                    from: r.from, to: r.to, from_column: r.from_column, to_column: r.to_column });
+            }
+            vExpanded.add("view");
+            for (const k of ["v:datasets", "v:metrics", "v:relationships"]) vExpanded.add(k);
+            if (first) vSelected = first;
+            const parts = [];
+            if (tables.length) parts.push(plural(tables.length, "dataset"));
+            if (measures.length) parts.push(plural(measures.length, "metric"));
+            if (rels.length) parts.push(plural(rels.length, "relationship"));
+            m.close();
+            vAfterChange(false);
+            const failedNote = errors && errors.length ? ` Not linked: ${errors.join("; ")}.` : "";
+            model.set("status", { message: `Added ${parts.join(", ")} from ${modelName} (pending \u2014 commit with Save).${failedNote}`,
+                kind: failedNote ? "info" : "success" });
+            model.save_changes();
+        }
+
+        paint();
+        sveLoadWorkspaces(() => { if (m.overlay.isConnected) paint(); });
+        loadModels();
+        loadObjects();
     }
     // The view's datasets and relationships as a diagram; with several YAML
     // files, datasets and relationships are colour-coded by the file which
@@ -22392,6 +22888,384 @@ def _view_eligibility(
     return _classify_view_eligibility(storage, sources, source_error, from_view)
 
 
+# ---------------------------------------------------------------------------
+# Add from semantic model
+# ---------------------------------------------------------------------------
+# The Direct Lake tables of an eligible semantic model become datasets of the
+# view (their source is the lakehouse table), its measures metrics and the
+# relationships between those tables relationships. Tables from another
+# lakehouse are linked into the view's lakehouse by OneLake shortcuts, which
+# never replace an existing table or shortcut.
+_TOM_TO_LAKEHOUSE_TYPE = {
+    "Int64": "bigint",
+    "String": "string",
+    "Double": "double",
+    "Decimal": "decimal",
+    "DateTime": "timestamp",
+    "Boolean": "boolean",
+    "Binary": "binary",
+}
+
+
+def _direct_lake_expression_ids(expression: str) -> List[str]:
+    """The item IDs a Direct Lake shared expression names, lower-cased: the
+    lakehouse for Direct Lake on OneLake, the SQL analytics endpoint (or its
+    name) over SQL. Used only to tell which of a model's associated
+    lakehouses a table is in."""
+
+    ids = []
+    onelake = re.search(
+        r'AzureStorage\.DataLake\(".*?/([0-9a-fA-F\-]{36})/([0-9a-fA-F\-]{36})"',
+        expression or "",
+    )
+    if onelake:
+        ids.append(onelake.group(2).lower())
+    sql = re.search(
+        r'Sql\.Database\s*\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', expression or ""
+    )
+    if sql:
+        ids.append(sql.group(2).lower())
+    return ids
+
+
+def _model_objects(model) -> dict:
+    """A TOM Model's tables (with their Direct Lake source table), measures
+    and single-column relationships, as plain data."""
+
+    default_mode = str(model.DefaultMode)
+    expressions = {str(e.Name): str(e.Expression or "") for e in model.Expressions}
+
+    def mode_of(p) -> str:
+        mode = str(p.Mode)
+        return default_mode if mode == "Default" else mode
+
+    tables, measures = [], []
+    for t in model.Tables:
+        parts = list(t.Partitions)
+        kinds = {str(p.SourceType) for p in parts}
+        direct_lake = [
+            p
+            for p in parts
+            if mode_of(p) == "DirectLake" and str(p.SourceType) == "Entity"
+        ]
+        entity = schema = expression = ""
+        if direct_lake:
+            source = direct_lake[0].Source
+            entity = str(source.EntityName or "")
+            schema = str(source.SchemaName or "")
+            named = source.ExpressionSource
+            expression = str(named.Name) if named is not None else ""
+        if "CalculationGroup" in kinds:
+            kind = "calculation_group"
+        elif kinds == {"Calculated"}:
+            kind = "calculated_table"
+        else:
+            kind = "table"
+        tables.append(
+            {
+                "name": str(t.Name),
+                "kind": kind,
+                "description": str(t.Description or ""),
+                "direct_lake": bool(direct_lake),
+                "modes": sorted({mode_of(p) for p in parts}),
+                "entity": entity,
+                "schema": schema,
+                "expression_ids": _direct_lake_expression_ids(
+                    expressions.get(expression, "")
+                ),
+                "columns": [
+                    {
+                        "name": str(c.Name),
+                        "source_column": str(getattr(c, "SourceColumn", "") or ""),
+                        "type": str(c.Type),
+                        "data_type": _TOM_TO_LAKEHOUSE_TYPE.get(
+                            str(c.DataType), str(c.DataType).lower()
+                        ),
+                        "description": str(c.Description or ""),
+                        "is_hidden": bool(c.IsHidden),
+                    }
+                    for c in t.Columns
+                    if str(c.Type) != "RowNumber"
+                ],
+            }
+        )
+        for m in t.Measures:
+            measures.append(
+                {
+                    "name": str(m.Name),
+                    "table": str(t.Name),
+                    "expression": str(m.Expression or ""),
+                    "description": str(m.Description or ""),
+                }
+            )
+    relationships = []
+    for r in model.Relationships:
+        if str(r.Type) != "SingleColumn":
+            continue
+        ends = [
+            (str(r.FromTable.Name), str(r.FromColumn.Name), str(r.FromCardinality)),
+            (str(r.ToTable.Name), str(r.ToColumn.Name), str(r.ToCardinality)),
+        ]
+        # The view's relationships go from the many side to the one side.
+        if ends[0][2] == "One" and ends[1][2] == "Many":
+            ends.reverse()
+        relationships.append(
+            {
+                "from": ends[0][0],
+                "from_column": ends[0][1],
+                "to": ends[1][0],
+                "to_column": ends[1][1],
+                "active": bool(r.IsActive),
+                "many_to_many": ends[0][2] == "Many" and ends[1][2] == "Many",
+            }
+        )
+    return {"tables": tables, "measures": measures, "relationships": relationships}
+
+
+def _read_model_objects(workspace_id: str, dataset_id: str, dataset_name: str) -> dict:
+    """Reads a model's objects and storage modes over XMLA (read-only, the
+    model alone; see _read_model_storage)."""
+
+    import sempy.fabric as fabric
+
+    server = fabric.create_tom_server(
+        dataset=dataset_name, readonly=True, workspace=workspace_id
+    )
+    try:
+        database = server.Databases.Find(dataset_id) or server.Databases.FindByName(
+            dataset_name
+        )
+        if database is None:
+            raise ValueError(f"The '{dataset_name}' semantic model wasn't found.")
+        objects = _model_objects(database.Model)
+        objects["storage"] = _model_storage(database.Model)
+        return objects
+    finally:
+        server.Dispose()
+
+
+def _relation_lakehouse_ids(relations: dict) -> Dict[str, str]:
+    """Maps the lakehouses and SQL analytics endpoints in a model's upstream
+    relations (lower-cased IDs, and endpoint names) to their lakehouse ID."""
+
+    items = {str(i.get("id") or "").lower(): i for i in relations.get("items") or []}
+    out: Dict[str, str] = {}
+    for key, item in items.items():
+        if item.get("type") == "Lakehouse":
+            out[key] = key
+    for e in relations.get("relations") or []:
+        a = str(e.get("itemId") or "").lower()
+        b = str(e.get("dependentOnItemId") or "").lower()
+        for endpoint, other in ((a, b), (b, a)):
+            if (items.get(endpoint) or {}).get(
+                "type"
+            ) == "SQLEndpoint" and other in out:
+                out[endpoint] = other
+                name = str(items[endpoint].get("displayName") or "").lower()
+                if name:
+                    out.setdefault(name, other)
+    return out
+
+
+def _shortcut_plan_name(
+    entity: str, taken: Dict[str, dict], target: dict
+) -> Tuple[str, bool]:
+    """The shortcut name for a table in a folder of the view's lakehouse.
+    ``taken`` maps the folder's lower-cased table and shortcut names to
+    ``{name, target}`` (target None for a table). An existing shortcut to the
+    same table is reused (True); otherwise the first name not taken
+    (entity, entity_2, ...)."""
+
+    def norm(v) -> str:
+        return str(v or "").strip("/").lower()
+
+    for existing in taken.values():
+        t = existing.get("target")
+        if t and all(norm(t.get(k)) == norm(target.get(k)) for k in target):
+            return existing["name"], True
+    name, i = entity, 2
+    while name.lower() in taken:
+        name = f"{entity}_{i}"
+        i += 1
+    return name, False
+
+
+def _add_from_model_objects(
+    view: Tuple[str, str, str],
+    workspace_id: str,
+    dataset_id: str,
+    dataset_name: str,
+    views_cache: dict,
+) -> dict:
+    """What can be added to the open semantic view from a semantic model: its
+    eligibility (see _classify_view_eligibility), its tables (Direct Lake ones
+    with the source table the view's dataset would use, and the shortcut
+    needed when it is in another lakehouse), measures and relationships."""
+
+    from sempy_labs._helper_functions import _get_upstream_relations
+
+    view_ws, view_lh, _ = view
+    if not workspace_id or not dataset_id:
+        raise ValueError("Select a semantic model.")
+    with _QuietTool():
+        objects = _read_model_objects(workspace_id, dataset_id, dataset_name)
+    storage = objects.pop("storage")
+    relations: dict = {}
+    sources: List[dict] = []
+    source_error = ""
+    if storage["direct_lake_tables"]:
+        try:
+            relations = _get_upstream_relations(workspace_id, dataset_id)
+            sources = _relation_sources(relations, dataset_id)
+        except Exception as e:
+            source_error = str(e)
+
+    def from_view(source: dict) -> bool:
+        key = (source["workspace_id"].lower(), source["id"].lower())
+        if source["workspace_id"].lower() != workspace_id.lower():
+            return False
+        if key not in views_cache:
+            try:
+                views_cache[key] = {
+                    v["name"].lower()
+                    for v in _list_semantic_views(source["workspace_id"], source["id"])
+                }
+            except Exception:
+                views_cache[key] = set()
+        return dataset_name.lower() in views_cache[key]
+
+    eligibility = _classify_view_eligibility(storage, sources, source_error, from_view)
+    lakehouses = {s["id"].lower(): s for s in sources if s["type"] == "Lakehouse"}
+    by_id = _relation_lakehouse_ids(relations)
+    only = next(iter(lakehouses.values())) if len(lakehouses) == 1 else None
+    view_tables: Optional[Dict[str, dict]] = None
+    has_schemas = False
+    folder = "Tables"
+    for t in objects["tables"]:
+        t["lakehouse"] = None
+        if not t["direct_lake"] or eligibility["status"] != "eligible":
+            continue
+        lakehouse = only
+        for item_id in t.pop("expression_ids"):
+            if by_id.get(item_id) in lakehouses:
+                lakehouse = lakehouses[by_id[item_id]]
+                break
+        if not lakehouse:
+            continue
+        t["lakehouse"] = {
+            "id": lakehouse["id"],
+            "name": lakehouse["name"],
+            "workspace_id": lakehouse["workspace_id"],
+            "workspace_name": lakehouse["workspace_name"],
+        }
+        source_path = f"Tables/{t['schema']}" if t["schema"] else "Tables"
+        if lakehouse["id"].lower() == view_lh.lower():
+            t["source"] = f"{t['schema']}.{t['entity']}" if t["schema"] else t["entity"]
+            continue
+        if view_tables is None:
+            has_schemas = _lakehouse_has_schemas(view_ws, view_lh)
+            details = _onelake_shortcut_details(view_ws, view_lh)
+            folder = "Tables/dbo" if has_schemas else "Tables"
+            view_tables = {}
+            for path, target in details.items():
+                parent, _, name = path.rpartition("/")
+                if parent.lower() == folder.lower():
+                    view_tables[name.lower()] = {"name": name, "target": target}
+            for item in _lakehouse_table_items(
+                view_ws, view_lh, list(details), has_schemas
+            ):
+                schema, _, name = item["name"].rpartition(".")
+                if (schema or "dbo").lower() == "dbo":
+                    view_tables.setdefault(name.lower(), {"name": name, "target": None})
+        target = {
+            "workspace_id": lakehouse["workspace_id"],
+            "item_id": lakehouse["id"],
+            "path": f"{source_path}/{t['entity']}",
+        }
+        name, exists = _shortcut_plan_name(t["entity"], view_tables, target)
+        if not exists:
+            view_tables[name.lower()] = {"name": name, "target": target}
+        t["source"] = f"dbo.{name}" if has_schemas else name
+        t["shortcut"] = {
+            "name": name,
+            "exists": exists,
+            "folder": folder,
+            "source_workspace_id": lakehouse["workspace_id"],
+            "source_lakehouse_id": lakehouse["id"],
+            "source_path": source_path,
+            "source_table": t["entity"],
+        }
+    for t in objects["tables"]:
+        t.pop("expression_ids", None)
+    return {"eligibility": eligibility, **objects}
+
+
+def _create_view_shortcuts(
+    workspace_id: str, lakehouse_id: str, shortcuts: List[dict]
+) -> Tuple[List[str], List[str]]:
+    """Creates OneLake table shortcuts in the view's lakehouse. A shortcut is
+    only created where no table or shortcut exists yet; one which already
+    points to the same table is kept. Returns the names created (or kept) and
+    the errors."""
+
+    from sempy_labs.lakehouse._shortcuts import create_shortcut_onelake
+
+    details = {
+        k.lower(): v
+        for k, v in _onelake_shortcut_details(workspace_id, lakehouse_id).items()
+    }
+    done, errors = [], []
+    for s in shortcuts:
+        name = str(s.get("name") or "").strip()
+        folder = str(s.get("folder") or "Tables")
+        source_ws = str(s.get("source_workspace_id") or "")
+        source_lh = str(s.get("source_lakehouse_id") or "")
+        source_path = str(s.get("source_path") or "Tables")
+        table = str(s.get("source_table") or "")
+        if not name or not source_ws or not source_lh or not table:
+            errors.append(f"{name or table or '?'}: incomplete shortcut")
+            continue
+        if _VIEW_NAME_INVALID.search(name) or not folder.startswith("Tables"):
+            errors.append(f"{name}: not a valid shortcut name")
+            continue
+        path = f"{folder}/{name}"
+        existing = details.get(path.lower())
+        if existing:
+            same = (
+                existing.get("workspace_id", "").lower() == source_ws.lower()
+                and existing.get("item_id", "").lower() == source_lh.lower()
+                and existing.get("path", "").strip("/").lower()
+                == f"{source_path}/{table}".lower()
+            )
+            if same:
+                done.append(name)
+            else:
+                errors.append(f"{name}: a shortcut with this name already exists")
+            continue
+        if (
+            _onelake_request("HEAD", workspace_id, f"{lakehouse_id}/{path}").status_code
+            == 200
+        ):
+            errors.append(f"{name}: a table with this name already exists")
+            continue
+        try:
+            with _QuietTool():
+                create_shortcut_onelake(
+                    table_name=table,
+                    shortcut_name=name,
+                    source_workspace=source_ws,
+                    source_item=source_lh,
+                    destination_lakehouse=lakehouse_id,
+                    destination_workspace=workspace_id,
+                    source_path=source_path,
+                    destination_path=folder,
+                )
+            done.append(name)
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+    return done, errors
+
+
 def _onelake_write_file(
     workspace_id: str, item_id: str, path: str, content: bytes, etag: str = ""
 ) -> None:
@@ -23410,6 +24284,8 @@ _BACKGROUND_ACTIONS = (
     "sve_models",
     "sve_browse",
     "sve_model",
+    "sva_objects",
+    "sva_shortcuts",
     "view_tables",
     "view_columns",
     "keep_alive",
@@ -23876,7 +24752,16 @@ def semantic_explorer(
     warehouse). Each model's storage modes are read over XMLA (read-only, the
     model alone); for a Direct Lake model, the lakehouse comes from its
     upstream item relations, and a model whose lakehouse can't be identified
-    is shown as unverified. Dataset,
+    is shown as unverified. An eligible model's Direct Lake tables, measures
+    and the relationships between those tables can be added to the view (Add
+    to semantic view in the scan's results, or the Add from semantic model
+    tool, which checks the chosen model's eligibility) as datasets, metrics
+    and relationships in a chosen YAML file, staged until Save. Measures'
+    DAX refers to the lakehouse column names, and the tables and measures a
+    selected measure uses can be added with it. Tables in another lakehouse
+    are linked into the view's lakehouse with OneLake shortcuts once
+    confirmed; an existing table or shortcut is never replaced (a shortcut to
+    the same table is reused, otherwise a free name is used). Dataset,
     relationship and metric names must be unique across all of a view's YAML
     files, and only one relationship can join the same two columns: duplicates
     are flagged, and edits which create one can't be saved.
@@ -24666,6 +25551,35 @@ def semantic_explorer(
                     views_cache,
                 )
                 _reply(data, True, result)
+                return
+            if action == "sva_objects":
+                if not ctx["view"]:
+                    raise ValueError("Open a semantic view first.")
+                result = _add_from_model_objects(
+                    ctx["view"],
+                    str(data.get("workspace_id") or ""),
+                    str(data.get("dataset_id") or ""),
+                    str(data.get("name") or ""),
+                    views_cache,
+                )
+                _reply(data, True, result)
+                return
+            if action == "sva_shortcuts":
+                if not ctx["view"]:
+                    raise ValueError("Open a semantic view first.")
+                workspace_id, lakehouse_id, _ = ctx["view"]
+                done, errors = _create_view_shortcuts(
+                    workspace_id, lakehouse_id, list(data.get("shortcuts") or [])
+                )
+                try:
+                    items = _lakehouse_table_items(
+                        workspace_id,
+                        lakehouse_id,
+                        has_schemas=_lakehouse_has_schemas(workspace_id, lakehouse_id),
+                    )
+                except Exception:
+                    items = None
+                _reply(data, True, {"created": done, "errors": errors, "tables": items})
                 return
             if action == "daxlib_catalog":
                 _reply(data, True, {"packages": _daxlib_catalog()})

@@ -4142,3 +4142,228 @@ def test_new_object_templates_list_the_properties_each_kind_lacks(fake_clr):
     assert templates["column:data"]["v"]["Type"] == "Data"
     # Kinds the TOM library can't create are left out.
     assert "measure" not in templates
+
+
+def _fake_model():
+    ns = types.SimpleNamespace
+
+    def col(name, source="", kind="Data", dtype="Int64"):
+        return ns(
+            Name=name,
+            SourceColumn=source,
+            Type=kind,
+            DataType=dtype,
+            Description="",
+            IsHidden=False,
+        )
+
+    def table(
+        name,
+        mode,
+        source_type="Entity",
+        entity="",
+        schema="",
+        expr=None,
+        columns=(),
+        measures=(),
+    ):
+        src = ns(EntityName=entity, SchemaName=schema, ExpressionSource=expr)
+        return ns(
+            Name=name,
+            Description="",
+            Partitions=[ns(Mode=mode, SourceType=source_type, Source=src)],
+            Columns=list(columns),
+            Measures=list(measures),
+        )
+
+    lake = ns(
+        Name="DL",
+        Expression='let S = AzureStorage.DataLake("https://onelake.dfs.fabric.microsoft.com/'
+        '11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222") in S',
+    )
+    sales = table(
+        "Sales",
+        "Default",
+        entity="fact_sales",
+        schema="dbo",
+        expr=lake,
+        columns=[
+            col("Amount", "amount", dtype="Double"),
+            col("Customer Key", "customer_key"),
+            col("Margin", kind="Calculated"),
+        ],
+        measures=[ns(Name="Total", Expression="SUM('Sales'[Amount])", Description="d")],
+    )
+    customers = table(
+        "Customers",
+        "DirectLake",
+        entity="dim_customer",
+        schema="dbo",
+        expr=lake,
+        columns=[
+            col("Customer Key", "customer_key"),
+            col("RowNumber-x", kind="RowNumber"),
+        ],
+    )
+    budget = table("Budget", "Import", source_type="M")
+    rel = ns(
+        Type="SingleColumn",
+        FromTable=ns(Name="Customers"),
+        FromColumn=ns(Name="Customer Key"),
+        FromCardinality="One",
+        ToTable=ns(Name="Sales"),
+        ToColumn=ns(Name="Customer Key"),
+        ToCardinality="Many",
+        IsActive=True,
+    )
+    return ns(
+        DefaultMode="DirectLake",
+        Expressions=[lake],
+        Tables=[sales, customers, budget],
+        Relationships=[rel],
+    )
+    # fmt: skip
+
+
+def test_model_objects_reads_direct_lake_sources_and_orients_relationships():
+    objects = sx._model_objects(_fake_model())
+    sales, customers, budget = objects["tables"]
+    assert (sales["direct_lake"], sales["entity"], sales["schema"]) == (
+        True,
+        "fact_sales",
+        "dbo",
+    )
+    assert sales["expression_ids"] == ["22222222-2222-2222-2222-222222222222"]
+    assert [
+        (c["name"], c["source_column"], c["type"], c["data_type"])
+        for c in sales["columns"]
+    ] == [
+        ("Amount", "amount", "Data", "double"),
+        ("Customer Key", "customer_key", "Data", "bigint"),
+        ("Margin", "", "Calculated", "bigint"),
+    ]
+    # Row-number columns are left out; import tables aren't Direct Lake.
+    assert [c["name"] for c in customers["columns"]] == ["Customer Key"]
+    assert (budget["direct_lake"], budget["modes"]) == (False, ["Import"])
+    assert objects["measures"] == [
+        {
+            "name": "Total",
+            "table": "Sales",
+            "expression": "SUM('Sales'[Amount])",
+            "description": "d",
+        }
+    ]
+    # The view's relationships go from the many side to the one side.
+    assert objects["relationships"] == [
+        {"from": "Sales", "from_column": "Customer Key", "to": "Customers", "to_column": "Customer Key",
+         "active": True, "many_to_many": False}
+    ]  # fmt: skip
+
+
+def test_add_from_model_plans_shortcuts_without_replacing_anything(monkeypatch):
+    import sempy.fabric
+    import sempy_labs._helper_functions as hf
+
+    model = _fake_model()
+    database = types.SimpleNamespace(Model=model)
+    server = types.SimpleNamespace(
+        Databases=types.SimpleNamespace(
+            Find=lambda i: database, FindByName=lambda n: None
+        ),
+        Dispose=lambda: None,
+    )
+    monkeypatch.setattr(sempy.fabric, "create_tom_server", lambda **kw: server)
+    lh = "22222222-2222-2222-2222-222222222222"
+    relations = {
+        "items": [
+            {
+                "id": lh,
+                "type": "Lakehouse",
+                "displayName": "Source LH",
+                "workspaceId": "ws-src",
+            }
+        ],
+        "relations": [
+            {"itemId": "m1", "dependentOnItemId": lh, "relationType": "Association"}
+        ],
+        "workspaces": [{"id": "ws-src", "displayName": "Src"}],
+    }
+    monkeypatch.setattr(hf, "_get_upstream_relations", lambda ws, item: relations)
+    monkeypatch.setattr(sx, "_list_semantic_views", lambda ws, lh: [])
+    monkeypatch.setattr(sx, "_lakehouse_has_schemas", lambda ws, lh: True)
+    # The view's lakehouse has a table named fact_sales, and a shortcut to the
+    # very dim_customer table.
+    monkeypatch.setattr(
+        sx,
+        "_onelake_shortcut_details",
+        lambda ws, item: {
+            "Tables/dbo/Customers": {"type": "OneLake", "workspace_id": "ws-src", "item_id": lh,
+                                     "path": "/Tables/dbo/dim_customer", "location": ""},
+        },
+    )  # fmt: skip
+    monkeypatch.setattr(
+        sx,
+        "_lakehouse_table_items",
+        lambda *a, **k: [{"name": "dbo.fact_sales", "shortcut": False}, {"name": "dbo.Customers", "shortcut": True}],
+    )  # fmt: skip
+
+    result = sx._add_from_model_objects(
+        ("ws-view", "lh-view", "v"), "ws-src", "m1", "Model", {}
+    )
+    assert result["eligibility"]["status"] == "eligible"
+    sales, customers, budget = result["tables"]
+    # fact_sales is taken by a table of the view's lakehouse: a free name.
+    assert sales["source"] == "dbo.fact_sales_2"
+    assert sales["shortcut"]["exists"] is False
+    assert (sales["shortcut"]["source_path"], sales["shortcut"]["folder"]) == (
+        "Tables/dbo",
+        "Tables/dbo",
+    )
+    # The existing shortcut to the same table is reused.
+    assert customers["source"] == "dbo.Customers"
+    assert customers["shortcut"]["exists"] is True
+    assert budget["lakehouse"] is None and "expression_ids" not in budget
+
+
+def test_view_shortcuts_are_created_only_where_nothing_exists(monkeypatch):
+    from sempy_labs.lakehouse import _shortcuts
+
+    created = []
+    monkeypatch.setattr(
+        _shortcuts,
+        "create_shortcut_onelake",
+        lambda **kw: created.append(kw["shortcut_name"]),
+    )
+    monkeypatch.setattr(
+        sx,
+        "_onelake_shortcut_details",
+        lambda ws, lh: {
+            "Tables/dbo/same": {
+                "workspace_id": "ws-src",
+                "item_id": "lh-src",
+                "path": "Tables/dbo/t1",
+            },
+            "Tables/dbo/other": {
+                "workspace_id": "ws-src",
+                "item_id": "lh-src",
+                "path": "Tables/dbo/zzz",
+            },
+        },
+    )
+    monkeypatch.setattr(
+        sx,
+        "_onelake_request",
+        lambda method, ws, path: types.SimpleNamespace(status_code=200 if path.endswith("/table") else 404),
+    )  # fmt: skip
+
+    def shortcut(name, table):
+        return {"name": name, "folder": "Tables/dbo", "source_workspace_id": "ws-src", "source_lakehouse_id": "lh-src",
+                "source_path": "Tables/dbo", "source_table": table}  # fmt: skip
+
+    done, errors = sx._create_view_shortcuts(
+        "ws", "lh",
+        [shortcut("same", "t1"), shortcut("other", "t2"), shortcut("table", "t3"), shortcut("new", "t4")],
+    )  # fmt: skip
+    assert done == ["same", "new"]
+    assert created == ["new"]
+    assert [e.split(":")[0] for e in errors] == ["other", "table"]
