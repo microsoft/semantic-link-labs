@@ -1055,6 +1055,16 @@ ICONS: dict[str, str] = {
         '<path d="M8 2v4"/><path d="M16 2v4"/>'
         '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>'
     ),
+    # Incremental refresh: partitions growing over time, the newest one
+    # refreshed.
+    "incremental_refresh": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M3 21h11"/><path d="M5 21v-5"/><path d="M9 21v-8"/>'
+        '<path d="M13 21v-4"/>'
+        '<path d="M21 9a4.5 4.5 0 1 1-1.32-3.18"/><path d="M21 3v3h-3"/></svg>'
+    ),
     "network": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
         'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '

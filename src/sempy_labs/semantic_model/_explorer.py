@@ -821,6 +821,36 @@ pre.slls-sx-dialect {
 .slls-sx-fpm-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .slls-sx-fpm-item .count { font-size: 11px; color: var(--ui-text-tertiary); font-variant-numeric: tabular-nums; }
 .slls-sx-fpm-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* Incremental refresh manager */
+.slls-sx-ir-search { margin: 8px 8px 0; }
+.slls-sx-ir-group { padding: 8px 8px 2px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ui-text-tertiary); }
+.slls-sx-ir-item { align-items: flex-start; }
+.slls-sx-ir-item > svg { margin-top: 2px; }
+.slls-sx-ir-item-body { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; gap: 1px; }
+.slls-sx-ir-item-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.slls-sx-ir-item .meta { font-size: 11px; color: var(--ui-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slls-sx-ir-item.blocked .name { color: var(--ui-text-secondary); }
+.slls-sx-ir-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+.slls-sx-ir-title svg { width: 16px; height: 16px; color: var(--ui-text-secondary); }
+.slls-sx-ir-period { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.slls-sx-ir-period-label { min-width: 230px; color: var(--ui-text-secondary); }
+.slls-sx-ir-period-tail { color: var(--ui-text-secondary); }
+.slls-sx-ir-num { width: 76px; padding: 5px 8px; font-size: 12.5px; }
+.slls-sx-ir-gran { width: 120px; padding: 5px 8px; font-size: 12.5px; }
+.slls-sx-ir-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.slls-sx-ir-toggle { display: inline-flex; align-items: center; gap: 2px; font-size: 12.5px; }
+.slls-sx-ir-toggle .slls-sx-switch { font-size: 12.5px; }
+.slls-sx-ir-period-label { display: inline-flex; align-items: center; gap: 4px; }
+.slls-sx-ir-detect { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.slls-sx-ir-detect .slls-sx-select { width: 240px; padding: 5px 8px; font-size: 12.5px; }
+.slls-sx-ir-summary { font-size: 12.5px; color: var(--ui-text); padding: 8px 10px; border-radius: 8px; background: var(--ui-surface-2); }
+.slls-sx-ir-summary:empty { display: none; }
+.slls-sx-ir-errors:empty { display: none; }
+.slls-sx-ir-error { font-size: 12px; color: var(--ui-danger-text); }
+.slls-sx-ir-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+.slls-sx-ir-code { max-height: 220px; overflow: auto; margin: 4px 0 0; font-size: 11.5px; }
+.slls-sx-ir-code-label { margin-top: 10px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ui-text-tertiary); }
+@media (max-width: 760px) { .slls-sx-ir-grid { grid-template-columns: 1fr; } .slls-sx-ir-period-label { min-width: 0; width: 100%; } }
 .slls-sx-fpm-toolbar {
     display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px;
     border-bottom: 1px solid var(--ui-border);
@@ -2819,6 +2849,9 @@ function render({ model, el }) {
                 detail = [...(o.add || []).map((c) => "+ " + c.name), ...(o.remove || []).map((n) => "\u2212 " + n)].join(", ");
             } else if (o.op === "convert_to_import") {
                 title = `Convert table ${o.label} from Direct Lake to import`;
+            } else if (o.op === "refresh_policy") {
+                title = `${{ add: "Add", change: "Change", remove: "Remove" }[o.change]} the incremental refresh policy of table ${o.label}`;
+                detail = o.policy ? irSummary(o.policy) : "";
             }
             items.push({ kind: "op", op: o.op, key: o.key, title, detail });
         }
@@ -2853,9 +2886,10 @@ function render({ model, el }) {
             .filter((e) => !deleted.has(e.key))
             .map((e) => ({ target: e.target, property: e.property, value: e.newValue, label: e.label }));
         // Syncing or converting a table which is being deleted is moot.
-        const ops = staging.ops.filter((o) => !["sync_columns", "convert_to_import"].includes(o.op) || !deleted.has(o.key)).map((o) => {
+        const ops = staging.ops.filter((o) => !["sync_columns", "convert_to_import", "refresh_policy"].includes(o.op) || !deleted.has(o.key)).map((o) => {
             const op = { op: o.op, target: o.target };
             if (o.op === "sync_columns") { op.add = o.add || []; op.remove = o.remove || []; }
+            if (o.op === "refresh_policy") op.policy = o.policy;
             return op;
         });
         return { creates, edits, ops };
@@ -7893,6 +7927,83 @@ function render({ model, el }) {
         if (!node || node.type !== "table" || node.kind === "field_parameter" || node.kind === "calculation_group") return false;
         return node.kind === "calculated_table" || (node.partitions || []).some((p) => p.source_type === "Calculated");
     }
+    // ------------------------------------------------------------------
+    // Incremental refresh policies (sempy_labs.tom add / update /
+    // remove_incremental_refresh_policy, applied on Save)
+    // ------------------------------------------------------------------
+    const IR_GRANULARITIES = ["Day", "Month", "Quarter", "Year"];
+    const IR_DOCS_URL = "https://learn.microsoft.com/power-bi/connect-data/incremental-refresh-overview";
+    const IR_DAYS = { Day: 1, Month: 30, Quarter: 91, Year: 365 };
+    function refreshPolicyOp(t) { return staging.ops.find((o) => o.op === "refresh_policy" && o.key === t.key) || null; }
+    // A table's policy with the pending change (null: none, or removed).
+    function refreshPolicy(t) {
+        const op = refreshPolicyOp(t);
+        return op ? op.policy : (t.refresh_policy || null);
+    }
+    function modelDefaultMode() { return data && data.model ? String(value(data.model, "DefaultMode") || "Import") : "Import"; }
+    // DateTime data columns: what a policy filters on and detects changes by.
+    function irDateColumns(t) {
+        return liveColumns(t).filter((c) => c.column_type === "Data" && String(value(c, "DataType")) === "DateTime").sort(byLabel);
+    }
+    // Why a table can't get an incremental refresh policy ("" when it can).
+    function irBlocker(t) {
+        if (!t || t.type !== "table") return "Only tables can have an incremental refresh policy.";
+        if (t.refresh_policy) return "";
+        if (t.isNew) return "Save the new table first.";
+        if (["calculation_group", "field_parameter"].includes(t.kind) || isCalculatedTable(t)) {
+            return "Only tables which import data can have an incremental refresh policy.";
+        }
+        const parts = t.partitions || [];
+        if (!parts.length) return "The table has no partitions.";
+        const importMode = (p) => p.mode === "Import" || (p.mode === "Default" && modelDefaultMode() !== "DirectQuery");
+        if (!parts.every(importMode)) return "Incremental refresh needs a table in import mode.";
+        if (!parts.every((p) => p.source_type === "M")) return "Incremental refresh needs the table\u2019s partitions to be M (Power Query) partitions.";
+        if (!irDateColumns(t).length) return "The table has no DateTime column to filter its rows by.";
+        return "";
+    }
+    const irPeriods = (n, g) => `${n} ${String(g).toLowerCase()}${Number(n) === 1 ? "" : "s"}`;
+    function irSummary(p) {
+        return `Archive ${irPeriods(p.rollingWindowPeriods, p.rollingWindowGranularity)}, incrementally refresh `
+            + `${irPeriods(p.incrementalPeriods, p.incrementalGranularity)} before the refresh date`;
+    }
+    // Whether a policy's fields differ from the saved policy (any set field
+    // of a policy the table doesn't have yet).
+    function irFieldChanged(saved, policy, keys) {
+        if (!policy) return false;
+        if (!saved) return keys.some((k) => policy[k] !== undefined && policy[k] !== "" && policy[k] !== false);
+        return keys.some((k) => String(policy[k] ?? "") !== String(saved[k] ?? ""));
+    }
+    const IR_FIELDS = ["incrementalGranularity", "incrementalPeriods", "rollingWindowGranularity", "rollingWindowPeriods",
+        "onlyRefreshCompleteDays", "detectDataChangesColumn"];
+    function samePolicy(a, b) {
+        return IR_FIELDS.every((k) => String(a[k] ?? "") === String(b[k] ?? "")) && !a.column;
+    }
+    // Stages a table's new policy (null removes it); staging the saved policy
+    // again unstages the change.
+    function stageRefreshPolicy(t, policy) {
+        if (saving || mode !== "write") return;
+        pushUndo("");
+        staging.ops = staging.ops.filter((o) => !(o.op === "refresh_policy" && o.key === t.key));
+        const saved = t.refresh_policy || null;
+        const unchanged = policy ? (saved && samePolicy(policy, saved)) : !saved;
+        if (!unchanged) {
+            staging.ops.push({ op: "refresh_policy", key: t.key, target: targetOf(t), label: objectLabel(t), objectType: "table",
+                policy, change: !policy ? "remove" : saved ? "change" : "add" });
+        }
+        afterChange();
+    }
+    function unstageRefreshPolicy(t) {
+        if (saving || !refreshPolicyOp(t)) return;
+        pushUndo("");
+        staging.ops = staging.ops.filter((o) => !(o.op === "refresh_policy" && o.key === t.key));
+        afterChange();
+    }
+    // The RangeStart / RangeEnd parameter dates (ISO), when the model has them.
+    function irRangeDate(name) {
+        const e = [...(data.expressions || []), ...newNodes("expression", "")].find((x) => effName(x) === name && !isDeleted(x));
+        const mt = e ? /#?datetime\(\s*(\d{4})\s*,\s*(\d{1,2})\s*,\s*(\d{1,2})/i.exec(String(value(e, "Expression") || "")) : null;
+        return mt ? `${mt[1]}-${mt[2].padStart(2, "0")}-${mt[3].padStart(2, "0")}` : "";
+    }
     // Whether a table (saved, or new from a data source) reads Direct Lake.
     function usesDirectLake(node) {
         if (!node || node.type !== "table") return false;
@@ -7997,6 +8108,11 @@ function render({ model, el }) {
         items.push(null);
         if (node.type === "expression" && !node.isNew && directLakeExpressionNames().has(node.name)) {
             items.push(["Edit Direct Lake source", "database", () => openEditDirectLakeSource(node), !write || isDeleted(node)]);
+        }
+        if (node.type === "table" && !isDeleted(node) && !["calculation_group", "field_parameter"].includes(node.kind) && !isCalculatedTable(node)) {
+            const blocker = irBlocker(node);
+            items.push([refreshPolicy(node) || node.refresh_policy ? "Incremental refresh\u2026" : "Enable incremental refresh\u2026", "incremental_refresh",
+                () => openIncrementalRefreshManager(node.key), !!blocker, false, blocker]);
         }
         if (isDirectLakeTable(node)) {
             const converting = hasOp(node, "convert_to_import");
@@ -8443,6 +8559,50 @@ function render({ model, el }) {
         c.body.appendChild(wrap);
         return c.el;
     }
+    // A table's incremental refresh policy (with its pending change), as its
+    // RefreshPolicy property values.
+    function refreshPolicyCard(t) {
+        const op = refreshPolicyOp(t);
+        const policy = refreshPolicy(t);
+        const c = card("Incremental refresh policy", { dirty: !!op, noFilter: true });
+        c.actions.appendChild(button("slls-sx-btn small", mode === "write" ? "Edit" : "Open", "incremental_refresh",
+            () => openIncrementalRefreshManager(t.key), "Open the incremental refresh manager"));
+        if (!c.open) return c.el;
+        if (!policy) {
+            c.body.appendChild(h("div", "slls-sx-kv-empty", "The policy is staged for removal. Its partitions are replaced by one M partition on Save."));
+            return c.el;
+        }
+        c.body.appendChild(h("div", "slls-sx-ir-summary", irSummary(policy) + "."));
+        const grid = h("div", "slls-sx-props");
+        // Staged by the incremental refresh manager: the changed values are marked.
+        const saved = t.refresh_policy || null;
+        const row = (label, text, keys) => {
+            const lab = h("div", "slls-sx-plabel");
+            // A new policy is a change throughout.
+            if (op && (!saved || irFieldChanged(saved, policy, keys))) { const d = h("span", "slls-sx-dot"); d.title = "Unsaved change"; lab.appendChild(d); }
+            lab.appendChild(h("span", "", label));
+            grid.append(lab, h("div", "slls-sx-pvalue", String(text)));
+        };
+        row("Policy type", policy.policyType || "Basic", ["policyType"]);
+        row("Mode", policy.mode || "Import", ["mode"]);
+        row("Rolling window granularity", policy.rollingWindowGranularity, ["rollingWindowGranularity"]);
+        row("Rolling window periods", policy.rollingWindowPeriods, ["rollingWindowPeriods"]);
+        row("Incremental granularity", policy.incrementalGranularity, ["incrementalGranularity"]);
+        row("Incremental periods", policy.incrementalPeriods, ["incrementalPeriods"]);
+        row("Incremental periods offset", policy.onlyRefreshCompleteDays ? "-1 (only refresh complete days)" : "0", ["onlyRefreshCompleteDays"]);
+        row("Detect data changes", policy.detectDataChangesColumn ? columnDisplayName(t.name, policy.detectDataChangesColumn) : "No", ["detectDataChangesColumn"]);
+        if (policy.column) row("Filtered by", `${policy.column} (RangeStart ${policy.startDate} \u2013 RangeEnd ${policy.endDate})`, ["column"]);
+        c.body.appendChild(grid);
+        for (const [label, text] of [["Polling expression", op ? "" : policy.pollingExpression], ["Source expression", op ? "" : policy.sourceExpression]]) {
+            if (!text) continue;
+            c.body.appendChild(h("div", "slls-sx-ir-code-label", label));
+            const pre = h("pre", "slls-sx-tmdl slls-sx-ir-code");
+            pre.innerHTML = highlight(text, "m");
+            c.body.appendChild(pre);
+        }
+        if (op) c.body.appendChild(h("div", "slls-sx-picker-note", "Staged \u2014 the policy is written to the model when you Save."));
+        return c.el;
+    }
     function subList(title, nodes, metaFn) {
         const c = card(title, { count: nodes.length });
         if (!c.open) return c.el;
@@ -8645,6 +8805,12 @@ function render({ model, el }) {
         if (node.type !== "model" && node.type !== "level" && node.type !== "relationship" && isHidden(node)) typeEl.appendChild(h("span", "slls-sx-pill", "Hidden"));
         if (node.type === "relationship" && !value(node, "IsActive")) typeEl.appendChild(h("span", "slls-sx-pill", "Inactive"));
         if (node.type === "table" && node.mode) typeEl.appendChild(h("span", "slls-sx-pill", node.mode === "DirectLake" ? "Direct Lake" : node.mode));
+        if (node.type === "table") {
+            const irOp = refreshPolicyOp(node);
+            const policy = refreshPolicy(node);
+            if (irOp) typeEl.appendChild(h("span", "slls-sx-pill warn", { add: "Pending incremental refresh", change: "Pending policy change", remove: "Pending policy removal" }[irOp.change]));
+            else if (policy) typeEl.appendChild(h("span", "slls-sx-pill", policy.mode === "Hybrid" ? "Incremental refresh \u00b7 hybrid" : "Incremental refresh"));
+        }
         if (node.expression_context === "UserContext") {
             const pill = h("span", "slls-sx-pill", "User context \u00b7 preview");
             pill.title = DL_CALC_COLUMN_NOTE;
@@ -8704,6 +8870,10 @@ function render({ model, el }) {
                     actions.appendChild(button("slls-sx-btn small", "Column", "plus", () => addObject("column", node),
                         usesDirectLake(node) ? "Add a calculated column. " + DL_CALC_COLUMN_NOTE : "Add a calculated column"));
                 }
+            }
+            if (node.type === "table" && !isDeleted(node) && (refreshPolicy(node) || !irBlocker(node))) {
+                actions.appendChild(button("slls-sx-btn small", "Incremental refresh", "incremental_refresh", () => openIncrementalRefreshManager(node.key),
+                    refreshPolicy(node) ? "View or change the table\u2019s incremental refresh policy" : "Set up incremental refresh for this table"));
             }
             if (["table", "column", "measure", "hierarchy", "function"].includes(node.type) && !isDeleted(node)) {
                 const hidden = isHidden(node);
@@ -8808,6 +8978,7 @@ function render({ model, el }) {
                     "Drag a column of this table onto the hierarchy (or between its levels) in the model view to add a level; drag levels to reorder them."));
             }
         }
+        if (node.type === "table" && (refreshPolicy(node) || refreshPolicyOp(node))) b.appendChild(refreshPolicyCard(node));
         if (node.type === "table" && (!node.isNew || newNodes("partition", node.key).length)) {
             b.appendChild(subList("Partitions", [...(node.partitions || []), ...newNodes("partition", node.key)], (p) => `${p.mode} \u00b7 ${p.source_type}`));
         }
@@ -10161,6 +10332,7 @@ function render({ model, el }) {
         { label: "Relationship diagram", icon: "network", open: () => openRelationshipDiagram() },
         { label: "Relationship manager", icon: "git_branch", open: () => openRelationshipManager() },
         { label: "Refresh manager", icon: "refresh", open: () => openRefreshManagerSidebar() },
+        { label: "Incremental refresh manager", icon: "incremental_refresh", open: () => openIncrementalRefreshManager() },
         { label: "Security manager", icon: "shield_check", open: () => openSecurityManager() },
         { label: "Lineage view", icon: "workflow", open: () => openLineageView() },
         { label: "Find unused objects", icon: "scan_search", open: () => openFindUnusedObjects() },
@@ -11704,6 +11876,348 @@ function render({ model, el }) {
     function canonFilters(map) {
         return JSON.stringify(Object.keys(map).filter((k) => String(map[k] || "").trim()).sort().map((k) => [k, map[k]]));
     }
+    // ------------------------------------------------------------------
+    // Incremental refresh manager: the tables' incremental refresh policies
+    // (add / change / remove), staged and applied with the sempy_labs.tom
+    // functions on Save. A policy filters the table's M query by the
+    // RangeStart / RangeEnd parameters; the service creates its partitions on
+    // the next refresh.
+    // ------------------------------------------------------------------
+    function openIncrementalRefreshManager(focusKey) {
+        const m = toolWindow("Incremental refresh manager", "incremental_refresh");
+        let active = focusKey || null;
+        let search = "";
+        const drafts = new Map();
+        const write = () => mode === "write" && !saving;
+        const tables = () => savedTables().filter((t) => !["calculation_group", "field_parameter"].includes(t.kind) && !isCalculatedTable(t)).sort(byLabel);
+        const thisYear = new Date().getFullYear();
+        function seed(t) {
+            const p = refreshPolicy(t) || t.refresh_policy;
+            if (p) {
+                return { incrementalGranularity: p.incrementalGranularity, incrementalPeriods: String(p.incrementalPeriods),
+                    rollingWindowGranularity: p.rollingWindowGranularity, rollingWindowPeriods: String(p.rollingWindowPeriods),
+                    onlyRefreshCompleteDays: !!p.onlyRefreshCompleteDays, detect: !!p.detectDataChangesColumn,
+                    detectDataChangesColumn: p.detectDataChangesColumn || "", column: p.column || "",
+                    startDate: p.startDate || "", endDate: p.endDate || "" };
+            }
+            const dates = irDateColumns(t);
+            // A "...date..." column is the likeliest filter (not e.g. a modified time).
+            const pick = dates.find((c) => /date/i.test(effName(c))) || dates[0];
+            return { incrementalGranularity: "Day", incrementalPeriods: "10", rollingWindowGranularity: "Year", rollingWindowPeriods: "5",
+                onlyRefreshCompleteDays: false, detect: false, detectDataChangesColumn: "", column: pick ? effName(pick) : "",
+                startDate: irRangeDate("RangeStart") || `${thisYear}-01-01`, endDate: irRangeDate("RangeEnd") || `${thisYear + 1}-01-01` };
+        }
+        const draftOf = (t) => { if (!drafts.has(t.key)) drafts.set(t.key, seed(t)); return drafts.get(t.key); };
+        // Adding a policy (rather than changing the saved one) sets its filter.
+        const adding = (t) => !t.refresh_policy;
+        function validate(t, d) {
+            const errors = [];
+            const n = (v) => (/^\d+$/.test(String(v).trim()) ? Number(v) : NaN);
+            const inc = n(d.incrementalPeriods), roll = n(d.rollingWindowPeriods);
+            if (!(roll >= 1)) errors.push("Enter a whole number of periods (1 or more) to archive.");
+            if (!(inc >= 1)) errors.push("Enter a whole number of periods (1 or more) to refresh incrementally.");
+            if (inc >= 1 && roll >= 1 && inc * IR_DAYS[d.incrementalGranularity] > roll * IR_DAYS[d.rollingWindowGranularity]) {
+                errors.push("The incrementally refreshed period can\u2019t be longer than the archived period.");
+            }
+            const names = new Set(irDateColumns(t).map(effName));
+            if (adding(t)) {
+                if (!d.column || !names.has(d.column)) errors.push("Choose the DateTime column to filter the rows by.");
+                if (!d.startDate || !d.endDate) errors.push("Enter the RangeStart and RangeEnd dates.");
+                else if (d.endDate <= d.startDate) errors.push("RangeEnd must be after RangeStart.");
+            }
+            if (d.detect && (!d.detectDataChangesColumn || !names.has(d.detectDataChangesColumn))) {
+                errors.push("Choose the DateTime column to detect data changes by.");
+            }
+            return errors;
+        }
+        function policyOf(t, d) {
+            const saved = t.refresh_policy;
+            const p = {
+                incrementalGranularity: d.incrementalGranularity, incrementalPeriods: Number(d.incrementalPeriods),
+                rollingWindowGranularity: d.rollingWindowGranularity, rollingWindowPeriods: Number(d.rollingWindowPeriods),
+                onlyRefreshCompleteDays: !!d.onlyRefreshCompleteDays, detectDataChangesColumn: d.detect ? d.detectDataChangesColumn : "",
+                policyType: "Basic", mode: saved ? saved.mode : "Import",
+            };
+            if (saved) Object.assign(p, { sourceExpression: saved.sourceExpression, pollingExpression: saved.pollingExpression });
+            else Object.assign(p, { column: d.column, startDate: d.startDate, endDate: d.endDate });
+            return p;
+        }
+        // Whether the draft differs from what is (or would be) in the model.
+        function changed(t, d) {
+            const current = refreshPolicy(t);
+            if (!current) return true;
+            const p = policyOf(t, d);
+            return !IR_FIELDS.every((k) => String(p[k] ?? "") === String(current[k] ?? "")) || (p.column || "") !== (current.column || "")
+                || (p.startDate || "") !== (current.startDate || "") || (p.endDate || "") !== (current.endDate || "");
+        }
+        function drawSidebar() {
+            const side = h("div", "slls-sx-fpm-side");
+            const head = h("div", "slls-sx-fpm-side-head");
+            const all = tables();
+            const withPolicy = all.filter((t) => refreshPolicy(t) || t.refresh_policy);
+            head.appendChild(h("span", "slls-sx-pane-label", `Tables (${withPolicy.length} with a policy)`));
+            side.appendChild(head);
+            const sw = h("div", "slls-sx-search slls-sx-ir-search");
+            sw.appendChild(iconEl("search", ""));
+            const input = h("input", "slls-sx-input");
+            input.type = "search";
+            input.placeholder = "Filter tables\u2026";
+            input.value = search;
+            input.addEventListener("input", () => { search = input.value; draw(); const again = m.body.querySelector(".slls-sx-ir-search input"); if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); } });
+            sw.appendChild(input);
+            side.appendChild(sw);
+            const items = h("div", "slls-sx-fpm-list");
+            items.dataset.scroll = "ir-tables";
+            const q = search.trim().toLowerCase();
+            const shown = all.filter((t) => !q || effName(t).toLowerCase().includes(q));
+            const group = (label, list) => {
+                if (!list.length) return;
+                items.appendChild(h("div", "slls-sx-ir-group", label));
+                for (const t of list) {
+                    const policy = refreshPolicy(t);
+                    const op = refreshPolicyOp(t);
+                    const blocker = irBlocker(t);
+                    const b = h("button", "slls-sx-fpm-item slls-sx-ir-item" + (active === t.key ? " active" : "") + (blocker ? " blocked" : ""));
+                    b.type = "button";
+                    b.dataset.key = t.key;
+                    const body = h("span", "slls-sx-ir-item-body");
+                    const top = h("span", "slls-sx-ir-item-top");
+                    top.appendChild(h("span", "name", effName(t)));
+                    // Staged, or edited in the form but not staged yet.
+                    top.appendChild(dirtyDot(!!op || (drafts.has(t.key) && changed(t, drafts.get(t.key)))));
+                    if (op && op.change === "remove") top.appendChild(h("span", "slls-sx-pill danger", "Removed"));
+                    else if (op && op.change === "add") top.appendChild(h("span", "slls-sx-pill new", "New"));
+                    body.appendChild(top);
+                    body.appendChild(h("span", "meta", policy
+                        ? `${irPeriods(policy.rollingWindowPeriods, policy.rollingWindowGranularity)} \u00b7 ${irPeriods(policy.incrementalPeriods, policy.incrementalGranularity)}`
+                        : blocker || "No policy"));
+                    if (blocker) b.title = blocker;
+                    b.append(iconEl(policy ? "incremental_refresh" : "table", ""), body);
+                    b.addEventListener("click", () => { active = t.key; draw(); });
+                    items.appendChild(b);
+                }
+            };
+            group("With a policy", shown.filter((t) => refreshPolicy(t) || t.refresh_policy));
+            group("Other tables", shown.filter((t) => !(refreshPolicy(t) || t.refresh_policy)));
+            if (!shown.length) items.appendChild(h("div", "slls-sx-empty", all.length ? "No tables match the filter." : "The model has no tables which import data."));
+            side.appendChild(items);
+            return side;
+        }
+        // Orange dots for the fields whose (draft or staged) values differ from
+        // the saved policy; refreshed as the form is edited.
+        let fieldDots = [];
+        const fieldDot = (keys) => { const dot = dirtyDot(false); fieldDots.push({ dot, keys }); return dot; };
+        // The draft as policy fields (the "detect" toggle off clears its column).
+        const draftFields = (d) => Object.assign({}, d, {
+            incrementalPeriods: String(d.incrementalPeriods).trim(), rollingWindowPeriods: String(d.rollingWindowPeriods).trim(),
+            detectDataChangesColumn: d.detect ? d.detectDataChangesColumn : "",
+        });
+        function paintDots(t, d) {
+            const saved = t.refresh_policy || null;
+            const fields = draftFields(d);
+            const base = saved ? Object.assign({}, saved, { incrementalPeriods: String(saved.incrementalPeriods), rollingWindowPeriods: String(saved.rollingWindowPeriods) }) : null;
+            for (const { dot, keys } of fieldDots) {
+                let on;
+                if (keys[0] === "startDate" || keys[0] === "endDate") on = d[keys[0]] !== irRangeDate(keys[0] === "startDate" ? "RangeStart" : "RangeEnd");
+                else on = irFieldChanged(base, fields, keys);
+                dot.style.visibility = on ? "" : "hidden";
+            }
+            const item = m.body.querySelector(`.slls-sx-ir-item[data-key="${CSS.escape(t.key)}"] .slls-sx-ir-item-top .slls-sx-dot`);
+            if (item) item.style.visibility = refreshPolicyOp(t) || (drafts.has(t.key) && changed(t, d)) ? "" : "hidden";
+        }
+        function numberGranularity(label, d, nKey, gKey, editable, onChange) {
+            const f = h("div", "slls-sx-ir-period");
+            const lab = h("span", "slls-sx-ir-period-label");
+            lab.append(fieldDot([nKey, gKey]), h("span", "", label));
+            f.appendChild(lab);
+            const num = h("input", "slls-sx-input slls-sx-ir-num");
+            num.type = "number"; num.min = "1"; num.step = "1"; num.value = d[nKey];
+            num.setAttribute("aria-label", `${label} (periods)`);
+            num.disabled = !editable;
+            num.addEventListener("input", () => { d[nKey] = num.value; onChange(); });
+            const sel = h("select", "slls-sx-select slls-sx-ir-gran");
+            sel.setAttribute("aria-label", `${label} (granularity)`);
+            for (const g of IR_GRANULARITIES) sel.appendChild(new Option(g === "Day" ? "Days" : g + "s", g));
+            sel.value = d[gKey];
+            sel.disabled = !editable;
+            sel.addEventListener("change", () => { d[gKey] = sel.value; onChange(); });
+            f.append(num, sel, h("span", "slls-sx-ir-period-tail", "before the refresh date"));
+            return f;
+        }
+        function columnSelect(t, valueNow, editable, label, onPick) {
+            const sel = h("select", "slls-sx-select");
+            sel.setAttribute("aria-label", label);
+            sel.appendChild(new Option("Choose a DateTime column\u2026", ""));
+            for (const c of irDateColumns(t)) sel.appendChild(new Option(effName(c), effName(c)));
+            sel.value = valueNow;
+            sel.disabled = !editable;
+            sel.addEventListener("change", () => onPick(sel.value));
+            return sel;
+        }
+        function drawMain() {
+            const main = h("div", "slls-sx-fpm-main");
+            const t = tables().find((x) => x.key === active);
+            if (!t) {
+                const empty = h("div", "slls-sx-center");
+                empty.append(iconEl("incremental_refresh", ""), h("div", "", "Select a table to view or set up its incremental refresh policy."));
+                main.appendChild(empty);
+                return main;
+            }
+            const op = refreshPolicyOp(t);
+            const saved = t.refresh_policy || null;
+            const policy = refreshPolicy(t);
+            const blocker = irBlocker(t);
+            const removed = !!op && op.change === "remove";
+            const editable = write() && !blocker && !removed;
+            const d = draftOf(t);
+            fieldDots = [];
+            const scroll = h("div", "slls-sx-tool-scroll");
+            scroll.dataset.scroll = "ir-main";
+            const wrap = h("div", "slls-sx-tool-wrap");
+            scroll.appendChild(wrap);
+
+            const title = h("div", "slls-sx-ir-title");
+            title.append(iconEl("table", ""), h("span", "name", effName(t)));
+            if (saved && saved.mode === "Hybrid") title.appendChild(h("span", "slls-sx-pill", "Hybrid"));
+            if (op) title.appendChild(h("span", "slls-sx-pill warn", { add: "Pending add", change: "Pending change", remove: "Pending removal" }[op.change]));
+            wrap.appendChild(title);
+            const intro = h("p", "slls-sx-dlm-note");
+            intro.appendChild(document.createTextNode("Incremental refresh keeps the archived data and only refreshes the most recent rows. "
+                + "The policy filters the table\u2019s Power Query (M) query by the RangeStart and RangeEnd parameters; the Power BI service creates "
+                + "the table\u2019s partitions on its next refresh. "));
+            const a = h("a", "slls-sx-link slls-sx-fpm-link", "Learn more");
+            a.href = IR_DOCS_URL; a.target = "_blank"; a.rel = "noreferrer";
+            a.appendChild(iconEl("external_link", ""));
+            intro.appendChild(a);
+            wrap.appendChild(intro);
+
+            if (blocker) {
+                const info = h("div", "slls-sx-fpm-info");
+                info.append(iconEl("info", ""), h("span", "", blocker));
+                wrap.appendChild(info);
+            }
+            if (removed) {
+                const info = h("div", "slls-sx-fpm-info");
+                info.append(iconEl("trash", ""), h("span", "", "The policy is staged for removal. On Save, its partitions are replaced by one M partition "
+                    + "with the policy\u2019s source expression (which still filters by RangeStart and RangeEnd)."));
+                wrap.appendChild(info);
+            }
+
+            const refresh = () => {
+                const errors = validate(t, d);
+                clear(errBox);
+                for (const e of errors) errBox.appendChild(h("div", "slls-sx-ir-error", e));
+                summary.textContent = errors.length ? "" : irSummary(policyOf(t, d)) + (d.onlyRefreshCompleteDays ? ", only refreshing complete days" : "")
+                    + (d.detect && d.detectDataChangesColumn ? `, and only if the latest ${d.detectDataChangesColumn} changed` : "") + ".";
+                const dirty = changed(t, d);
+                stageBtn.disabled = !editable || !!errors.length || !dirty;
+                discardBtn.disabled = !dirty || !drafts.has(t.key);
+                paintDots(t, d);
+            };
+            // A labelled field with a change dot.
+            const dotField = (label, keys, control) => {
+                const f = h("div", "slls-sx-tool-field");
+                const lab = h("span", "");
+                lab.append(fieldDot(keys), document.createTextNode(label));
+                f.append(lab, control);
+                return f;
+            };
+
+            const sec1 = h("div", "slls-sx-section-title", "Archive and refresh");
+            wrap.appendChild(sec1);
+            wrap.appendChild(numberGranularity("Archive data starting", d, "rollingWindowPeriods", "rollingWindowGranularity", editable, () => refresh()));
+            wrap.appendChild(numberGranularity("Incrementally refresh data starting", d, "incrementalPeriods", "incrementalGranularity", editable, () => refresh()));
+
+            wrap.appendChild(h("div", "slls-sx-section-title", "Filter"));
+            if (adding(t)) {
+                const grid = h("div", "slls-sx-ir-grid");
+                grid.appendChild(dotField("Filter rows by (DateTime column)", ["column"],
+                    columnSelect(t, d.column, editable, "Date column", (v) => { d.column = v; refresh(); })));
+                for (const [key, label] of [["startDate", "RangeStart"], ["endDate", "RangeEnd"]]) {
+                    const inp = h("input", "slls-sx-input");
+                    inp.type = "date"; inp.value = d[key]; inp.disabled = !editable;
+                    inp.addEventListener("input", () => { d[key] = inp.value; refresh(); });
+                    grid.appendChild(dotField(label, [key], inp));
+                }
+                wrap.appendChild(grid);
+                const shared = irRangeDate("RangeStart") || irRangeDate("RangeEnd");
+                wrap.appendChild(h("div", "slls-sx-picker-note", "Keeps the rows where the column is on or after RangeStart and before RangeEnd. "
+                    + (shared ? "The model already has the RangeStart and RangeEnd parameters (shared by every policy); their dates are updated to these. "
+                        : "The RangeStart and RangeEnd parameters are added to the model. ")
+                    + "They only set the data loaded while developing (e.g. in Power BI Desktop)."));
+            } else {
+                wrap.appendChild(h("div", "slls-sx-picker-note", "The source expression filters the rows by RangeStart and RangeEnd. "
+                    + "To filter by another column, remove the policy, save, and add it again."));
+                if (saved && saved.sourceExpression) {
+                    const pre = h("pre", "slls-sx-tmdl slls-sx-ir-code");
+                    pre.innerHTML = highlight(saved.sourceExpression, "m");
+                    wrap.appendChild(pre);
+                }
+            }
+
+            wrap.appendChild(h("div", "slls-sx-section-title", "Options"));
+            // Toggles (as elsewhere in the explorer), each with a change dot.
+            const opt = (label, key, keys, hint) => {
+                const row = h("div", "slls-sx-ir-toggle");
+                const sw = switchEl(!!d[key], label, () => { d[key] = !d[key]; draw(); }, label);
+                sw.disabled = !editable;
+                if (hint) sw.title = hint;
+                row.append(fieldDot(keys), sw);
+                return row;
+            };
+            wrap.appendChild(opt("Only refresh complete days", "onlyRefreshCompleteDays", ["onlyRefreshCompleteDays"],
+                "Skip the current (incomplete) day: the refresh window ends at the start of today"));
+            const detectRow = h("div", "slls-sx-ir-detect");
+            detectRow.appendChild(opt("Detect data changes", "detect", ["detectDataChangesColumn"],
+                "Only refresh a period when the latest value of a DateTime column (e.g. a last-modified date) changed"));
+            if (d.detect) detectRow.appendChild(columnSelect(t, d.detectDataChangesColumn, editable, "Detect data changes by", (v) => { d.detectDataChangesColumn = v; refresh(); }));
+            wrap.appendChild(detectRow);
+            if (saved && saved.mode === "Hybrid") {
+                wrap.appendChild(h("div", "slls-sx-picker-note", "Hybrid policy: the latest data is queried in real time with DirectQuery. Changing the policy keeps it hybrid."));
+            }
+
+            const summary = h("div", "slls-sx-ir-summary");
+            const errBox = h("div", "slls-sx-ir-errors");
+            wrap.append(summary, errBox);
+            const bar = h("div", "slls-sx-ir-actions");
+            const stageBtn = button("slls-sx-btn primary", policy && !removed ? "Stage changes" : "Stage policy", "incremental_refresh", () => {
+                const next = policyOf(t, d);
+                drafts.delete(t.key);
+                stageRefreshPolicy(t, next);
+            }, "Staged changes are applied to the model when you Save");
+            const discardBtn = button("slls-sx-btn", "Discard edits", "", () => { drafts.delete(t.key); draw(); });
+            bar.append(stageBtn, discardBtn);
+            if (op) bar.appendChild(button("slls-sx-btn", "Undo staged change", "undo", () => { drafts.delete(t.key); unstageRefreshPolicy(t); }));
+            if (saved && !removed && write()) {
+                bar.appendChild(button("slls-sx-btn danger", "Remove policy", "trash", () => confirmDialog(
+                    `Remove the incremental refresh policy of \u2018${effName(t)}\u2019? On Save, its partitions are replaced by one M partition.`,
+                    "Remove policy", () => { drafts.delete(t.key); stageRefreshPolicy(t, null); })));
+            }
+            if (!removed && !blocker) wrap.appendChild(bar);
+            if (!removed) refresh();
+            main.appendChild(scroll);
+            return main;
+        }
+        function draw() {
+            const list = tables();
+            if (!list.some((t) => t.key === active)) {
+                const first = list.find((t) => refreshPolicy(t) || t.refresh_policy) || list.find((t) => !irBlocker(t)) || list[0];
+                active = first ? first.key : null;
+            }
+            toolSubtitle(m, "Add, change or remove the tables\u2019 incremental refresh policies."
+                + (mode === "write" ? " Changes are staged and applied when you Save." : ""));
+            toolActions(m);
+            keepScroll(m.body, () => {
+                clear(m.body);
+                const layout = h("div", "slls-sx-fpm");
+                layout.append(drawSidebar(), drawMain());
+                m.body.appendChild(layout);
+            });
+        }
+        registerTool(m, draw, () => toolActions(m));
+        draw();
+    }
+
     function openSecurityManager() {
         const m = toolWindow("Security manager", "shield_check");
         let active = null;
@@ -16020,6 +16534,7 @@ _EXPLORER_ICON_NAMES = (
     "link", "reset", "user", "sparkles", "flame", "server", "file_box", "chevron_right",
     "warehouse", "upload", "vertipaq", "book", "database_zap", "delta_stats", "database_backup",
     "hard_drive_upload", "hard_drive_download", "folder_sync", "archive_restore",
+    "incremental_refresh",
 )  # fmt: skip
 
 # The DAX Formatter logo mark (https://www.daxformatter.com/), as used by the
@@ -16774,10 +17289,86 @@ def _partition_node(table_name: str, partition, ctx: dict) -> dict:
     return node
 
 
+def _refresh_policy_node(policy) -> Optional[dict]:
+    """A table's incremental refresh policy, for the explorer."""
+
+    if policy is None:
+        return None
+    polling = str(getattr(policy, "PollingExpression", "") or "")
+    # The column of a "detect data changes" polling expression (List.Max(...)).
+    match = re.search(r"\[([^\]]+)\]", polling)
+    offset = int(getattr(policy, "IncrementalPeriodsOffset", 0) or 0)
+    return {
+        "policyType": str(getattr(policy, "PolicyType", "Basic")),
+        "mode": str(getattr(policy, "Mode", "Import")),
+        "rollingWindowGranularity": str(policy.RollingWindowGranularity),
+        "rollingWindowPeriods": int(policy.RollingWindowPeriods),
+        "incrementalGranularity": str(policy.IncrementalGranularity),
+        "incrementalPeriods": int(policy.IncrementalPeriods),
+        "incrementalPeriodsOffset": offset,
+        "onlyRefreshCompleteDays": offset == -1,
+        "detectDataChangesColumn": match.group(1) if match else "",
+        "pollingExpression": polling,
+        "sourceExpression": str(getattr(policy, "SourceExpression", "") or ""),
+    }
+
+
+def _apply_refresh_policy(tom, table, policy: Optional[dict]) -> None:
+    """
+    Adds, changes or removes a table's incremental refresh policy (None
+    removes it), with the sempy_labs.tom functions.
+    """
+
+    import contextlib
+    import io
+    from datetime import date
+
+    name = str(table.Name)
+    # The tom functions print the policy; the explorer reports on its own.
+    with contextlib.redirect_stdout(io.StringIO()):
+        if policy is None:
+            tom.remove_incremental_refresh_policy(table_name=name)
+            return
+        settings = dict(
+            incremental_granularity=str(policy.get("incrementalGranularity") or ""),
+            incremental_periods=int(policy.get("incrementalPeriods") or 0),
+            rolling_window_granularity=str(
+                policy.get("rollingWindowGranularity") or ""
+            ),
+            rolling_window_periods=int(policy.get("rollingWindowPeriods") or 0),
+            only_refresh_complete_days=bool(policy.get("onlyRefreshCompleteDays")),
+            detect_data_changes_column=str(policy.get("detectDataChangesColumn") or "")
+            or None,
+        )
+        if table.RefreshPolicy is not None:
+            tom.update_incremental_refresh_policy(table_name=name, **settings)
+            return
+
+        def _us_date(value) -> str:
+            # The editor sends ISO dates; the tom function takes mm/dd/yyyy.
+            return date.fromisoformat(str(value or "")).strftime("%m/%d/%Y")
+
+        column = str(policy.get("column") or "")
+        if not column:
+            raise ValueError(
+                f"Choose the date column of the '{name}' table's incremental refresh policy."
+            )
+        tom.add_incremental_refresh_policy(
+            table_name=name,
+            column_name=column,
+            start_date=_us_date(policy.get("startDate")),
+            end_date=_us_date(policy.get("endDate")),
+            **settings,
+        )
+
+
 def _table_node(tom, table, ctx: dict) -> dict:
     t_name = str(table.Name)
     node = _base_node("table", table, _TABLE_SPECS, ctx)
     node["kind"] = _table_kind(tom, table)
+    policy = _refresh_policy_node(getattr(table, "RefreshPolicy", None))
+    if policy:
+        node["refresh_policy"] = policy
     columns = []
     for column in table.Columns:
         c_type = str(column.Type)
@@ -18482,6 +19073,9 @@ def _apply_changes(tom, creates: list, edits: list, ops: list) -> int:
             sources = tom.get_direct_lake_sources()
             for obj in converts:
                 _convert_to_import(model, obj, sources)
+        for obj, op in resolved_ops:
+            if op.get("op") == "refresh_policy":
+                _apply_refresh_policy(tom, obj, op.get("policy"))
         for obj, op in resolved_ops:
             if op.get("op") == "delete":
                 _delete_object(model, obj)
@@ -22349,6 +22943,12 @@ def semantic_explorer(
     for references to the objects; if any would break, a warning lists them
     and their references to renamed objects can be updated along with the
     save.
+
+    Tables with an incremental refresh policy show it (its RefreshPolicy
+    property values) in the properties pane. The Tools menu's Incremental
+    refresh manager lists the tables' policies and adds, changes or removes
+    them (on import-mode tables with M partitions), using the
+    sempy_labs.tom incremental refresh functions when the model is saved.
 
     The Tools menu's Vertipaq analyzer shows the model's storage statistics
     (from :func:`sempy_labs.vertipaq_analyzer`) in sortable, filterable tabs
