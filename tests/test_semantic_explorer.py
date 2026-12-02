@@ -2971,6 +2971,172 @@ def test_batched_actions_run_once_each_in_order(monkeypatch):
     assert calls[-1] == "x"
 
 
+def test_view_eligibility_scan_finds_direct_lake_on_lakehouse_models(monkeypatch):
+    import sempy_labs._helper_functions as hf
+
+    widget, send = _view_explorer_widget(monkeypatch)
+
+    def base_api(request, **kwargs):
+        if "ws-b" in request:
+            raise RuntimeError("403 Forbidden")
+        return [
+            {"value": [{"id": "m2", "displayName": "sales"}]},
+            {"value": [{"id": "m1", "displayName": "Finance"}]},
+        ]
+
+    monkeypatch.setattr(hf, "_base_api", base_api)
+    listed = send(action="sve_models", workspace_ids=["ws-a", "ws-b"], request_id=1)
+    assert [m["name"] for m in listed["data"]["models"]] == ["Finance", "sales"]
+    assert listed["data"]["errors"] == [
+        {"workspace_id": "ws-b", "error": "403 Forbidden"}
+    ]
+    too_many = send(
+        action="sve_models", workspace_ids=[f"ws{i}" for i in range(6)], request_id=2
+    )
+    assert not too_many["ok"] and "up to 5" in too_many["error"]
+    # Chosen semantic models (from any workspaces) are deduplicated and
+    # limited to 10; a workspace's models are listed to choose from.
+    chosen = [{"id": "m1", "name": "A", "workspace_id": "ws-a"}] * 2
+    assert send(action="sve_models", models=chosen, request_id=10)["data"] == {
+        "models": [{"id": "m1", "name": "A", "workspace_id": "ws-a"}],
+        "errors": [],
+    }
+    eleven = [{"id": f"m{i}", "workspace_id": "ws-a"} for i in range(11)]
+    too_many = send(action="sve_models", models=eleven, request_id=11)
+    assert not too_many["ok"] and "up to 10" in too_many["error"]
+    browsed = send(action="sve_browse", workspace_id="ws-a", request_id=12)
+    assert [m["id"] for m in browsed["data"]["models"]] == ["m1", "m2"]
+
+    requests = []
+
+    def part(mode, source="Entity"):
+        return types.SimpleNamespace(Mode=mode, SourceType=source)
+
+    models = {
+        "m1": ("DirectLake", [("Sales", "Default", "Entity"), ("Budget", "Import", "M"),
+                              ("Calc", "Import", "Calculated")]),
+        "m2": ("DirectLake", [("Sales", "DirectLake", "Entity")]),
+        "m3": ("Import", [("Sales", "Default", "M")]),
+    }  # fmt: skip
+
+    class Databases:
+        def Find(self, model_id):
+            default, tables = models[model_id]
+            return types.SimpleNamespace(
+                Model=types.SimpleNamespace(
+                    DefaultMode=default,
+                    Tables=[
+                        types.SimpleNamespace(Name=n, Partitions=[part(m, src)])
+                        for n, m, src in tables
+                    ],
+                )
+            )
+
+    servers = []
+
+    def create_tom_server(dataset=None, readonly=True, workspace=None):
+        server = types.SimpleNamespace(
+            Databases=Databases(), disposed=False, dataset=dataset, readonly=readonly
+        )
+        server.Dispose = lambda: setattr(server, "disposed", True)
+        servers.append(server)
+        return server
+
+    import sempy.fabric
+
+    monkeypatch.setattr(sempy.fabric, "create_tom_server", create_tom_server)
+
+    def item(i, t, n):
+        return {"id": i, "type": t, "displayName": n, "workspaceId": "ws-a"}
+
+    relations = {
+        # Through its SQL analytics endpoint, which belongs to the lakehouse.
+        "m1": {"items": [item("EP", "SQLEndpoint", "Lake"), item("LH", "Lakehouse", "Lake"),
+                         item("NB", "Notebook", "Load")],
+               "relations": [{"itemId": "m1", "dependentOnItemId": "EP", "relationType": "Association"},
+                             {"itemId": "LH", "dependentOnItemId": "EP", "relationType": "CascadeDelete"},
+                             {"itemId": "NB", "dependentOnItemId": "LH", "relationType": "Association"}],
+               "workspaces": [{"id": "ws-a", "displayName": "A"}]},
+        "m2": {"items": [item("LH", "Lakehouse", "Lake")],
+               "relations": [{"itemId": "m2", "dependentOnItemId": "LH", "relationType": "Association"}],
+               "workspaces": [{"id": "ws-a", "displayName": "A"}]},
+    }  # fmt: skip
+
+    def relations_api(request, **kwargs):
+        requests.append(request)
+        model_id = request.split("/items/")[1].split("/")[0]
+        return types.SimpleNamespace(json=lambda: relations[model_id])
+
+    monkeypatch.setattr(hf, "_base_api", relations_api)
+    views = []
+    monkeypatch.setattr(
+        sx,
+        "_list_semantic_views",
+        lambda ws, lh: views.append(lh) or [{"name": "Sales"}],
+    )
+
+    def analyze(model_id, name):
+        return send(
+            action="sve_model",
+            workspace_id="ws-a",
+            dataset_id=model_id,
+            name=name,
+            request_id=20,
+        )["data"]
+
+    eligible = analyze("m1", "Finance")
+    assert eligible["status"] == "eligible"
+    assert (eligible["direct_lake_tables"], eligible["other_tables"]) == (1, 1)
+    assert [(s["id"], s["type"], s["workspace_name"]) for s in eligible["sources"]] == [
+        ("LH", "Lakehouse", "A")
+    ]
+    assert eligible["notes"] == [
+        "1 table in Import mode isn't Direct Lake.",
+        "It reads the lakehouse through its SQL analytics endpoint.",
+    ]
+    # The model a semantic view publishes (its name, in the lakehouse's
+    # workspace) isn't eligible; the lakehouse's views are read once a scan.
+    assert analyze("m2", "sales")["status"] == "view_model"
+    assert views == ["LH"]
+    # An import model's upstream relations aren't read.
+    assert analyze("m3", "Imported")["status"] == "ineligible"
+    # Only the selected model is opened (by name), read-only, and closed;
+    # each Direct Lake model costs one REST call, with no item, workspace or
+    # internal metadata lookups.
+    assert [(s.dataset, s.readonly, s.disposed) for s in servers] == [
+        ("Finance", True, True),
+        ("sales", True, True),
+        ("Imported", True, True),
+    ]
+    assert requests == [
+        "/v1/workspaces/ws-a/items/m1/relations/upstream?beta=True",
+        "/v1/workspaces/ws-a/items/m2/relations/upstream?beta=True",
+    ]
+
+
+def _src(name, kind):
+    return {"id": name, "name": name, "type": kind, "workspace_id": "", "workspace_name": "", "sql_endpoint": False}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "storage, sources, error, status, expected",
+    [
+        ({"other_tables": ["T"], "other_modes": ["Import"]}, [], "", "ineligible", "doesn't use Direct Lake (Import mode)"),
+        ({"direct_lake_tables": ["T"]}, [_src("WH", "Warehouse")], "", "ineligible", "uses the WH warehouse, not a lakehouse"),
+        ({"direct_lake_tables": ["T"]}, [_src("DB", "MirroredDatabase")], "", "ineligible", "the DB mirrored database"),
+        ({"direct_lake_tables": ["T"]}, [], "403 Forbidden", "unverified", "couldn't be read: 403 Forbidden"),
+        ({"direct_lake_tables": ["T"]}, [], "", "unverified", "No upstream item"),
+        ({"direct_lake_tables": ["T"]}, [_src("EP", "SQLEndpoint")], "", "unverified", "SQL analytics endpoint"),
+    ],
+)  # fmt: skip
+def test_view_eligibility_explains_why_a_model_isnt_eligible(
+    storage, sources, error, status, expected
+):
+    result = sx._classify_view_eligibility(storage, sources, error)
+    assert result["status"] == status
+    assert expected in result["reason"]
+
+
 def _step_states(status):
     return {s["id"]: s["state"] for s in status.get("steps") or []}
 
