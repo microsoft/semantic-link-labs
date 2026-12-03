@@ -1398,6 +1398,8 @@ pre.slls-sx-dialect {
 .slls-sx-tool-notice > span:not(.slls-sx-ricon) { flex: 1; min-width: 0; }
 .slls-sx-tool-notice svg { width: 15px; height: 15px; flex-shrink: 0; }
 .slls-sx-tool-notice.ok { border-color: transparent; background: var(--sx-success-soft); color: var(--sx-success); }
+.slls-sx-tool-notice.info { border-color: transparent; background: var(--ui-accent-soft); color: var(--ui-text); }
+.slls-sx-tool-notice.info svg { color: var(--ui-accent); }
 .slls-sx-tool-notice.error { border-color: var(--ui-danger-border); background: var(--ui-danger-bg); color: var(--ui-danger-text); }
 .slls-sx-tool-notice .slls-sx-iconbtn { width: 24px; height: 24px; color: inherit; }
 
@@ -1508,10 +1510,24 @@ pre.slls-sx-dialect {
 @media (max-width: 760px) { .slls-sx-bk-panels.dual { grid-template-columns: minmax(0, 1fr); } }
 
 /* Semantic view eligibility */
-.slls-sx-modal.slls-sx-sve-dialog { width: min(560px, 100%); }
-.slls-sx-sve-dialog .slls-sx-modal-body { display: flex; flex-direction: column; gap: 10px; overflow: visible; }
-.slls-sx-sve-modes { display: flex; }
-.slls-sx-sve-pane { display: flex; flex-direction: column; gap: 10px; }
+.slls-sx-modal.slls-sx-sve-dialog { width: min(620px, 100%); }
+.slls-sx-sve-dialog .slls-sx-modal-body { display: flex; flex-direction: column; gap: 10px; }
+.slls-sx-sve-dialog .slls-sx-sve-chips { max-height: 84px; overflow: auto; }
+.slls-sx-sve-tree { height: 340px; }
+.slls-sx-sve-node { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 8px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
+.slls-sx-sve-node:hover { background: var(--ui-surface-2); }
+.slls-sx-sve-node svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--ui-text-secondary); }
+.slls-sx-sve-node .slls-sx-tool-caret svg { width: 9px; height: 9px; }
+.slls-sx-sve-node.ws { font-weight: 500; }
+.slls-sx-sve-node .slls-sx-pill { margin-left: 0; flex-shrink: 0; }
+.slls-sx-sve-node.model, .slls-sx-sve-node.note { padding-left: 34px; }
+.slls-sx-sve-node.model.on { background: var(--ui-accent-soft); }
+.slls-sx-sve-node.model.disabled { opacity: 0.5; cursor: not-allowed; }
+.slls-sx-sve-node .slls-sx-switch { flex-shrink: 0; gap: 0; }
+.slls-sx-sve-node.note { cursor: default; color: var(--ui-text-tertiary); font-size: 12px; }
+.slls-sx-sve-node.note:hover { background: none; }
+.slls-sx-sve-node.note.error { color: var(--ui-danger-text); }
+.slls-sx-sve-meta { margin-left: auto; flex-shrink: 0; font-size: 11.5px; font-weight: 400; color: var(--ui-text-tertiary); font-variant-numeric: tabular-nums; }
 .slls-sx-sve-bar { display: flex; align-items: center; gap: 10px; }
 .slls-sx-sve-bar .slls-sx-search { flex: 1 1 auto; min-width: 0; }
 .slls-sx-sve-count { font-size: 12px; color: var(--ui-text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1537,6 +1553,7 @@ pre.slls-sx-dialect {
 .slls-sx-sve-track > span { display: block; height: 100%; background: var(--ui-accent); transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1); }
 .slls-sx-sve-notices { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; padding: 10px 16px 0; }
 .slls-sx-sve-notices .slls-sx-tool-notice { margin: 0; }
+.slls-sx-sve-body .slls-sx-tool-toolbar .slls-sx-search { width: 320px; }
 .slls-sx-sve-body .slls-sx-vpa-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 @media (max-width: 760px) { .slls-sx-sve-body .slls-sx-vpa-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .slls-sx-sve-table td { padding: 6px 8px; white-space: nowrap; text-overflow: ellipsis; }
@@ -1566,6 +1583,9 @@ pre.slls-sx-dialect {
 .slls-sx-sva-bar .slls-sx-search { flex: 1 1 200px; min-width: 160px; }
 .slls-sx-sva-bar .slls-sx-switch { white-space: nowrap; }
 .slls-sx-sva-list { flex: 1 1 0; min-height: 120px; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--sx-radius-sm); }
+.slls-sx-sva-row.locked { cursor: default; }
+.slls-sx-sva-row.locked .slls-sx-switch { opacity: 0.75; cursor: default; }
+.slls-sx-sva-notices { max-height: 150px; overflow: auto; }
 .slls-sx-sva-row .slls-sx-pill { margin-left: 0; flex-shrink: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slls-sx-sva-row .slls-sx-sva-text { display: flex; align-items: baseline; gap: 8px; flex: 1 1 auto; min-width: 0; }
 .slls-sx-sva-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ui-text-tertiary); }
@@ -14027,15 +14047,14 @@ function render({ model, el }) {
         m.actions.appendChild(sw);
     }
     // ---- Semantic view eligibility ----
-    // Scans the semantic models of up to SVE_MAX workspaces, or up to
-    // SVE_MAX_MODELS chosen semantic models, for those which use Direct Lake
+    // Scans up to SVE_MAX_MODELS semantic models, chosen from any workspaces
+    // in a workspace / semantic model tree, for those which use Direct Lake
     // on a lakehouse: their tables are lakehouse tables, which a semantic
     // view's datasets can use. The models are analyzed one request at a time
     // (actions run serially on the kernel), so the scan shows its progress
     // and can be stopped between models. The last scan is kept while the
     // explorer is open.
-    const SVE_MAX = 5;
-    const SVE_MAX_MODELS = 10;
+    const SVE_MAX_MODELS = 20;
     const SVE_STATUS = {
         eligible: ["Eligible", "new", "It uses Direct Lake on a lakehouse, so it can be integrated into a semantic view"],
         ineligible: ["Not eligible", "", "It doesn\u2019t use Direct Lake on a lakehouse"],
@@ -14043,8 +14062,8 @@ function render({ model, el }) {
         unverified: ["Unverified", "warn", "It uses Direct Lake, but its lakehouse couldn\u2019t be identified from its upstream items"],
         error: ["Error", "danger", "The semantic model couldn\u2019t be analyzed"],
     };
-    const sve = { workspaces: null, workspacesError: "", waiters: [], browse: new Map(), mode: "workspaces",
-        selected: null, selectedModels: null, scan: null, run: 0, search: "", filter: "all", widths: new Map(), win: null };
+    const sve = { workspaces: null, workspacesError: "", waiters: [], browse: new Map(), selectedModels: null,
+        scan: null, run: 0, search: "", filter: "all", widths: new Map(), win: null };
     const sveLc = (v) => String(v || "").toLowerCase();
     function sveView() { return (viewData && viewData.view) || {}; }
     function sveWorkspaceName(id) {
@@ -14086,198 +14105,150 @@ function render({ model, el }) {
             for (const w of waiters) w();
         });
     }
-    // Chooses what to scan: up to SVE_MAX workspaces (all their semantic
-    // models), or up to SVE_MAX_MODELS semantic models from any workspaces.
+    // Chooses up to SVE_MAX_MODELS semantic models to scan from a tree of
+    // the workspaces (expanding one lists its semantic models).
     function sveChooseTargets() {
         const m = modal("Semantic view eligibility", "scan");
         m.box.classList.add("slls-sx-sve-dialog");
         const viewWs = sveView().workspace_id || "";
-        let mode = sve.mode;
-        const wsPicked = new Set(sve.selected || (viewWs ? [viewWs] : []));
-        const modelPicked = new Map((sve.selectedModels || []).map((x) => [x.id, x]));
-        const lastModel = (sve.selectedModels || []).slice(-1)[0];
-        let browseWs = lastModel ? lastModel.workspace_id : viewWs;
-        let wsSearch = "", modelSearch = "";
-        const modes = h("div", "slls-sx-sve-modes");
-        const intro = h("p", "slls-sx-dlm-text");
-        const content = h("div", "slls-sx-sve-content");
-        m.body.append(modes, intro, content);
-        const listEl = (label) => {
-            const l = h("div", "slls-sx-multi-list slls-sx-sve-list");
-            l.setAttribute("role", "group");
-            l.setAttribute("aria-label", label);
-            return l;
-        };
-
-        const wsCount = h("span", "slls-sx-sve-count");
-        const wsBar = h("div", "slls-sx-sve-bar");
-        wsBar.append(searchBox("Filter workspaces\u2026", "", (v) => { wsSearch = v; paint(); }), wsCount);
-        const wsChips = h("div", "slls-sx-sve-chips");
-        const wsList = listEl("Workspaces to scan");
-        const wsPane = h("div", "slls-sx-sve-pane");
-        wsPane.append(wsBar, wsChips, wsList);
-
-        const wsSel = createSearchSelect({ placeholder: "Select a workspace\u2026", searchPlaceholder: "Filter workspaces\u2026",
-            ariaLabel: "Workspace", emptyLabel: "Loading workspaces\u2026", onChange: (o) => {
-                browseWs = o.value;
-                modelSearch = "";
-                mBar.querySelector("input").value = "";
-                paint();
-                browse();
-            } });
-        const wsField = h("div", "slls-sx-tool-field");
-        wsField.append(h("span", "", "Workspace"), wsSel.el);
-        const mCount = h("span", "slls-sx-sve-count");
-        const mBar = h("div", "slls-sx-sve-bar");
-        mBar.append(searchBox("Filter semantic models\u2026", "", (v) => { modelSearch = v; paint(); }), mCount);
-        const mChips = h("div", "slls-sx-sve-chips");
-        const mList = listEl("Semantic models to scan");
-        const mPane = h("div", "slls-sx-sve-pane");
-        mPane.append(wsField, mBar, mChips, mList);
-
+        const picked = new Map((sve.selectedModels || []).map((x) => [x.id, x]));
+        const opened = [...new Set([viewWs, ...[...picked.values()].map((x) => x.workspace_id)].filter(Boolean))];
+        const expanded = new Set(opened.map(sveLc));
+        let search = "";
+        m.body.appendChild(h("p", "slls-sx-dlm-text", `Choose up to ${SVE_MAX_MODELS} semantic models from any of your workspaces. `
+            + "They are analyzed to find those which use Direct Lake on a lakehouse: their tables are lakehouse tables, so they can be "
+            + "integrated into a semantic view."));
+        const bar = h("div", "slls-sx-sve-bar");
+        const count = h("span", "slls-sx-sve-count");
+        bar.append(searchBox("Filter workspaces & semantic models\u2026", "", (v) => { search = v; paint(); }), count);
+        const chips = h("div", "slls-sx-sve-chips");
+        const tree = h("div", "slls-sx-multi-list slls-sx-sve-list slls-sx-sve-tree");
+        tree.setAttribute("role", "tree");
+        tree.setAttribute("aria-label", "Workspaces and semantic models");
+        m.body.append(bar, chips, tree);
         const foot = h("div", "slls-sx-modal-foot");
         const go = button("slls-sx-btn primary", "", "scan", () => {
             if (go.disabled) return;
             m.close();
-            if (mode === "models") sveStart({ models: [...modelPicked.values()] });
-            else sveStart({ workspaceIds: [...wsPicked] });
+            sveStart([...picked.values()]);
         });
         go.appendChild(document.createTextNode(""));
         foot.append(button("slls-sx-btn", "Cancel", "", () => m.close()), go);
         m.box.appendChild(foot);
+        // Clicks in the tree keep the focus where it is (the notebook scrolls
+        // the cell into view when the focus changes in it).
+        tree.addEventListener("mousedown", (ev) => { if (!ev.target.closest("input")) ev.preventDefault(); });
 
-        function toggleRow(name, icon, on, blocked, blockedTitle, flip) {
-            const row = h("div", "slls-sx-multi-row slls-sx-sve-ws" + (on ? " on" : "") + (blocked ? " disabled" : ""));
-            row.title = blocked ? blockedTitle : name;
-            const sw = switchEl(on, `Scan ${name}`, flip, "");
-            sw.disabled = blocked;
-            row.addEventListener("click", (ev) => { if (!blocked && !ev.target.closest(".slls-sx-switch")) flip(); });
-            row.append(sw, iconEl(icon, ""), h("span", "slls-sx-multi-name", name));
-            return row;
-        }
-        function chip(label, title, onRemove) {
-            const c = button("slls-sx-sve-chip", label, "", onRemove, title);
-            c.appendChild(iconEl("close", ""));
-            return c;
-        }
-        function errorBox(text, retry) {
-            const err = h("div", "slls-sx-dlm-error");
-            err.append(iconEl("alert", ""), h("div", "", text), button("slls-sx-btn small", "Try again", "refresh", retry));
-            return err;
-        }
-        function retryWorkspaces() {
-            sve.workspacesError = "";
+        function browse(wsId) { sveBrowse(wsId, () => { if (m.overlay.isConnected) paint(); }); }
+        function toggleWorkspace(w) {
+            const k = sveLc(w.id);
+            if (expanded.has(k)) expanded.delete(k);
+            else { expanded.add(k); browse(w.id); }
             paint();
-            sveLoadWorkspaces(() => { if (m.overlay.isConnected) paint(); });
         }
-        function browse() {
-            if (browseWs) sveBrowse(browseWs, () => { if (m.overlay.isConnected) paint(); });
+        function flipModel(x) {
+            if (picked.has(x.id)) picked.delete(x.id);
+            else if (picked.size < SVE_MAX_MODELS) picked.set(x.id, { id: x.id, name: x.name, workspace_id: x.workspace_id });
+            paint();
         }
-        function paintWorkspaces() {
-            const all = sve.workspaces || [];
-            // Workspaces which are no longer listed can't be scanned.
-            if (sve.workspaces) for (const id of [...wsPicked]) if (!all.some((w) => sveLc(w.id) === sveLc(id))) wsPicked.delete(id);
-            const full = wsPicked.size >= SVE_MAX;
-            wsCount.textContent = `${wsPicked.size} of ${SVE_MAX} selected`;
-            clear(wsChips);
-            for (const id of wsPicked) wsChips.appendChild(chip(sveWorkspaceName(id), `Remove ${sveWorkspaceName(id)}`, () => { wsPicked.delete(id); paint(); }));
-            wsChips.style.display = wsPicked.size ? "" : "none";
-            const top = wsList.scrollTop;
-            clear(wsList);
-            if (!sve.workspaces) {
-                wsList.appendChild(sve.workspacesError ? errorBox(sve.workspacesError, retryWorkspaces) : loadingBox("Loading workspaces\u2026"));
-            } else {
-                const q = wsSearch.trim().toLowerCase();
-                const shown = all.filter((w) => !q || String(w.name).toLowerCase().includes(q));
-                if (!shown.length) wsList.appendChild(h("div", "slls-sx-empty", all.length ? "No matching workspaces" : "No workspaces found"));
-                for (const w of shown) {
-                    const on = wsPicked.has(w.id);
-                    const row = toggleRow(w.name, "folder", on, !on && full, `Up to ${SVE_MAX} workspaces can be scanned at a time`, () => {
-                        if (wsPicked.has(w.id)) wsPicked.delete(w.id);
-                        else if (wsPicked.size < SVE_MAX) wsPicked.add(w.id);
-                        paint();
-                    });
-                    if (sveLc(w.id) === sveLc(viewWs)) row.appendChild(h("span", "slls-sx-pill", "This view\u2019s workspace"));
-                    wsList.appendChild(row);
-                }
-            }
-            wsList.scrollTop = top;
+        function wsRow(w, open, nPicked, entry) {
+            const r = h("div", "slls-sx-sve-node ws" + (open ? " open" : ""));
+            r.setAttribute("role", "treeitem");
+            r.setAttribute("aria-expanded", String(open));
+            r.title = w.name;
+            r.append(caretBtn(open, (ev) => { ev.stopPropagation(); toggleWorkspace(w); }), iconEl("folder", ""), h("span", "slls-sx-multi-name", w.name));
+            if (sveLc(w.id) === sveLc(viewWs)) r.appendChild(h("span", "slls-sx-pill", "This view\u2019s workspace"));
+            const meta = h("span", "slls-sx-sve-meta", "");
+            if (nPicked) meta.textContent = `${nPicked} selected`;
+            else if (entry && !entry.loading && !entry.error) meta.textContent = plural(entry.models.length, "semantic model");
+            r.appendChild(meta);
+            r.addEventListener("click", () => toggleWorkspace(w));
+            return r;
         }
-        function paintModels() {
-            const all = sve.workspaces || [];
-            if (sve.workspaces && browseWs && !all.some((w) => sveLc(w.id) === sveLc(browseWs))) browseWs = "";
-            wsSel.setOptions(all.map((w) => ({ value: w.id, label: w.name })), browseWs);
-            wsSel.setEmptyLabel(sve.workspaces ? "No workspaces" : sve.workspacesError ? "The workspaces couldn\u2019t be listed" : "Loading workspaces\u2026");
-            wsSel.setDisabled(!all.length);
-            const full = modelPicked.size >= SVE_MAX_MODELS;
-            mCount.textContent = `${modelPicked.size} of ${SVE_MAX_MODELS} selected`;
-            clear(mChips);
-            for (const x of modelPicked.values()) {
-                const ws = sveWorkspaceName(x.workspace_id);
-                mChips.appendChild(chip(`${x.name} \u00b7 ${ws}`, `Remove ${x.name} (${ws})`, () => { modelPicked.delete(x.id); paint(); }));
-            }
-            mChips.style.display = modelPicked.size ? "" : "none";
-            const top = mList.scrollTop;
-            clear(mList);
-            const entry = browseWs ? sve.browse.get(sveLc(browseWs)) : null;
-            if (!sve.workspaces) {
-                mList.appendChild(sve.workspacesError ? errorBox(sve.workspacesError, retryWorkspaces) : loadingBox("Loading workspaces\u2026"));
-            } else if (!browseWs) {
-                mList.appendChild(h("div", "slls-sx-empty", "Select a workspace to list its semantic models."));
-            } else if (!entry || entry.loading) {
-                mList.appendChild(loadingBox("Loading semantic models\u2026"));
-            } else if (entry.error) {
-                mList.appendChild(errorBox(entry.error, () => { sve.browse.delete(sveLc(browseWs)); paint(); browse(); }));
-            } else {
-                const q = modelSearch.trim().toLowerCase();
-                const shown = entry.models.filter((x) => !q || String(x.name).toLowerCase().includes(q));
-                if (!shown.length) mList.appendChild(h("div", "slls-sx-empty", entry.models.length ? "No matching semantic models" : "No semantic models in this workspace"));
-                for (const x of shown) {
-                    const on = modelPicked.has(x.id);
-                    mList.appendChild(toggleRow(x.name, "semantic_model", on, !on && full, `Up to ${SVE_MAX_MODELS} semantic models can be scanned at a time`, () => {
-                        if (modelPicked.has(x.id)) modelPicked.delete(x.id);
-                        else if (modelPicked.size < SVE_MAX_MODELS) modelPicked.set(x.id, { id: x.id, name: x.name, workspace_id: x.workspace_id });
-                        paint();
-                    }));
-                }
-            }
-            mList.scrollTop = top;
+        function modelRow(x, full) {
+            const on = picked.has(x.id);
+            const blocked = !on && full;
+            const r = h("div", "slls-sx-sve-node model" + (on ? " on" : "") + (blocked ? " disabled" : ""));
+            r.setAttribute("role", "treeitem");
+            r.title = blocked ? `Up to ${SVE_MAX_MODELS} semantic models can be scanned at a time` : x.name;
+            const sw = switchEl(on, `Scan ${x.name}`, () => flipModel(x), "");
+            sw.disabled = blocked;
+            r.addEventListener("click", (ev) => { if (!blocked && !ev.target.closest(".slls-sx-switch")) flipModel(x); });
+            r.append(sw, iconEl("semantic_model", ""), h("span", "slls-sx-multi-name", x.name));
+            return r;
         }
+        function note(text, cls) { const n = h("div", "slls-sx-sve-node note" + (cls ? " " + cls : ""), text); return n; }
         function paint() {
-            clear(modes);
-            modes.appendChild(segmented("Scan by", [["workspaces", "Workspaces"], ["models", "Semantic models"]], mode, false, (id) => {
-                mode = id;
-                paint();
-                if (mode === "models") browse();
-            }));
-            const why = "to find those which use Direct Lake on a lakehouse: their tables are lakehouse tables, so they can be integrated into a semantic view.";
-            intro.textContent = mode === "models"
-                ? `Choose up to ${SVE_MAX_MODELS} semantic models, from any of your workspaces. They are analyzed ${why}`
-                : `Choose up to ${SVE_MAX} workspaces to scan. Their semantic models are analyzed ${why}`;
-            const pane = mode === "models" ? mPane : wsPane;
-            if (content.firstChild !== pane) { clear(content); content.appendChild(pane); }
-            if (mode === "models") paintModels(); else paintWorkspaces();
-            const n = mode === "models" ? modelPicked.size : wsPicked.size;
-            go.lastChild.textContent = n ? `Scan ${plural(n, mode === "models" ? "semantic model" : "workspace")}` : "Scan";
-            go.disabled = !n || (mode === "workspaces" && !sve.workspaces);
+            const full = picked.size >= SVE_MAX_MODELS;
+            count.textContent = `${picked.size} of ${SVE_MAX_MODELS} selected`;
+            clear(chips);
+            for (const x of picked.values()) {
+                const ws = sveWorkspaceName(x.workspace_id);
+                const c = button("slls-sx-sve-chip", `${x.name} \u00b7 ${ws}`, "", () => { picked.delete(x.id); paint(); }, `Remove ${x.name} (${ws})`);
+                c.appendChild(iconEl("close", ""));
+                chips.appendChild(c);
+            }
+            chips.style.display = picked.size ? "" : "none";
+            const top = tree.scrollTop;
+            clear(tree);
+            if (!sve.workspaces) {
+                if (sve.workspacesError) {
+                    const err = h("div", "slls-sx-dlm-error");
+                    err.append(iconEl("alert", ""), h("div", "", sve.workspacesError), button("slls-sx-btn small", "Try again", "refresh", () => {
+                        sve.workspacesError = "";
+                        paint();
+                        sveLoadWorkspaces(() => { if (m.overlay.isConnected) paint(); });
+                    }));
+                    tree.appendChild(err);
+                } else tree.appendChild(loadingBox("Loading workspaces\u2026"));
+            } else {
+                const q = search.trim().toLowerCase();
+                const hit = (t) => !q || String(t).toLowerCase().includes(q);
+                // The view's workspace first, then by name.
+                const all = sve.workspaces.slice().sort((a, b) => (sveLc(b.id) === sveLc(viewWs)) - (sveLc(a.id) === sveLc(viewWs)) || cmpText(a.name, b.name));
+                let shown = 0;
+                for (const w of all) {
+                    const entry = sve.browse.get(sveLc(w.id));
+                    const models = entry && !entry.loading && !entry.error ? entry.models : [];
+                    // Searching shows the workspaces whose name matches (with all
+                    // their models) and those with a matching (listed) model.
+                    const wsHit = hit(w.name);
+                    const modelHits = wsHit ? models : models.filter((x) => hit(x.name));
+                    if (!wsHit && !modelHits.length) continue;
+                    shown++;
+                    const open = expanded.has(sveLc(w.id)) || (!!q && !wsHit);
+                    const nPicked = [...picked.values()].filter((x) => sveLc(x.workspace_id) === sveLc(w.id)).length;
+                    tree.appendChild(wsRow(w, open, nPicked, entry));
+                    if (!open) continue;
+                    if (!entry || entry.loading) tree.appendChild(note("Loading semantic models\u2026"));
+                    else if (entry.error) {
+                        const n = note(entry.error, "error");
+                        n.appendChild(button("slls-sx-btn small", "Try again", "refresh", () => { sve.browse.delete(sveLc(w.id)); browse(w.id); paint(); }));
+                        tree.appendChild(n);
+                    } else if (!modelHits.length) tree.appendChild(note("No semantic models in this workspace"));
+                    else for (const x of modelHits) tree.appendChild(modelRow(x, full));
+                }
+                if (!shown) tree.appendChild(h("div", "slls-sx-empty", all.length ? "No matching workspaces or semantic models" : "No workspaces found"));
+            }
+            tree.scrollTop = top;
+            go.lastChild.textContent = picked.size ? `Scan ${plural(picked.size, "semantic model")}` : "Scan";
+            go.disabled = !picked.size;
         }
         paint();
         sveLoadWorkspaces(() => { if (m.overlay.isConnected) paint(); });
-        if (mode === "models") browse();
+        for (const id of opened) browse(id);
     }
     function svePaint() { if (sve.win) sve.win.paint(); }
-    // Starts a scan of { workspaceIds } (all their semantic models) or of
-    // { models } ([{ id, name, workspace_id }]).
-    function sveStart(target) {
+    // Starts a scan of `models` ([{ id, name, workspace_id }]).
+    function sveStart(list) {
         const run = ++sve.run;
-        const models = target.models ? target.models.map((x) => Object.assign({}, x)) : null;
-        const workspaceIds = models ? [...new Set(models.map((x) => x.workspace_id))] : target.workspaceIds.slice();
-        sve.mode = models ? "models" : "workspaces";
-        if (models) sve.selectedModels = models; else sve.selected = workspaceIds.slice();
-        sve.scan = { run, chain: 0, byModel: !!models, workspaceIds, models: null, errors: [], error: "", results: new Map(),
+        const models = list.map((x) => Object.assign({}, x));
+        const workspaceIds = [...new Set(models.map((x) => x.workspace_id))];
+        sve.selectedModels = models;
+        sve.scan = { run, chain: 0, workspaceIds, models: null, errors: [], error: "", results: new Map(),
             next: 0, active: null, listing: true, stopped: false };
         sveOpenWindow();
-        request("sve_models", models ? { models } : { workspace_ids: workspaceIds }, (res) => {
+        request("sve_models", { models }, (res) => {
             const s = sve.scan;
             if (!s || s.run !== run) return;
             s.listing = false;
@@ -14298,7 +14269,10 @@ function render({ model, el }) {
         const chain = s.chain;
         s.active = item;
         svePaint();
-        request("sve_model", { workspace_id: item.workspace_id, dataset_id: item.id, name: item.name }, (res) => {
+        // The workspace's name (when known) saves looking it up for each model.
+        const wsName = sveWorkspaceName(item.workspace_id);
+        request("sve_model", { workspace_id: item.workspace_id, workspace_name: wsName === item.workspace_id ? "" : wsName,
+            dataset_id: item.id, name: item.name }, (res) => {
             if (!sve.scan || sve.scan.run !== run) return;
             s.results.set(item.id, res.ok ? res.data : { status: "error", reason: res.error || "The semantic model couldn\u2019t be analyzed." });
             if (s.chain !== chain) { svePaint(); return; }
@@ -14334,7 +14308,7 @@ function render({ model, el }) {
         const cards = h("div", "slls-sx-vpa-cards");
         const bar = h("div", "slls-sx-tool-toolbar");
         const countEl = h("span", "slls-sx-tool-count");
-        bar.append(searchBox("Filter semantic models, workspaces & sources\u2026", sve.search, (v) => { sve.search = v; paintRows(); }),
+        bar.append(searchBox("Filter models, workspaces & sources\u2026", sve.search, (v) => { sve.search = v; paintRows(); }),
             field("Status", selectEl([["all", "All"], ["eligible", "Eligible"], ["ineligible", "Not eligible"], ["unverified", "Unverified"],
                 ["view_model", "Semantic views"], ["error", "Errors"]], sve.filter, (v) => { sve.filter = v; paintRows(); }, "Status")),
             countEl);
@@ -14349,7 +14323,6 @@ function render({ model, el }) {
             ["Status", 120, "Whether the semantic model can be integrated into a semantic view."],
             ["Direct Lake source", 280, "The items the semantic model is associated with in its upstream relations."],
             ["Tables", 150, "The number of Direct Lake tables, and of other tables with source data.", "num"],
-            ["Details", 320, "Why the semantic model isn\u2019t eligible, or what to know about it."],
             ["", 190, "Add an eligible semantic model\u2019s tables and measures to the open semantic view."],
         ]) {
             const th = h("th", cls || "", label);
@@ -14375,7 +14348,7 @@ function render({ model, el }) {
             let text = "", action = null;
             if (s.listing) {
                 progress.appendChild(spinner());
-                text = s.byModel ? "Preparing the scan\u2026" : `Listing the semantic models of ${plural(s.workspaceIds.length, "workspace")}\u2026`;
+                text = "Preparing the scan\u2026";
             } else if (s.active) {
                 progress.appendChild(spinner());
                 text = `Analyzing ${s.active.name} (${sveWorkspaceName(s.active.workspace_id)}) \u2014 ${Math.min(done + 1, total)} of ${total}`;
@@ -14446,7 +14419,7 @@ function render({ model, el }) {
                     const tr = h("tr", "");
                     const td = h("td", "slls-sx-empty", s.listing ? "Listing the semantic models\u2026"
                         : models.length ? "No semantic models match the current filters." : s.models ? "No semantic models found." : "");
-                    td.colSpan = 7;
+                    td.colSpan = 6;
                     tr.appendChild(td);
                     tbody.appendChild(tr);
                     return;
@@ -14466,7 +14439,10 @@ function render({ model, el }) {
                     if (r) {
                         const [label, cls, title] = SVE_STATUS[st] || [st, "", ""];
                         const pill = h("span", "slls-sx-pill" + (cls ? " " + cls : ""), label);
-                        pill.title = title;
+                        // Why it isn't eligible, or what to know about it.
+                        const details = [r.reason, ...(r.notes || [])].filter(Boolean).join(" ");
+                        pill.title = details || title;
+                        stTd.title = pill.title;
                         stTd.appendChild(pill);
                     } else if (st === "analyzing") {
                         const sp = iconEl("refresh", "slls-sx-sve-spin");
@@ -14490,9 +14466,6 @@ function render({ model, el }) {
                     }
                     const tables = r && st !== "error"
                         ? `${r.direct_lake_tables || 0} Direct Lake` + (r.other_tables ? ` \u00b7 ${r.other_tables} other` : "") : "";
-                    const details = r ? [r.reason, ...(r.notes || [])].filter(Boolean).join(" ") : "";
-                    const detailTd = h("td", "wrap", details);
-                    detailTd.title = details;
                     const addTd = h("td", "");
                     if (st === "eligible") {
                         const add = button("slls-sx-btn small", "Add to semantic view", "plus",
@@ -14501,7 +14474,7 @@ function render({ model, el }) {
                         add.disabled = !vCanAdd() || vSaving;
                         addTd.appendChild(add);
                     }
-                    tr.append(nameTd, wsTd, stTd, srcTd, h("td", "num", tables), detailTd, addTd);
+                    tr.append(nameTd, wsTd, stTd, srcTd, h("td", "num", tables), addTd);
                     tbody.appendChild(tr);
                 }
             });
@@ -14514,7 +14487,7 @@ function render({ model, el }) {
             toolSubtitle(m, `${plural(s.workspaceIds.length, "workspace")} \u00b7 ${s.results.size} of ${plural(total, "semantic model")} analyzed`
                 + ` \u00b7 ${eligible} eligible`);
             clear(m.actions);
-            m.actions.appendChild(button("slls-sx-btn small", "New scan", "scan", () => sveChooseTargets(), "Choose the workspaces or semantic models to scan"));
+            m.actions.appendChild(button("slls-sx-btn small", "New scan", "scan", () => sveChooseTargets(), "Choose the semantic models to scan"));
             paintProgress(s);
             paintNotices(s);
             paintCards(s);
@@ -14587,7 +14560,6 @@ function render({ model, el }) {
         let modelName = (preset && preset.name) || "";
         let file = vNewObjectFile("datasets");
         let tab = "tables", search = "", adding = false, addError = "";
-        let includeRels = true, includeDeps = true;
         const pickedTables = new Set(), pickedMeasures = new Set();
         const wsSel = createSearchSelect({ placeholder: "Select a workspace\u2026", searchPlaceholder: "Filter workspaces\u2026",
             ariaLabel: "Workspace", emptyLabel: "Loading workspaces\u2026", onChange: (o) => {
@@ -14673,21 +14645,28 @@ function render({ model, el }) {
                 else if (vDataset(x.name)) { state = "blocked"; reason = `A dataset named \u201c${x.name}\u201d is in the view`; }
                 measureInfo.set(svaLc(x.name), { x, state, reason, problems: [] });
             }
-            // The selection, plus (optionally) what the selected measures use.
+            // The selection, plus what the selected measures use (tables and
+            // measures, transitively): `auto` maps those added for a measure
+            // ("t:" / "m:" + name) to the names of the measures using them.
             const tables = new Set([...pickedTables].filter((k) => (tableInfo.get(k) || {}).state === "add"));
             const measures = new Set([...pickedMeasures].filter((k) => (measureInfo.get(k) || {}).state === "add"));
-            const auto = new Set();
-            if (includeDeps) {
-                const queue = [...measures];
-                while (queue.length) {
-                    const r = refs.get(queue.shift());
-                    if (!r) continue;
-                    for (const k of r.measures) {
-                        if ((measureInfo.get(k) || {}).state === "add" && !measures.has(k)) { measures.add(k); auto.add("m:" + k); queue.push(k); }
-                    }
-                    for (const k of r.tables) {
-                        if ((tableInfo.get(k) || {}).state === "add" && !tables.has(k)) { tables.add(k); auto.add("t:" + k); }
-                    }
+            const auto = new Map();
+            const usedBy = (key, by) => { if (!auto.has(key)) auto.set(key, []); if (!auto.get(key).includes(by)) auto.get(key).push(by); };
+            const queue = [...measures];
+            while (queue.length) {
+                const mk = queue.shift();
+                const r = refs.get(mk);
+                if (!r) continue;
+                const by = measureInfo.get(mk).x.name;
+                for (const k of r.measures) {
+                    if ((measureInfo.get(k) || {}).state !== "add" || k === mk) continue;
+                    if (!pickedMeasures.has(k)) usedBy("m:" + k, by);
+                    if (!measures.has(k)) { measures.add(k); queue.push(k); }
+                }
+                for (const k of r.tables) {
+                    if ((tableInfo.get(k) || {}).state !== "add") continue;
+                    if (!pickedTables.has(k)) usedBy("t:" + k, by);
+                    tables.add(k);
                 }
             }
             // A measure can't be added when it uses a table (or a calculated
@@ -14718,22 +14697,21 @@ function render({ model, el }) {
             // Blocked measures leave the selection, and so does what only
             // they pulled in.
             for (const k of [...measures]) if (measureInfo.get(k).state !== "add") measures.delete(k);
-            // Relationships between the added tables (and the view's).
+            // The model's relationships between the added tables, or between
+            // an added table and one already in the view, are added too.
             const viewRels = new Set(vLive("relationships").map((r) => [r.from, r.from_column, r.to, r.to_column].map(svaLc).join("\u0001")));
             const relationships = [], skipped = [];
-            if (includeRels) {
-                for (const r of o.relationships) {
-                    const a = svaLc(r.from), b = svaLc(r.to);
-                    if (!(tables.has(a) || tables.has(b)) || !available(a) || !available(b)) continue;
-                    const fa = tableInfo.get(a).t, fb = tableInfo.get(b).t;
-                    const ca = fa.columns.find((c) => ciEq(c.name, r.from_column)), cb = fb.columns.find((c) => ciEq(c.name, r.to_column));
-                    const text = `'${fa.name}'[${r.from_column}] \u2192 '${fb.name}'[${r.to_column}]`;
-                    if (!r.active) { skipped.push(`${text} (inactive)`); continue; }
-                    if (!ca || !cb || ca.type !== "Data" || cb.type !== "Data" || !ca.source_column || !cb.source_column) { skipped.push(`${text} (not on lakehouse columns)`); continue; }
-                    const rel = { from: fa.name, to: fb.name, from_column: ca.source_column, to_column: cb.source_column, text };
-                    if (viewRels.has([rel.from, rel.from_column, rel.to, rel.to_column].map(svaLc).join("\u0001"))) continue;
-                    relationships.push(rel);
-                }
+            for (const r of o.relationships) {
+                const a = svaLc(r.from), b = svaLc(r.to);
+                if (!(tables.has(a) || tables.has(b)) || !available(a) || !available(b)) continue;
+                const fa = tableInfo.get(a).t, fb = tableInfo.get(b).t;
+                const ca = fa.columns.find((c) => ciEq(c.name, r.from_column)), cb = fb.columns.find((c) => ciEq(c.name, r.to_column));
+                const text = `'${fa.name}'[${r.from_column}] \u2192 '${fb.name}'[${r.to_column}]`;
+                if (!r.active) { skipped.push(`${text} (inactive)`); continue; }
+                if (!ca || !cb || ca.type !== "Data" || cb.type !== "Data" || !ca.source_column || !cb.source_column) { skipped.push(`${text} (not on lakehouse columns)`); continue; }
+                const rel = { from: fa.name, to: fb.name, from_column: ca.source_column, to_column: cb.source_column, text };
+                if (viewRels.has([rel.from, rel.from_column, rel.to, rel.to_column].map(svaLc).join("\u0001"))) { skipped.push(`${text} (already in the view)`); continue; }
+                relationships.push(rel);
             }
             const addTables = o.tables.filter((t) => tables.has(svaLc(t.name)));
             const shortcuts = addTables.filter((t) => t.shortcut && !t.shortcut.exists);
@@ -14741,7 +14719,13 @@ function render({ model, el }) {
                 addMeasures: o.measures.filter((x) => measures.has(svaLc(x.name))), shortcuts, tablesByName, measureNames };
         }
 
-        function paintNotices(o) {
+        function infoNotice(text) {
+            const n = h("div", "slls-sx-tool-notice info");
+            n.append(iconEl("info", ""), h("span", "", text));
+            return n;
+        }
+        const names = (list) => list.map((n) => `\u201c${n}\u201d`).join(", ");
+        function paintNotices(o, p) {
             clear(notices);
             if (addError) notices.appendChild(toolNotice(false, addError, () => { addError = ""; paint(); }));
             if (!vCanAdd()) notices.appendChild(toolNotice(false, "The view has no YAML file which can be edited (they are all read through shortcuts)."));
@@ -14751,11 +14735,34 @@ function render({ model, el }) {
                 notices.appendChild(toolNotice(false, `${modelName} isn\u2019t eligible${why}: `
                     + `${o.eligibility.reason || "it doesn\u2019t use Direct Lake on a lakehouse."} Only the Direct Lake tables of an eligible semantic model can be added.`));
             }
+            if (p && p.eligible) {
+                // What is already in the view isn't added again.
+                const inViewTables = [...p.tableInfo.values()].filter((i) => i.state === "inview").map((i) => i.t.name);
+                const inViewMeasures = [...p.measureInfo.values()].filter((i) => i.state === "inview").map((i) => i.x.name);
+                const parts = [];
+                if (inViewTables.length) parts.push(`${inViewTables.length === 1 ? "the table" : "the tables"} ${names(inViewTables)}`);
+                if (inViewMeasures.length) parts.push(`${inViewMeasures.length === 1 ? "the measure" : "the measures"} ${names(inViewMeasures)}`);
+                const n = inViewTables.length + inViewMeasures.length;
+                if (parts.length) notices.appendChild(infoNotice(`Already in the semantic view: ${parts.join("; ")}. ${n === 1 ? "It isn\u2019t" : "They aren\u2019t"} added again.`));
+                // Dependencies added with the selection.
+                const deps = [];
+                for (const [key, by] of p.auto) {
+                    const k = key.slice(2);
+                    const name = key[0] === "t" ? p.tableInfo.get(k).t.name : p.measureInfo.get(k).x.name;
+                    deps.push(`${key[0] === "t" ? "table" : "measure"} \u201c${name}\u201d (used by ${names(by)})`);
+                }
+                if (deps.length) notices.appendChild(infoNotice(`Also added, as the selected measures use ${deps.length === 1 ? "it" : "them"}: ${deps.join("; ")}.`));
+                if (p.relationships.length) {
+                    notices.appendChild(infoNotice(`Also added, the relationship${p.relationships.length === 1 ? "" : "s"} between the tables: `
+                        + `${p.relationships.map((r) => r.text).join("; ")}.`));
+                }
+            }
             notices.style.display = notices.childNodes.length ? "" : "none";
         }
-        function row(on, state, icon, name, meta, pills, title, flip) {
-            const blocked = state !== "add";
-            const r = h("div", "slls-sx-multi-row slls-sx-sve-ws slls-sx-sva-row" + (on ? " on" : "") + (blocked ? " disabled" : ""));
+        // A dependency of a selected measure is on and can't be switched off.
+        function row(on, state, icon, name, meta, pills, title, flip, locked) {
+            const blocked = state !== "add" || !!locked;
+            const r = h("div", "slls-sx-multi-row slls-sx-sve-ws slls-sx-sva-row" + (on ? " on" : "") + (state !== "add" ? " disabled" : "") + (locked ? " locked" : ""));
             r.title = title || name;
             const sw = switchEl(on, `Add ${name}`, flip, "");
             sw.disabled = blocked || adding;
@@ -14793,16 +14800,18 @@ function render({ model, el }) {
                                     + `a OneLake shortcut named ${t.shortcut.name} is created to it in the ${viewLh} lakehouse`));
                         }
                     }
-                    if (p.auto.has("t:" + k)) pills.push(pill("Used by a metric", "new", "Added because a selected measure uses it"));
+                    const tBy = p.auto.get("t:" + k);
+                    if (tBy) pills.push(pill(`Used by ${tBy.length === 1 ? tBy[0] : plural(tBy.length, "measure")}`, "new", `Added because ${names(tBy)} use${tBy.length === 1 ? "s" : ""} it`));
                     const calc = t.columns.filter((c) => c.type === "Calculated").length;
                     if (on && calc) {
                         pills.push(pill(`${plural(calc, "calculated column")} skipped`, "",
                             "Calculated columns aren\u2019t in the lakehouse table, so the dataset doesn\u2019t have them"));
                     }
-                    listEl.appendChild(row(on, info.state, "table", t.name, meta, pills, info.reason ? `${t.name}: ${info.reason}` : t.name, () => {
-                        if (pickedTables.has(k)) pickedTables.delete(k); else pickedTables.add(k);
-                        paint();
-                    }));
+                    listEl.appendChild(row(on, info.state, "table", t.name, meta, pills,
+                        tBy ? `${t.name} is added because ${names(tBy)} use${tBy.length === 1 ? "s" : ""} it` : info.reason ? `${t.name}: ${info.reason}` : t.name, () => {
+                            if (pickedTables.has(k)) pickedTables.delete(k); else pickedTables.add(k);
+                            paint();
+                        }, !!tBy));
                 }
             } else {
                 const shown = o.measures.filter((x) => !q || x.name.toLowerCase().includes(q) || x.table.toLowerCase().includes(q));
@@ -14819,12 +14828,14 @@ function render({ model, el }) {
                         const blocking = info.problems.some((pr) => pr.blocking);
                         pills.push(pill(blocking ? "Can\u2019t be added" : "Check", blocking ? "" : "warn", `${x.name} ${problems.join("; ")}`));
                     }
-                    if (p.auto.has("m:" + k)) pills.push(pill("Used by a metric", "new", "Added because a selected measure uses it"));
+                    const mBy = p.auto.get("m:" + k);
+                    if (mBy) pills.push(pill(`Used by ${mBy.length === 1 ? mBy[0] : plural(mBy.length, "measure")}`, "new", `Added because ${names(mBy)} use${mBy.length === 1 ? "s" : ""} it`));
                     listEl.appendChild(row(on, info.state, "measure", x.name, x.table, pills,
-                        problems.length ? `${x.name} ${problems.join("; ")}` : info.reason ? `${x.name}: ${info.reason}` : x.name, () => {
+                        problems.length ? `${x.name} ${problems.join("; ")}` : mBy ? `${x.name} is added because ${names(mBy)} use${mBy.length === 1 ? "s" : ""} it`
+                            : info.reason ? `${x.name}: ${info.reason}` : x.name, () => {
                             if (pickedMeasures.has(k)) pickedMeasures.delete(k); else pickedMeasures.add(k);
                             paint();
-                        }));
+                        }, !!mBy));
                 }
             }
             listEl.scrollTop = keep;
@@ -14848,7 +14859,9 @@ function render({ model, el }) {
                 fileHost.appendChild(pickField("Add to", yamlFilePicker(file, vWritableFiles(), (v) => { file = v; }, "YAML file for the new objects")));
             }
             const o = current();
-            paintNotices(o && !o.loading && !o.error ? o : null);
+            const ready = o && !o.loading && !o.error ? o : null;
+            const p = ready ? plan(ready) : null;
+            paintNotices(ready, p);
             clear(bar);
             clear(summary);
             ok.disabled = true;
@@ -14863,17 +14876,10 @@ function render({ model, el }) {
                 listEl.appendChild(err);
                 return;
             }
-            const p = plan(o);
             const addable = (map) => [...map.values()].filter((i) => i.state === "add").length;
             bar.appendChild(segmented("Objects", [["tables", `Tables (${p.tables.size}/${addable(p.tableInfo)})`],
                 ["measures", `Measures (${p.measures.size}/${addable(p.measureInfo)})`]], tab, adding, (id) => { tab = id; search = ""; paint(); }));
             bar.appendChild(searchBox(tab === "tables" ? "Filter tables\u2026" : "Filter measures\u2026", search, (v) => { search = v; paintList(o, plan(o)); }));
-            const rels = switchEl(includeRels, "Add the relationships between the tables", () => { includeRels = !includeRels; paint(); }, "Relationships");
-            rels.title = "Add the model\u2019s active relationships between the added tables (and the view\u2019s datasets for its other tables)";
-            const deps = switchEl(includeDeps, "Add what the selected measures use", () => { includeDeps = !includeDeps; paint(); }, "What measures use");
-            deps.title = "Also add the tables and measures which the selected measures refer to";
-            rels.disabled = deps.disabled = adding;
-            bar.append(rels, deps);
             // Select all: every addable shown object (or none, when they are).
             const pool = tab === "tables" ? [...p.tableInfo].filter(([, i]) => i.state === "add").map(([k]) => k)
                 : [...p.measureInfo].filter(([, i]) => i.state === "add").map(([k]) => k);
@@ -14891,7 +14897,7 @@ function render({ model, el }) {
             if (p.addMeasures.length) parts.push(plural(p.addMeasures.length, "metric"));
             if (p.relationships.length) parts.push(plural(p.relationships.length, "relationship"));
             summary.textContent = parts.length ? `Adds ${parts.join(", ")}` + (p.shortcuts.length ? ` \u00b7 creates ${plural(p.shortcuts.length, "shortcut")}` : "") : "";
-            if (p.skipped.length) summary.title = `Relationships not added: ${p.skipped.join("; ")}`;
+            summary.title = p.skipped.length ? `Relationships not added: ${p.skipped.join("; ")}` : "";
             ok.lastChild.textContent = adding ? "Adding\u2026" : parts.length ? `Add ${parts.join(", ")}` : "Add";
             ok.disabled = adding || !parts.length || !vCanAdd() || vSaving;
         }
@@ -22589,12 +22595,12 @@ def _refresh_view_model(workspace_id: str, view_name: str) -> None:
 # ---------------------------------------------------------------------------
 # Semantic models which use Direct Lake on a lakehouse read lakehouse Delta
 # tables, which a semantic view's datasets can use as their sources, so they
-# can be integrated into a semantic view. The browser asks for the models of
-# the scanned workspaces, then analyzes them one request at a time (actions
+# can be integrated into a semantic view. The user chooses up to 20 models in
+# a tree of their workspaces (a workspace's models are listed when it is
+# expanded); the browser then analyzes them one request at a time (actions
 # run serially on the kernel), so a scan shows its progress and can be stopped
 # between models.
-_VIEW_ELIGIBILITY_MAX_WORKSPACES = 5
-_VIEW_ELIGIBILITY_MAX_MODELS = 10
+_VIEW_ELIGIBILITY_MAX_MODELS = 20
 
 
 def _view_eligibility_selected_models(models: List[dict]) -> dict:
@@ -22623,18 +22629,14 @@ def _view_eligibility_selected_models(models: List[dict]) -> dict:
 
 
 def _view_eligibility_models(workspace_ids: List[str]) -> dict:
-    """The semantic models of the workspaces to scan, and the workspaces whose
-    models couldn't be listed."""
+    """The semantic models of workspaces (to choose models to scan from), and
+    the workspaces whose models couldn't be listed."""
 
     from sempy_labs._helper_functions import _base_api
 
     ids = list(dict.fromkeys(str(w) for w in workspace_ids if w))
     if not ids:
-        raise ValueError("Select at least one workspace to scan.")
-    if len(ids) > _VIEW_ELIGIBILITY_MAX_WORKSPACES:
-        raise ValueError(
-            f"Select up to {_VIEW_ELIGIBILITY_MAX_WORKSPACES} workspaces to scan."
-        )
+        raise ValueError("Select a workspace.")
     models: List[dict] = []
     errors: List[dict] = []
     for workspace_id in ids:
@@ -22687,25 +22689,59 @@ def _model_storage(model) -> dict:
     }
 
 
-def _read_model_storage(workspace_id: str, dataset_id: str, dataset_name: str) -> dict:
-    """Reads a model's storage modes over XMLA (read-only). The connection's
-    initial catalog is this model, so no other model of the workspace is
-    loaded, and the IDs and name are already known, so nothing is resolved."""
+def _storage_from_info_view_tables(rows: List[dict]) -> dict:
+    """A model's storage (as _model_storage) from its INFO.VIEW.TABLES() rows.
+    Calculation groups (a CalculationGroupPrecedence) and calculated tables (an
+    Expression, only returned with write permission) are left out."""
+
+    direct_lake, other, modes = set(), set(), set()
+    for r in rows:
+        name = str(r.get("Name") or "")
+        if not name:
+            continue
+        if not _blank(r.get("CalculationGroupPrecedence")) or not _blank(
+            r.get("Expression")
+        ):
+            continue
+        mode = str(r.get("StorageMode") or "").strip()
+        if mode.replace(" ", "").lower() == "directlake":
+            direct_lake.add(name)
+        else:
+            other.add(name)
+            modes.add(mode or "Unknown")
+    return {
+        "direct_lake_tables": sorted(direct_lake),
+        "other_tables": sorted(other - direct_lake),
+        "other_modes": sorted(modes),
+    }
+
+
+def _blank(value) -> bool:
+    """Whether a DAX query value is blank (None, NaN or an empty string)."""
+
+    if value is None:
+        return True
+    if isinstance(value, float) and value != value:
+        return True
+    return isinstance(value, str) and not value.strip()
+
+
+def _read_model_storage(workspace: str, dataset_name: str) -> dict:
+    """Reads a model's storage modes with a DAX query (EVALUATE
+    INFO.VIEW.TABLES(), read permission only) rather than loading its
+    metadata through TOM. ``workspace`` is the workspace's name when known:
+    names are used as they are, while an ID is looked up first."""
 
     import sempy.fabric as fabric
 
-    server = fabric.create_tom_server(
-        dataset=dataset_name, readonly=True, workspace=workspace_id
+    df = fabric.evaluate_dax(
+        dataset=dataset_name,
+        dax_string="EVALUATE INFO.VIEW.TABLES()",
+        workspace=workspace,
     )
-    try:
-        database = server.Databases.Find(dataset_id) or server.Databases.FindByName(
-            dataset_name
-        )
-        if database is None:
-            raise ValueError(f"The '{dataset_name}' semantic model wasn't found.")
-        return _model_storage(database.Model)
-    finally:
-        server.Dispose()
+    # Columns come back as '[Name]' (or 'Table[Name]').
+    df = df.rename(columns=lambda c: str(c).rsplit("[", 1)[-1].rstrip("]"))
+    return _storage_from_info_view_tables(df.to_dict("records"))
 
 
 def _relation_sources(relations: dict, model_id: str) -> List[dict]:
@@ -22843,11 +22879,16 @@ def _item_type_label(item_type: str) -> str:
 
 
 def _view_eligibility(
-    workspace_id: str, dataset_id: str, dataset_name: str, views_cache: dict
+    workspace_id: str,
+    dataset_id: str,
+    dataset_name: str,
+    views_cache: dict,
+    workspace_name: str = "",
 ) -> dict:
     """Analyzes one semantic model for the semantic view eligibility scan.
 
-    Its storage modes are read over XMLA (read-only); only a Direct Lake
+    Its storage modes are read with a DAX query (see _read_model_storage);
+    only a Direct Lake
     model's upstream relations are then read (one REST call), to find the
     lakehouse it uses. ``views_cache`` keeps the semantic views of each
     lakehouse seen during the scan: a semantic view publishes a model with its
@@ -22861,7 +22902,7 @@ def _view_eligibility(
     sources: List[dict] = []
     source_error = ""
     with _QuietTool():
-        storage = _read_model_storage(workspace_id, dataset_id, dataset_name)
+        storage = _read_model_storage(workspace_name or workspace_id, dataset_name)
         if storage["direct_lake_tables"]:
             try:
                 relations = _get_upstream_relations(workspace_id, dataset_id)
@@ -23024,7 +23065,7 @@ def _model_objects(model) -> dict:
 
 def _read_model_objects(workspace_id: str, dataset_id: str, dataset_name: str) -> dict:
     """Reads a model's objects and storage modes over XMLA (read-only, the
-    model alone; see _read_model_storage)."""
+    model alone: the connection's initial catalog is this model)."""
 
     import sempy.fabric as fabric
 
@@ -24744,21 +24785,23 @@ def semantic_explorer(
     deletes them too once confirmed. The view's Tools menu opens a relationship
     diagram of its datasets and relationships, colour-coded by the YAML file
     which defines them. Its Semantic view eligibility scans the semantic models
-    of up to 5 chosen workspaces, or up to 10 semantic models chosen from any
-    workspaces, one model at a time (the scan shows its progress and can be
+    chosen (up to 20) from a tree of the workspaces you have access to, one
+    model at a time (the scan shows its progress and can be
     stopped and continued), and highlights those which use
     Direct Lake on a lakehouse as eligible for integrating into a semantic view;
     the others show why they aren't (e.g. import mode, or Direct Lake on a
-    warehouse). Each model's storage modes are read over XMLA (read-only, the
-    model alone); for a Direct Lake model, the lakehouse comes from its
+    warehouse). Each model's storage modes are read with a DAX query
+    (INFO.VIEW.TABLES, read permission only); for a Direct Lake model, the lakehouse comes from its
     upstream item relations, and a model whose lakehouse can't be identified
     is shown as unverified. An eligible model's Direct Lake tables, measures
     and the relationships between those tables can be added to the view (Add
     to semantic view in the scan's results, or the Add from semantic model
     tool, which checks the chosen model's eligibility) as datasets, metrics
     and relationships in a chosen YAML file, staged until Save. Measures'
-    DAX refers to the lakehouse column names, and the tables and measures a
-    selected measure uses can be added with it. Tables in another lakehouse
+    DAX refers to the lakehouse column names; the tables and measures a
+    selected measure uses, and the model's relationships between the added
+    tables, are added with them (and listed), while objects already in the
+    view are flagged and not added again. Tables in another lakehouse
     are linked into the view's lakehouse with OneLake shortcuts once
     confirmed; an existing table or shortcut is never replaced (a shortcut to
     the same table is reused, otherwise a free name is used). Dataset,
@@ -25529,14 +25572,9 @@ def semantic_explorer(
             if action == "sve_models":
                 # A new scan reads the lakehouses' semantic views afresh.
                 views_cache.clear()
-                if data.get("models") is not None:
-                    listed = _view_eligibility_selected_models(
-                        list(data.get("models") or [])
-                    )
-                else:
-                    listed = _view_eligibility_models(
-                        [str(w) for w in data.get("workspace_ids") or []]
-                    )
+                listed = _view_eligibility_selected_models(
+                    list(data.get("models") or [])
+                )
                 _reply(data, True, listed)
                 return
             if action == "sve_browse":
@@ -25549,6 +25587,7 @@ def semantic_explorer(
                     str(data.get("dataset_id") or ""),
                     str(data.get("name") or ""),
                     views_cache,
+                    str(data.get("workspace_name") or ""),
                 )
                 _reply(data, True, result)
                 return

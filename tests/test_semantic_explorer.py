@@ -2985,66 +2985,56 @@ def test_view_eligibility_scan_finds_direct_lake_on_lakehouse_models(monkeypatch
         ]
 
     monkeypatch.setattr(hf, "_base_api", base_api)
-    listed = send(action="sve_models", workspace_ids=["ws-a", "ws-b"], request_id=1)
-    assert [m["name"] for m in listed["data"]["models"]] == ["Finance", "sales"]
-    assert listed["data"]["errors"] == [
-        {"workspace_id": "ws-b", "error": "403 Forbidden"}
-    ]
-    too_many = send(
-        action="sve_models", workspace_ids=[f"ws{i}" for i in range(6)], request_id=2
-    )
-    assert not too_many["ok"] and "up to 5" in too_many["error"]
+    # Expanding a workspace in the tree lists its semantic models (by name).
+    browsed = send(action="sve_browse", workspace_id="ws-b", request_id=1)
+    assert browsed["data"] == {
+        "models": [],
+        "errors": [{"workspace_id": "ws-b", "error": "403 Forbidden"}],
+    }
     # Chosen semantic models (from any workspaces) are deduplicated and
-    # limited to 10; a workspace's models are listed to choose from.
+    # limited to 20.
     chosen = [{"id": "m1", "name": "A", "workspace_id": "ws-a"}] * 2
     assert send(action="sve_models", models=chosen, request_id=10)["data"] == {
         "models": [{"id": "m1", "name": "A", "workspace_id": "ws-a"}],
         "errors": [],
     }
-    eleven = [{"id": f"m{i}", "workspace_id": "ws-a"} for i in range(11)]
-    too_many = send(action="sve_models", models=eleven, request_id=11)
-    assert not too_many["ok"] and "up to 10" in too_many["error"]
+    twenty_one = [{"id": f"m{i}", "workspace_id": f"ws{i % 3}"} for i in range(21)]
+    too_many = send(action="sve_models", models=twenty_one, request_id=11)
+    assert not too_many["ok"] and "up to 20" in too_many["error"]
+    assert not send(action="sve_models", models=[], request_id=13)["ok"]
     browsed = send(action="sve_browse", workspace_id="ws-a", request_id=12)
     assert [m["id"] for m in browsed["data"]["models"]] == ["m1", "m2"]
 
     requests = []
 
-    def part(mode, source="Entity"):
-        return types.SimpleNamespace(Mode=mode, SourceType=source)
-
-    models = {
-        "m1": ("DirectLake", [("Sales", "Default", "Entity"), ("Budget", "Import", "M"),
-                              ("Calc", "Import", "Calculated")]),
-        "m2": ("DirectLake", [("Sales", "DirectLake", "Entity")]),
-        "m3": ("Import", [("Sales", "Default", "M")]),
-    }  # fmt: skip
-
-    class Databases:
-        def Find(self, model_id):
-            default, tables = models[model_id]
-            return types.SimpleNamespace(
-                Model=types.SimpleNamespace(
-                    DefaultMode=default,
-                    Tables=[
-                        types.SimpleNamespace(Name=n, Partitions=[part(m, src)])
-                        for n, m, src in tables
-                    ],
-                )
-            )
-
-    servers = []
-
-    def create_tom_server(dataset=None, readonly=True, workspace=None):
-        server = types.SimpleNamespace(
-            Databases=Databases(), disposed=False, dataset=dataset, readonly=readonly
-        )
-        server.Dispose = lambda: setattr(server, "disposed", True)
-        servers.append(server)
-        return server
-
+    import pandas as pd
     import sempy.fabric
 
-    monkeypatch.setattr(sempy.fabric, "create_tom_server", create_tom_server)
+    nan = float("nan")
+    # EVALUATE INFO.VIEW.TABLES() rows: name, storage mode, calculation group
+    # precedence, expression (calculated tables).
+    tables = {
+        "Finance": [("Sales", "Direct Lake", nan, ""), ("Budget", "Import", nan, ""),
+                    ("Calc", "Import", nan, "ROW(\"x\", 1)"), ("Time intel", "Import", 1.0, "")],
+        "sales": [("Sales", "Direct Lake", nan, "")],
+        "Imported": [("Sales", "Import", nan, "")],
+    }  # fmt: skip
+    queries = []
+
+    def evaluate_dax(dataset, dax_string, workspace=None, **kwargs):
+        queries.append((dataset, dax_string, workspace))
+        columns = [
+            "[Name]",
+            "[StorageMode]",
+            "[CalculationGroupPrecedence]",
+            "[Expression]",
+        ]
+        return pd.DataFrame(tables[dataset], columns=columns)
+
+    monkeypatch.setattr(sempy.fabric, "evaluate_dax", evaluate_dax)
+    monkeypatch.setattr(
+        sempy.fabric, "create_tom_server", lambda **kw: pytest.fail("TOM was used")
+    )
 
     def item(i, t, n):
         return {"id": i, "type": t, "displayName": n, "workspaceId": "ws-a"}
@@ -3079,6 +3069,7 @@ def test_view_eligibility_scan_finds_direct_lake_on_lakehouse_models(monkeypatch
         return send(
             action="sve_model",
             workspace_id="ws-a",
+            workspace_name="A",
             dataset_id=model_id,
             name=name,
             request_id=20,
@@ -3100,13 +3091,13 @@ def test_view_eligibility_scan_finds_direct_lake_on_lakehouse_models(monkeypatch
     assert views == ["LH"]
     # An import model's upstream relations aren't read.
     assert analyze("m3", "Imported")["status"] == "ineligible"
-    # Only the selected model is opened (by name), read-only, and closed;
-    # each Direct Lake model costs one REST call, with no item, workspace or
-    # internal metadata lookups.
-    assert [(s.dataset, s.readonly, s.disposed) for s in servers] == [
-        ("Finance", True, True),
-        ("sales", True, True),
-        ("Imported", True, True),
+    # Storage modes come from one DAX query per model, by workspace and model
+    # name (nothing to resolve); each Direct Lake model then costs one REST
+    # call, with no item, workspace or internal metadata lookups.
+    assert queries == [
+        ("Finance", "EVALUATE INFO.VIEW.TABLES()", "A"),
+        ("sales", "EVALUATE INFO.VIEW.TABLES()", "A"),
+        ("Imported", "EVALUATE INFO.VIEW.TABLES()", "A"),
     ]
     assert requests == [
         "/v1/workspaces/ws-a/items/m1/relations/upstream?beta=True",
