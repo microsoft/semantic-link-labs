@@ -10,7 +10,7 @@ from sempy_labs._ui_components import (
     list_picker_datasets as _list_picker_datasets,
     list_picker_workspaces as _list_picker_workspaces,
     render_attribution_html as _ui_render_attribution_html,
-    run_widget_task as _run_widget_task,
+    reset_fabric_session_timeout as _reset_fabric_session_timeout,
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
@@ -19,6 +19,16 @@ from sempy_labs._ui_components import (
 # The maximum number of models a single bulk scan may target. Keeps the run time
 # and the comparison report readable.
 _MAX_BULK_MODELS = 10
+
+# An analysis runs as a series of short steps, each a separate widget message, so
+# the notebook can take the user's Cancel between them. This is how long a step
+# keeps evaluating rules before reporting progress.
+_SCAN_STEP_SECONDS = 0.5
+
+# Work started from a widget is not notebook activity, so Fabric could end the
+# session part-way through a long analysis. Its idle timeout is reset this often
+# while an analysis runs.
+_KEEP_ALIVE_SECONDS = 240
 
 
 _WIDGET_CSS = (
@@ -118,8 +128,14 @@ _WIDGET_CSS = (
     max-width: none; max-height: none; margin: 0; border: none; border-radius: 0; box-shadow: none; overflow-y: auto; }
 
 /* ---------------- Header ---------------- */
-.slls-bpa-header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
-.slls-bpa-titlewrap { display: flex; flex-direction: column; min-width: 0; }
+/* The right padding keeps the wrapping header clear of the pinned theme /
+   full-screen buttons (two 32px buttons and the gap between them). */
+.slls-bpa-header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap;
+    position: relative; min-height: 44px; padding-right: 84px; }
+.slls-bpa-head-pin { position: absolute; top: 0; right: 0; height: 44px; display: flex; align-items: center; gap: 8px; }
+/* Capped beside the 40px title icon, so a narrow header truncates the title
+   rather than wrapping it below the icon. */
+.slls-bpa-titlewrap { display: flex; flex-direction: column; min-width: 0; max-width: calc(100% - 52px); }
 .slls-bpa-head-spacer { flex: 1 1 auto; }
 .slls-bpa-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.15; display: flex; align-items: center; gap: 10px; }
 .slls-bpa-title-icon {
@@ -558,11 +574,57 @@ _WIDGET_CSS = (
 .slls-bpa-screen.slls-bpa-screen-select.show { min-height: 420px; }
 .slls-bpa-searchwrap { position: relative; display: inline-flex; align-items: center; }
 .slls-bpa-searchwrap .slls-bpa-searchicon { position: absolute; left: 12px; color: var(--ui-text-tertiary); display: inline-flex; pointer-events: none; }
+.slls-bpa-searchwrap .slls-bpa-searchicon svg { width: 15px; height: 15px; }
 .slls-bpa-searchwrap .slls-bpa-input { padding-left: 32px; min-width: 240px; }
 """
 )
 _WIDGET_CSS += _ui_scoped_header_css(".slls-bpa")
+_WIDGET_CSS += """
+/* Embedded in a host tool's sidebar (see the "embedded" model key). */
+.slls-bpa.slls-bpa-embedded { max-width: none; border: none; border-radius: 0; box-shadow: none;
+    padding: 12px; background: transparent; }
+.slls-bpa-embedded > .slls-bpa-header, .slls-bpa-embedded .sl-attribution,
+.slls-bpa-embedded .slls-bpa-screen-select > .slls-bpa-section { display: none; }
+.slls-bpa-rule-editor-lang { margin-left: auto; }
+.slls-bpa-embedded .slls-bpa-catgrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+.slls-bpa-embedded .slls-bpa-cat { padding: 6px 9px; gap: 8px; }
+.slls-bpa-embedded .slls-bpa-toolbar { flex-wrap: wrap; }
+/* The filter box shrinks (and the severity picker wraps below it) instead of
+   overflowing into the severity picker. */
+.slls-bpa-embedded .slls-bpa-searchwrap { flex: 1 1 160px; min-width: 0; }
+.slls-bpa-embedded .slls-bpa-searchwrap .slls-bpa-input { width: 100%; min-width: 0; }
+/* Compact rule panels, so more of them fit in the sidebar. */
+.slls-bpa-embedded .slls-bpa-groups { gap: 5px; margin-top: 10px; }
+.slls-bpa-embedded .slls-bpa-group-head { padding: 4px 8px 4px 10px; gap: 7px; min-height: 32px; }
+.slls-bpa-embedded .slls-bpa-group-toggle { gap: 7px; }
+.slls-bpa-embedded .slls-bpa-group-name { font-size: 12.5px; }
+.slls-bpa-embedded .slls-bpa-badge { padding: 1px 7px; font-size: 11px; }
+.slls-bpa-embedded .slls-bpa-btn-fix { padding: 2px 8px; gap: 5px; font-size: 11.5px; border-radius: 6px; }
+.slls-bpa-embedded .slls-bpa-btn-fix svg { width: 12px; height: 12px; }
+.slls-bpa-embedded .slls-bpa-violation { padding: 5px 10px 5px 30px; font-size: 12px; }
+.slls-bpa-embedded-start { padding: 36px 12px; display: flex; flex-direction: column; align-items: center; gap: 14px;
+    text-align: center; color: var(--ui-text-secondary); font-size: 13px; }
+.slls-bpa-embedded-start-icon { display: inline-flex; color: var(--ui-text-tertiary); }
+.slls-bpa-embedded-start-icon svg { width: 40px; height: 40px; }
+.slls-bpa-violation-link { cursor: pointer; }
+.slls-bpa-violation-link:hover { background: var(--ui-surface-2); }
+.slls-bpa-violation-link:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+.slls-bpa-host-toolbar { display: inline-flex; align-items: center; gap: 2px; }
+.slls-bpa-host-toolbar .slls-bpa-btn-icon { width: 28px; height: 28px; border: none; background: transparent;
+    color: var(--ui-text-secondary); }
+.slls-bpa-host-toolbar .slls-bpa-btn-icon:hover:not(:disabled) { background: var(--ui-surface-2); color: var(--ui-text); }
+.slls-bpa-host-toolbar .slls-bpa-btn-icon svg { width: 15px; height: 15px; }
+"""
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-bpa")
+# The shared press feedback shrinks a button about its centre. On a full-width
+# row that pulls the edges (the caret / severity icon) out from under the
+# pointer, so the press and release land on different elements and the click
+# is lost. These rows keep the darkening but not the shrink.
+_WIDGET_CSS += """
+.slls-bpa button.slls-bpa-group-toggle:not(:disabled):active,
+.slls-bpa button.slls-bpa-tree-head:not(:disabled):active,
+.slls-bpa button.slls-bpa-bulk-row:not(:disabled):active { transform: none; }
+"""
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-bpa")
 
 
@@ -581,9 +643,18 @@ function render({ model, el }) {
     model.on("change:dark_mode", applyTheme);
     el.appendChild(root);
 
+    // Embedded in a host tool (the Semantic Explorer's sidebar): there is no
+    // header or model picker; the host's model is analyzed, the analyzer's
+    // actions go in the host's toolbar, and staged fixes and clicked violations
+    // are handed to the host ("stage_fixes" / "reveal").
+    const EMBEDDED = model.get("embedded") === true;
+    const hostToolbar = EMBEDDED ? model.get("toolbar") || null : null;
+    if (EMBEDDED) root.classList.add("slls-bpa-embedded");
+
     // Icons injected from sempy_labs._ui_components.ICONS (single source of truth).
     const ICON = {
         shield: `__SLLS_ICON_SHIELD_CHECK__`,
+        bpa: `__SLLS_ICON_BEST_PRACTICE_ANALYZER__`,
         globe: `__SLLS_ICON_GLOBE__`,
         sun: `__SLLS_ICON_SUN__`,
         moon: `__SLLS_ICON_MOON__`,
@@ -1088,11 +1159,7 @@ function render({ model, el }) {
         };
     }
 
-    // Set while a scan is the action in flight, so that quick background calls
-    // (loading models, loading rules) do not raise the progress bar.
-    let scanRunning = false;
     function runAction(action, extra) {
-        scanRunning = action === "run_scan" || action === "run_bulk";
         model.set("pending_action", Object.assign({ action }, extra || {}));
         model.set("run", (model.get("run") || 0) + 1);
         model.save_changes();
@@ -1105,7 +1172,7 @@ function render({ model, el }) {
     header.className = "slls-bpa-header";
     root.appendChild(header);
 
-    header.appendChild(iconSpan(ICON.shield, "slls-bpa-title-icon"));
+    header.appendChild(iconSpan(ICON.bpa, "slls-bpa-title-icon"));
 
     const titleWrap = document.createElement("div");
     titleWrap.className = "slls-bpa-titlewrap";
@@ -1191,7 +1258,12 @@ function render({ model, el }) {
     });
     model.on("change:dark_mode", renderThemeBtn);
     renderThemeBtn();
-    header.appendChild(themeBtn);
+    // The theme and full-screen buttons are pinned to the top-right corner, so
+    // they stay there however narrow the analyzer is and the rest wraps.
+    const headPin = document.createElement("div");
+    headPin.className = "slls-bpa-head-pin";
+    header.appendChild(headPin);
+    headPin.appendChild(themeBtn);
 
     // ------------------------------------------------------------------
     // Fullscreen
@@ -1252,7 +1324,18 @@ function render({ model, el }) {
         else if (fsMode) setFullscreen(false);
     }
     renderFullscreenBtn();
-    header.appendChild(fullscreenBtn);
+    headPin.appendChild(fullscreenBtn);
+
+    if (EMBEDDED) {
+        // The violations get the room: the rule language is chosen in the rule
+        // editor (see openRulesPanel), which also shows the rule counts.
+        langWrap.remove();
+        mainRuleCount.remove();
+        if (hostToolbar) {
+            hostToolbar.classList.add("slls-bpa-host-toolbar");
+            hostToolbar.append(rulesBtn, rerunBtn);
+        }
+    }
 
     // Sits directly under the header and holds the staged-fixes pill.
     const topSlot = document.createElement("div");
@@ -1295,13 +1378,170 @@ function render({ model, el }) {
             setStatus(s.message || "", s.kind);
         }
     });
+    // ------------------------------------------------------------------
+    // Analyses
+    // An analysis runs in the notebook as a series of short steps. Each progress
+    // report is answered with the next step, or with a cancel, so the notebook
+    // receives the user's Cancel between two steps. The frontend therefore always
+    // knows whether an analysis is running, and never waits on the notebook
+    // forever: when it stops responding (e.g. its session ended) the analysis
+    // can be abandoned.
+    // ------------------------------------------------------------------
+    const SCAN_RESEND_MS = 15000;   // silence before the last message is resent
+    const SCAN_STALL_MS = 45000;    // silence before the user is told
+    const SCAN_CANCEL_MS = 6000;    // silence after Cancel before giving up waiting
+    const SCAN_SESSION_MS = 4000;   // silence after the connection dropped
+    let scan = null;
+    let scanTimer = null;
+    let scanCounter = 0;
+    // Analyses given up on, whose late progress reports are answered with a cancel.
+    const abandonedScans = new Set();
+    // Set when an analysis was given up on while the notebook was still busy, so
+    // the analyzer is usable again before the notebook catches up.
+    let busyReleased = false;
+
+    function isBusy() {
+        return scan !== null || (model.get("busy") === true && !busyReleased);
+    }
+    function renderBusy() {
+        root.classList.toggle("slls-bpa-busy", isBusy());
+        // Outside the analyzer (in the host's toolbar), so disabled explicitly.
+        if (hostToolbar) rulesBtn.disabled = rerunBtn.disabled = isBusy();
+    }
     model.on("change:busy", () => {
-        if (model.get("busy") === true) root.classList.add("slls-bpa-busy");
-        else root.classList.remove("slls-bpa-busy");
+        if (model.get("busy") !== true) busyReleased = false;
+        renderBusy();
     });
 
+    function sendScanMessage(action, extra) {
+        scan.lastMessage = [action, extra];
+        scan.activeAt = Date.now();
+        runAction(action, extra);
+    }
+
+    function startScan(action, extra, label) {
+        if (scan) abandonScan();
+        scanCounter += 1;
+        const job = `${Date.now().toString(36)}-${scanCounter}-${Math.random().toString(36).slice(2, 8)}`;
+        scan = {
+            job,
+            label: label || "",
+            progress: null,
+            seq: null,
+            activeAt: 0,
+            resentAt: 0,
+            cancelling: false,
+            cancelAt: 0,
+            stalled: false,
+            disconnectedAt: 0,
+        };
+        busyReleased = false;
+        sendScanMessage(action, Object.assign({ job }, extra));
+        if (scanTimer === null) scanTimer = window.setInterval(checkScan, 1000);
+        renderBusy();
+        renderProgress();
+    }
+
+    function endScan() {
+        scan = null;
+        if (scanTimer !== null) { window.clearInterval(scanTimer); scanTimer = null; }
+        renderBusy();
+        renderProgress();
+    }
+
+    function abandonScan() {
+        if (!scan) return;
+        abandonedScans.add(scan.job);
+        if (model.get("busy") === true) busyReleased = true;
+        endScan();
+    }
+
+    function cancelScan() {
+        if (!scan || scan.cancelling) return;
+        scan.cancelling = true;
+        scan.cancelAt = Date.now();
+        // Sent right away: the notebook handles it as soon as the step in
+        // progress is done, and keeps whatever the analysis found so far.
+        sendScanMessage("scan_cancel", { job: scan.job });
+        renderProgress();
+    }
+
+    function onScanProgress() {
+        const p = model.get("progress") || {};
+        if (!p.job) return;
+        if (scan && p.job === scan.job) {
+            scan.stalled = false;
+            scan.activeAt = Date.now();
+            if (p.ended) { endScan(); return; }
+            if (p.seq !== scan.seq) {
+                scan.seq = p.seq;
+                scan.progress = p;
+                if (!scan.cancelling) sendScanMessage("scan_step", { job: scan.job, seq: p.seq });
+            }
+            renderProgress();
+        } else if (abandonedScans.has(p.job)) {
+            if (p.ended) abandonedScans.delete(p.job);
+            else runAction("scan_cancel", { job: p.job });
+        }
+    }
+    model.on("change:progress", onScanProgress);
+
+    // The notebook's kernel, when the host exposes it (JupyterLab, VS Code).
+    function kernelGone() {
+        try {
+            const manager = model.widget_manager;
+            const kernel = manager && manager.kernel;
+            if (!kernel) return false;
+            if (kernel.isDisposed) return true;
+            return ["dead", "restarting", "autorestarting"].indexOf(kernel.status) >= 0;
+        } catch (e) {
+            return false;
+        }
+    }
+    model.on("comm_live_update", () => {
+        if (scan) scan.disconnectedAt = Date.now();
+    });
+
+    function checkScan() {
+        if (!scan) return;
+        const now = Date.now();
+        const silent = now - scan.activeAt;
+        const sessionLost = kernelGone()
+            || (scan.disconnectedAt && scan.activeAt <= scan.disconnectedAt
+                && now - scan.disconnectedAt > SCAN_SESSION_MS);
+        if (sessionLost) {
+            abandonScan();
+            setStatus(
+                "The notebook session ended, so the analysis stopped. Run the cell again to restart the analyzer.",
+                "error",
+            );
+            return;
+        }
+        if (scan.cancelling) {
+            if (now - scan.cancelAt > SCAN_CANCEL_MS && silent > SCAN_CANCEL_MS) {
+                abandonScan();
+                setStatus(
+                    "Analysis cancelled. The notebook is not responding; if its session has ended, run the cell again.",
+                    "info",
+                );
+            }
+            return;
+        }
+        if (silent > SCAN_RESEND_MS && now - scan.resentAt > SCAN_RESEND_MS) {
+            // The reply may have been lost: the message is resent. The notebook
+            // ignores it if it already handled it, and reports its progress again.
+            scan.resentAt = now;
+            runAction(scan.lastMessage[0], scan.lastMessage[1]);
+        }
+        const stalled = silent > SCAN_STALL_MS;
+        if (stalled !== scan.stalled) {
+            scan.stalled = stalled;
+            renderProgress();
+        }
+    }
+
     // ------------------------------------------------------------------
-    // Scan progress (multi-model runs)
+    // Scan progress
     // ------------------------------------------------------------------
     const progress = document.createElement("div");
     progress.className = "slls-bpa-progress";
@@ -1316,11 +1556,14 @@ function render({ model, el }) {
     const cancelRunBtn = makeButton("Cancel", "slls-bpa-btn-sm slls-bpa-progress-cancel", ICON.close);
     cancelRunBtn.title = "Stop the analysis";
     cancelRunBtn.addEventListener("click", () => {
-        // The scan stops at its next checkpoint and keeps whatever it has found.
-        cancelRunBtn.disabled = true;
-        cancelRunBtn.lastChild.textContent = "Cancelling\u2026";
-        model.set("cancel_requested", true);
-        model.save_changes();
+        if (!scan) return;
+        // Waiting on a notebook which stopped responding is pointless.
+        if (scan.stalled) {
+            abandonScan();
+            setStatus("Analysis cancelled.", "info");
+            return;
+        }
+        cancelScan();
     });
     progressHead.appendChild(cancelRunBtn);
     progress.appendChild(progressHead);
@@ -1329,49 +1572,62 @@ function render({ model, el }) {
     const progressFill = document.createElement("div");
     progressFill.className = "slls-bpa-progress-fill";
     progressFill.setAttribute("role", "progressbar");
+    progressFill.setAttribute("aria-valuemin", "0");
+    progressFill.setAttribute("aria-valuemax", "100");
     progressTrack.appendChild(progressFill);
     progress.appendChild(progressTrack);
     root.appendChild(progress);
 
     function renderProgress() {
-        const p = model.get("progress") || {};
-        const total = Number(p.total) || 0;
-        const running = scanRunning && model.get("busy") === true;
-        if (!total && !running) {
+        if (!scan) {
             progress.classList.remove("show");
             return;
         }
         progress.classList.add("show");
-        if (!total) {
-            // A single model, or a run that has not reported a step count yet:
-            // there is nothing to count, so the bar just sweeps.
-            progressLabel.textContent = p.current
-                ? `Analyzing ${p.current}\u2026`
-                : "Analyzing\u2026";
+        cancelRunBtn.disabled = scan.cancelling;
+        cancelRunBtn.lastChild.textContent = scan.cancelling ? "Cancelling\u2026" : "Cancel";
+
+        const p = scan.progress || {};
+        const name = p.current || scan.label;
+        const models = Number(p.model_total) || 0;
+        const index = Math.min(Number(p.model_index) || 0, models);
+        const rules = Number(p.rule_total) || 0;
+        const ruleShare = rules ? Math.min(Number(p.rule_done) || 0, rules) / rules : 0;
+        const bulk = p.bulk === true || models > 1;
+
+        if (scan.cancelling) {
+            progressLabel.textContent = "Cancelling the analysis\u2026";
+        } else if (scan.stalled) {
+            progressLabel.textContent = "Waiting for the notebook to respond\u2026";
+        } else if (p.phase === "scanning") {
+            progressLabel.textContent = name ? `Analyzing ${name}\u2026` : "Analyzing\u2026";
+        } else {
+            progressLabel.textContent = name ? `Connecting to ${name}\u2026` : "Starting the analysis\u2026";
+        }
+
+        let share = null;
+        if (bulk && models) {
+            share = (index + ruleShare) / models;
+            progressCount.textContent = `${Math.min(index + 1, models)} of ${models}`;
+        } else if (p.phase === "scanning" && rules) {
+            share = ruleShare;
+            progressCount.textContent = `${Math.round(share * 100)}%`;
+        } else {
             progressCount.textContent = "";
+        }
+
+        if (share === null) {
+            // Nothing to measure yet (connecting to the model): the bar sweeps.
             progressFill.classList.add("slls-bpa-progress-pending");
             progressFill.style.width = "";
+            progressFill.removeAttribute("aria-valuenow");
             return;
         }
-        const done = Math.min(Number(p.done) || 0, total);
         progressFill.classList.remove("slls-bpa-progress-pending");
-        progressLabel.textContent = p.current
-            ? `Analyzing ${p.current}\u2026`
-            : "Analyzing semantic models\u2026";
-        progressCount.textContent = `${done} of ${total}`;
-        progressFill.style.width = `${Math.round((done / total) * 100)}%`;
-        progressFill.setAttribute("aria-valuenow", String(done));
-        progressFill.setAttribute("aria-valuemin", "0");
-        progressFill.setAttribute("aria-valuemax", String(total));
+        const pct = Math.round(share * 100);
+        progressFill.style.width = `${pct}%`;
+        progressFill.setAttribute("aria-valuenow", String(pct));
     }
-    model.on("change:progress", renderProgress);
-    model.on("change:busy", () => {
-        if (model.get("busy") === true) {
-            cancelRunBtn.disabled = false;
-            cancelRunBtn.lastChild.textContent = "Cancel";
-        }
-        renderProgress();
-    });
 
     // ==================================================================
     // SELECT SCREEN
@@ -1383,6 +1639,19 @@ function render({ model, el }) {
     const selectSection = document.createElement("div");
     selectSection.className = "slls-bpa-section";
     selectScreen.appendChild(selectSection);
+
+    if (EMBEDDED) {
+        const start = document.createElement("div");
+        start.className = "slls-bpa-embedded-start";
+        start.appendChild(iconSpan(ICON.bpa, "slls-bpa-embedded-start-icon"));
+        const text = document.createElement("div");
+        text.textContent = "Run the Best Practice Analyzer on this model.";
+        start.appendChild(text);
+        const runEmbeddedBtn = makeButton("Run analysis", "slls-bpa-btn-primary", ICON.play);
+        runEmbeddedBtn.addEventListener("click", () => rerun());
+        start.appendChild(runEmbeddedBtn);
+        selectScreen.appendChild(start);
+    }
 
     const selectHeading = document.createElement("h3");
     selectHeading.textContent = "Analyze a semantic model";
@@ -1752,18 +2021,18 @@ function render({ model, el }) {
         closeSelectPicker();
         resetFilters();
         if (bulkMode) {
-            runAction("run_bulk", {
+            startScan("run_bulk", {
                 targets: [...bulkSelection.values()],
                 disabled_rules: [...disabledRules],
             });
         } else {
-            runAction("run_scan", {
+            startScan("run_scan", {
                 workspace_id: wsSelect.value,
                 workspace_name: wsSelect.label,
                 dataset_id: dsSelect.value,
                 dataset_name: dsSelect.label,
                 disabled_rules: [...disabledRules],
-            });
+            }, dsSelect.label);
         }
     }
 
@@ -2059,7 +2328,8 @@ function render({ model, el }) {
 
     function renderStaged() {
         const count = stagedFixes.size;
-        saveBar.classList.toggle("show", count > 0);
+        // Embedded, staged fixes are the host's pending changes, saved there.
+        saveBar.classList.toggle("show", count > 0 && !EMBEDDED);
         if (count === 0) {
             closeStaged();
             return;
@@ -2273,18 +2543,18 @@ function render({ model, el }) {
         resetFilters();
         const screen = model.get("screen");
         if (screen === "bulk") {
-            runAction("run_bulk", {
+            startScan("run_bulk", {
                 targets: [...bulkSelection.values()],
                 disabled_rules: [...disabledRules],
             });
         } else {
-            runAction("run_scan", {
+            startScan("run_scan", {
                 workspace_id: model.get("workspace_id"),
                 workspace_name: model.get("workspace_name"),
                 dataset_id: model.get("dataset_id"),
                 dataset_name: model.get("dataset_name"),
                 disabled_rules: [...disabledRules],
-            });
+            }, model.get("dataset_name"));
         }
     }
 
@@ -2456,10 +2726,11 @@ function render({ model, el }) {
         const loading = preview.ruleName !== group.ruleName
             || preview.datasetId !== target.dataset_id;
         // Items already staged are hidden so the panel only offers new changes.
+        // Embedded, only changes the host can stage as an edit are offered.
         const items = loading
             ? []
             : (preview.items || []).filter(
-                (i) => !isStaged(group.ruleName, i.objectName));
+                (i) => !isStaged(group.ruleName, i.objectName) && (!EMBEDDED || i.edit));
 
         if (loading) {
             const msg = document.createElement("div");
@@ -2532,9 +2803,19 @@ function render({ model, el }) {
             "slls-bpa-btn-sm slls-bpa-btn-primary",
             ICON.wand,
         );
-        stageFixBtn.title = "Stage these changes; nothing is written until you save";
+        stageFixBtn.title = EMBEDDED
+            ? "Stage these changes as pending edits; they are written when you save"
+            : "Stage these changes; nothing is written until you save";
         stageFixBtn.disabled = fixSelected.size === 0;
         stageFixBtn.addEventListener("click", () => {
+            if (EMBEDDED) {
+                const stage = model.get("stage_fixes");
+                const chosen = items.filter((item) => fixSelected.has(item.objectName));
+                if (typeof stage === "function") {
+                    stage(chosen.map((item) => Object.assign(
+                        { objectName: item.objectName, ruleName: group.ruleName }, item.edit)));
+                }
+            }
             for (const item of items) {
                 if (!fixSelected.has(item.objectName)) continue;
                 stagedFixes.set(
@@ -2660,6 +2941,19 @@ function render({ model, el }) {
                     objectName.textContent = v.objectName;
                     objectName.title = v.objectName;
                     row.appendChild(objectName);
+                    const reveal = EMBEDDED ? model.get("reveal") : null;
+                    if (typeof reveal === "function" && v.target) {
+                        row.classList.add("slls-bpa-violation-link");
+                        row.setAttribute("role", "button");
+                        row.tabIndex = 0;
+                        row.title = "Show in the model tree";
+                        objectName.removeAttribute("title");
+                        const go = () => reveal(v.target, v);
+                        row.addEventListener("click", go);
+                        row.addEventListener("keydown", (ev) => {
+                            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); }
+                        });
+                    }
                     list.appendChild(row);
                 }
                 box.appendChild(list);
@@ -3295,6 +3589,13 @@ function render({ model, el }) {
         });
         bar.appendChild(exportBtn);
 
+        // Embedded, the rule language is chosen here rather than above the
+        // violations.
+        if (EMBEDDED) {
+            langWrap.classList.add("slls-bpa-rule-editor-lang");
+            bar.appendChild(langWrap);
+        }
+
         modal.appendChild(bar);
 
         const downloadCue = document.createElement("div");
@@ -3581,7 +3882,7 @@ function render({ model, el }) {
         resultsScreen.classList.toggle("show", screen === "results");
         bulkScreen.classList.toggle("show", screen === "bulk");
         changeModelBtn.style.display = screen === "select" ? "none" : "";
-        rerunBtn.style.display = screen === "select" ? "none" : "";
+        rerunBtn.style.display = screen === "select" && !EMBEDDED ? "none" : "";
 
         if (screen === "select") {
             subtitle.textContent = "Scan semantic models against the best practice rules.";
@@ -3659,6 +3960,9 @@ function render({ model, el }) {
     });
     model.on("change:screen", renderScreen);
     model.on("change:render_token", () => {
+        // Embedded, a new analysis reflects the saved model, so violations hidden
+        // because their fix was staged in the host are shown again.
+        if (EMBEDDED && stagedFixes.size > 0) stagedFixes.clear();
         // A completed scan always refreshes the view, even when the resulting
         // violation list happens to be identical to the previous one.
         if (model.get("screen") === "bulk") {
@@ -3679,6 +3983,7 @@ function render({ model, el }) {
     renderWorkspaces();
     renderDatasets();
     updateSelectState();
+    renderBusy();
     renderProgress();
     renderStaged();
     activeViolations = model.get("violations") || [];
@@ -3687,8 +3992,17 @@ function render({ model, el }) {
     // The workspace / semantic model lists are fetched after this first render
     // (through the run/observe channel) so that the widget appears immediately
     // instead of waiting for the tenant workspace list.
-    if ((model.get("workspaces") || []).length === 0) {
-        runAction("load_lists", { workspace_id: model.get("workspace_id") || "" });
+    // The rules are part of the initial state; they are requested along with
+    // the lists only if they did not arrive. One action is sent, as two sent
+    // back-to-back can be merged into one by the widget messaging.
+    const needRules = (model.get("rules") || []).length === 0;
+    if (!EMBEDDED && (model.get("workspaces") || []).length === 0) {
+        runAction("load_lists", {
+            workspace_id: model.get("workspace_id") || "",
+            include_rules: needRules,
+        });
+    } else if (needRules) {
+        runAction("load_rules", {});
     }
 }
 export default { render };
@@ -3708,6 +4022,9 @@ _WIDGET_JS = (
         ),
     )
     .replace("__SLLS_ICON_SHIELD_CHECK__", _UI_ICONS["shield_check"])
+    .replace(
+        "__SLLS_ICON_BEST_PRACTICE_ANALYZER__", _UI_ICONS["best_practice_analyzer"]
+    )
     .replace("__SLLS_ICON_GLOBE__", _UI_ICONS["globe"])
     .replace("__SLLS_ICON_SUN__", _UI_ICONS["sun"])
     .replace("__SLLS_ICON_MOON__", _UI_ICONS["moon"])
@@ -3768,144 +4085,57 @@ def _language_options(current: Optional[str] = None) -> list[dict]:
     return options
 
 
-@log
-def bpa(
-    dataset: Optional[str | UUID] = None,
-    workspace: Optional[str | UUID] = None,
-    rules: Optional[pd.DataFrame | list[dict] | dict] = None,
-    check_dependencies: bool = True,
-    dark_mode: bool = False,
-    return_dataframe: bool = False,
-    export: bool = False,
-    export_table: str = "modelbparesults",
-    export_lakehouse: Optional[str | UUID] = None,
-    export_workspace: Optional[str | UUID] = None,
-    language: Optional[str] = None,
-    extended: bool = False,
-):
+def _bpa_traits(traitlets) -> dict:
     """
-    Generates an interactive Best Practice Analyzer for semantic models.
+    The analyzer's synced traits, except ``dark_mode`` (which a host widget may
+    share with the analyzer).
+    """
 
-    The analyzer scans one semantic model - or up to 10 semantic models across any
-    number of workspaces - against the semantic model best practice rules, groups the
-    violations by rule, and lets you preview and apply the automatic fix for the rules
-    which support one. The rule editor can also import a custom ruleset from a .json
-    file and export the current ruleset back to .json.
+    return {
+        "screen": traitlets.Unicode("select").tag(sync=True),
+        "workspaces": traitlets.List().tag(sync=True),
+        "datasets": traitlets.List().tag(sync=True),
+        "workspace_datasets": traitlets.Dict().tag(sync=True),
+        "workspace_id": traitlets.Unicode("").tag(sync=True),
+        "workspace_name": traitlets.Unicode("").tag(sync=True),
+        "dataset_id": traitlets.Unicode("").tag(sync=True),
+        "dataset_name": traitlets.Unicode("").tag(sync=True),
+        "rules": traitlets.List().tag(sync=True),
+        "disabled_rules": traitlets.List().tag(sync=True),
+        "import_issues": traitlets.Dict().tag(sync=True),
+        "violations": traitlets.List().tag(sync=True),
+        "bulk_results": traitlets.List().tag(sync=True),
+        "fix_preview": traitlets.Dict().tag(sync=True),
+        "progress": traitlets.Dict().tag(sync=True),
+        "render_token": traitlets.Int(0).tag(sync=True),
+        "max_bulk_models": traitlets.Int(_MAX_BULK_MODELS).tag(sync=True),
+        "status": traitlets.Dict().tag(sync=True),
+        "pending_action": traitlets.Dict().tag(sync=True),
+        "run": traitlets.Int(0).tag(sync=True),
+        "busy": traitlets.Bool(False).tag(sync=True),
+        "language": traitlets.Unicode("").tag(sync=True),
+        "languages": traitlets.List().tag(sync=True),
+        "ui_strings": traitlets.Dict().tag(sync=True),
+    }
 
-    The Best Practice Analyzer rules are based on the rules defined `here <https://github.com/microsoft/Analysis-Services/tree/master/BestPracticeRules>`_. The framework for the Best Practice Analyzer and rules are based on the foundation set by `Tabular Editor <https://github.com/TabularEditor/TabularEditor>`_.
 
-    Parameters
-    ----------
-    dataset : str | uuid.UUID, default=None
-        Name or ID of a semantic model to analyze immediately.
-        Defaults to None which opens the analyzer on the model-selection screen.
-    workspace : str | uuid.UUID, default=None
-        The Fabric workspace name or ID.
-        Defaults to None which resolves to the workspace of the attached lakehouse
-        or if no lakehouse attached, resolves to the workspace of the notebook.
-    rules : pandas.DataFrame | List[dict] | dict, default=None
-        The rules to evaluate. Accepts either a pandas dataframe in the shape produced
-        by :func:`sempy_labs.model_bpa_rules`, or a list of dictionaries in the
-        `Best Practice Rules <https://github.com/microsoft/Analysis-Services/blob/master/BestPracticeRules/BPARules.json>`_
-        JSON format, for example::
-
-            [
-                {
-                    "ID": "AVOID_FLOATING_POINT_DATA_TYPES",
-                    "Name": "Do not use floating point data types",
-                    "Category": "Performance",
-                    "Description": "...",
-                    "Severity": 2,
-                    "Scope": "Column",
-                    "Expression": "lambda obj, tom: obj.DataType == TOM.DataType.Double",
-                    "FixExpression": "column.DataType = TOM.DataType.Decimal",
-                    "Enabled": true
-                }
-            ]
-
-        Because the rule logic is compiled in Python, each entry is matched to a
-        built-in rule by its ``ID`` or ``Name`` (a leading ``[Category]`` prefix is
-        ignored). The ruleset is validated first and is rejected as a whole if any
-        entry does not match a built-in rule or has a malformed property; the
-        problems found are reported so they can be corrected. ``Category``,
-        ``Severity`` (1 = Info, 2 = Warning, 3 = Error, or the name), ``Description``,
-        ``Url``, ``Scope`` and ``Enabled`` may be overridden. ``Expression`` holds the
-        source of the rule's predicate and ``FixExpression`` the code its automatic
-        fix runs; both are informational and are always taken from the current
-        built-in definition.
-        Defaults to None which uses the built-in rules.
-    check_dependencies : bool, default=True
-        If True, leverages the model dependencies from
-        :func:`sempy_labs.get_model_calc_dependencies` to evaluate the rules. Set this
-        parameter to False if running the rules against a semantic model in a shared
-        capacity.
-    dark_mode : bool, default=False
-        If True, renders the analyzer with a dark color theme. If False, renders with a
-        light color theme.
-    return_dataframe : bool, default=False
-        If True, no user interface is shown; the rule violations of the semantic model
-        given by the 'dataset' parameter are returned as a pandas dataframe instead.
-        The dataframe has the Category, Rule Name, Severity, Object Type, Object Name,
-        Description and URL columns. Severity is given as text: 'Error', 'Warning' or
-        'Info'. If 'export' is also True, the violations are exported as well.
-    export : bool, default=False
-        If True, no user interface is shown; the rule violations of the semantic model
-        given by the 'dataset' parameter are saved to a delta table in a lakehouse
-        instead. The exported rows also carry the Capacity Name, Capacity Id, Workspace
-        Name, Workspace Id, Dataset Name, Dataset Id, Configured By, Timestamp and
-        RunId columns.
-    export_table : str, default="modelbparesults"
-        The name of the delta table the results are appended to.
-    export_lakehouse : str | uuid.UUID, default=None
-        The Fabric lakehouse name or ID to export to.
-        Defaults to None which resolves to the lakehouse attached to the notebook.
-    export_workspace : str | uuid.UUID, default=None
-        The Fabric workspace name or ID of the lakehouse to export to.
-        Defaults to None which resolves to the workspace of the attached lakehouse
-        or if no lakehouse attached, resolves to the workspace of the notebook.
-    language : str, default=None
-        Specifying a language name or code (i.e. 'it-IT' for Italian) will
-        auto-translate the Category, Rule Name and Description into the specified
-        language.
-        Defaults to None which resolves to English. The language can also be
-        changed in the analyzer, which lists English and the languages with
-        built-in translations.
-    extended : bool, default=False
-        If True, collects the Vertipaq Analyzer statistics of each semantic model
-        before it is scanned (see :meth:`sempy_labs.tom.TOMWrapper.set_vertipaq_annotations`),
-        so the rules which rely on them (such as 'Large tables should be partitioned',
-        which reads the tables' row counts) can be evaluated. The statistics are only
-        used for the scan and are not saved to the semantic model. This makes each
-        scan slower.
-
-    Returns
-    -------
-    pandas.DataFrame | None
-        A pandas dataframe of the rule violations if 'return_dataframe' is True,
-        otherwise None.
+def _bpa_core(rules, check_dependencies: bool, extended: bool, language):
+    """
+    The analyzer's rules, translation and scanning, shared by the user interface
+    and the dataframe / export path.
     """
 
     import pandas as pd
-    import sempy.fabric as fabric
     import threading
+    from types import SimpleNamespace
 
-    from sempy_labs._helper_functions import (
-        resolve_workspace_name_and_id,
-        resolve_dataset_name_and_id,
-    )
     from sempy_labs.semantic_model._bpa_engine import (
         RuleTranslator,
-        apply_fixes,
         normalize_rules,
-        parse_rules_json,
-        preview_fixes,
         resolve_language,
         rules_payload,
         scan_model,
-        validate_rules_json,
     )
-
-    from sempy_labs.semantic_model._bpa_ui_strings import ui_strings
 
     translator = RuleTranslator(resolve_language(language))
 
@@ -3931,24 +4161,6 @@ def bpa(
         "Referenced Full Object Name",
         "Parent Node",
     ]
-
-    initial_ws_name, initial_ws_id = resolve_workspace_name_and_id(workspace)
-    initial_ws_id = str(initial_ws_id)
-
-    initial_ds_name = ""
-    initial_ds_id = ""
-    if dataset is not None:
-        resolved_name, resolved_id = resolve_dataset_name_and_id(
-            dataset, workspace=initial_ws_id
-        )
-        initial_ds_name = str(resolved_name)
-        initial_ds_id = str(resolved_id)
-
-    def _list_workspaces_payload():
-        return _list_picker_workspaces(initial_ws_id, initial_ws_name)
-
-    def _list_datasets_payload(workspace_id):
-        return _list_picker_datasets(workspace_id)
 
     # The active ruleset. A dataframe is used as-is; JSON entries are matched to the
     # built-in rules (which supply the logic) each time the defaults are rebuilt.
@@ -3979,8 +4191,8 @@ def bpa(
         defaults = _default_rules(workspace_id, dataset_id)
         return normalize_rules(ruleset["custom"], defaults)
 
-    # Building the catalog initializes the Analysis Services client, which is slow.
-    # It is warmed after display so opening the rule editor does not pay that cost.
+    # Building the catalog is cheap: the rule predicates only load the Analysis
+    # Services client once they are evaluated.
     _catalog_cache = {}
     _catalog_lock = threading.Lock()
 
@@ -4002,19 +4214,6 @@ def bpa(
             rules = _build_rules(workspace_id, dataset_id)
             rules_cache[key] = rules
         return rules
-
-    def _cancelled():
-        """
-        Reports whether the user asked to stop the run that is in progress.
-
-        This only sees a cancel request on hosts which deliver comm messages while
-        a cell is executing. Deliberately no attempt is made to pump the kernel's
-        event loop from here: doing so blocks waiting for the next message, which
-        hangs the run and can re-enter the action handler.
-        """
-
-        widget = _widget_ref.get("value")
-        return bool(widget is not None and widget.cancel_requested)
 
     def _translation_defaults(rules=None):
         """
@@ -4042,164 +4241,89 @@ def bpa(
             # The connection is read-only, so the annotations are never saved.
             if extended:
                 tom.set_vertipaq_annotations()
-            violations = scan_model(
-                tom, rules, disabled_rules, should_cancel=_cancelled
-            )
+            violations = scan_model(tom, rules, disabled_rules)
         return translator.localize_violations(violations, _translation_defaults(rules))
 
-    # Set once the widget exists; the dataframe path below runs without one.
-    _widget_ref = {}
+    return SimpleNamespace(
+        translator=translator,
+        ruleset=ruleset,
+        rules_cache=rules_cache,
+        extended=extended,
+        connect=_connect,
+        catalog=_catalog,
+        rules_for=_rules_for,
+        translation_defaults=_translation_defaults,
+        rules_payload=_rules_payload,
+        scan=_scan,
+    )
 
-    _VIOLATION_COLUMNS = [
-        "Category",
-        "Rule Name",
-        "Severity",
-        "Object Type",
-        "Object Name",
-        "Description",
-        "URL",
-    ]
 
-    def _violations_dataframe(violations):
-        import sempy_labs._icons as icons
+def _bpa_attach(
+    widget,
+    core,
+    rules=None,
+    workspace_id: str = "",
+    workspace_name: str = "",
+    dataset_id: str = "",
+    dataset_name: str = "",
+):
+    """
+    Runs the analyzer's kernel side against ``widget``: the analyzer's own widget,
+    or a host widget's prefixed copies of its traits (see :func:`_bpa_traits`).
+    Sets the initial state, which must happen before the widget is displayed.
 
-        # Severity is text; a rules dataframe may carry the severity icons.
-        return pd.DataFrame(
-            [
-                {
-                    "Category": v["category"],
-                    "Rule Name": v["ruleName"],
-                    "Severity": icons.severity_mapping.get(
-                        v["severity"], v["severity"]
-                    ),
-                    "Object Type": v["objectType"],
-                    "Object Name": v["objectName"],
-                    "Description": v["description"],
-                    "URL": v["url"],
-                }
-                for v in violations
-            ],
-            columns=_VIOLATION_COLUMNS,
-        )
+    Returns
+    -------
+    tuple
+        The ``run`` trait observer which handles the frontend's actions, and a
+        function pointing the analyzer at another semantic model.
+    """
 
-    def _require_dataset(parameter):
-        if not initial_ds_id:
-            raise ValueError(
-                f"The 'dataset' parameter is required when '{parameter}' is True."
-            )
+    import collections
+    import threading
+    import time
 
-    def _export_violations(df):
-        """Appends the violations to a delta table, stamped with the run's context."""
+    import pandas as pd
 
-        import datetime
+    from sempy_labs.semantic_model._bpa_engine import (
+        ModelScan,
+        apply_fixes,
+        normalize_rules,
+        parse_rules_json,
+        preview_fixes,
+        validate_rules_json,
+    )
+    from sempy_labs.semantic_model._bpa_ui_strings import ui_strings
 
-        import sempy_labs._icons as icons
-        from sempy_labs._helper_functions import (
-            _get_column_aggregate,
-            resolve_workspace_capacity,
-            save_as_delta_table,
-        )
-        from sempy_labs.lakehouse._get_lakehouse_tables import get_lakehouse_tables
+    translator = core.translator
+    ruleset = core.ruleset
+    rules_cache = core.rules_cache
+    extended = core.extended
+    _connect = core.connect
+    _catalog = core.catalog
+    _rules_for = core.rules_for
+    _translation_defaults = core.translation_defaults
+    _rules_payload = core.rules_payload
+    _scan = core.scan
+    initial_ws_id = workspace_id
+    initial_ws_name = workspace_name
 
-        # A new run gets the next id, so successive exports stay comparable.
-        tables = get_lakehouse_tables(
-            lakehouse=export_lakehouse, workspace=export_workspace
-        )
-        if tables[tables["Table Name"] == export_table].empty:
-            run_id = 1
-        else:
-            run_id = (
-                _get_column_aggregate(
-                    table_name=export_table,
-                    lakehouse=export_lakehouse,
-                    workspace=export_workspace,
-                )
-                + 1
-            )
+    def _list_workspaces_payload():
+        return _list_picker_workspaces(initial_ws_id, initial_ws_name)
 
-        datasets = fabric.list_datasets(workspace=initial_ws_id, mode="rest")
-        matching = datasets[datasets["Dataset Id"] == initial_ds_id]
-        configured_by = "" if matching.empty else matching["Configured By"].iloc[0]
-        capacity_id, capacity_name = resolve_workspace_capacity(workspace=initial_ws_id)
+    def _list_datasets_payload(workspace_id):
+        return _list_picker_datasets(workspace_id)
 
-        df = df.copy()
-        df["Capacity Name"] = capacity_name
-        df["Capacity Id"] = capacity_id
-        df["Workspace Name"] = str(initial_ws_name or "")
-        df["Workspace Id"] = initial_ws_id
-        df["Dataset Name"] = initial_ds_name
-        df["Dataset Id"] = initial_ds_id
-        df["Configured By"] = configured_by
-        df["Timestamp"] = datetime.datetime.now()
-        df["RunId"] = run_id
-        df["RunId"] = df["RunId"].astype("int")
-
-        df = df[list(icons.bpa_schema.keys())]
-        save_as_delta_table(
-            dataframe=df,
-            delta_table_name=export_table,
-            write_mode="append",
-            schema={k.replace(" ", "_"): v for k, v in icons.bpa_schema.items()},
-            merge_schema=True,
-            lakehouse=export_lakehouse,
-            workspace=export_workspace,
-        )
-
-    if return_dataframe or export:
-        _require_dataset("return_dataframe" if return_dataframe else "export")
-        df = _violations_dataframe(_scan(initial_ws_id, initial_ds_id, None))
-        if export:
-            _export_violations(df)
-        return df if return_dataframe else None
-
-    try:
-        import anywidget
-        import traitlets
-    except ImportError as e:
-        raise ImportError(
-            "The 'bpa' function requires the 'anywidget' package. "
-            "Install it with: pip install anywidget"
-        ) from e
-
-    from IPython.display import display
-
-    class _BestPracticeAnalyzerWidget(anywidget.AnyWidget):
-        _esm = _WIDGET_JS
-        _css = _WIDGET_CSS
-
-        screen = traitlets.Unicode("select").tag(sync=True)
-        workspaces = traitlets.List().tag(sync=True)
-        datasets = traitlets.List().tag(sync=True)
-        workspace_datasets = traitlets.Dict().tag(sync=True)
-        workspace_id = traitlets.Unicode("").tag(sync=True)
-        workspace_name = traitlets.Unicode("").tag(sync=True)
-        dataset_id = traitlets.Unicode("").tag(sync=True)
-        dataset_name = traitlets.Unicode("").tag(sync=True)
-        rules = traitlets.List().tag(sync=True)
-        disabled_rules = traitlets.List().tag(sync=True)
-        import_issues = traitlets.Dict().tag(sync=True)
-        violations = traitlets.List().tag(sync=True)
-        bulk_results = traitlets.List().tag(sync=True)
-        fix_preview = traitlets.Dict().tag(sync=True)
-        progress = traitlets.Dict().tag(sync=True)
-        render_token = traitlets.Int(0).tag(sync=True)
-        max_bulk_models = traitlets.Int(_MAX_BULK_MODELS).tag(sync=True)
-        status = traitlets.Dict().tag(sync=True)
-        pending_action = traitlets.Dict().tag(sync=True)
-        run = traitlets.Int(0).tag(sync=True)
-        busy = traitlets.Bool(False).tag(sync=True)
-        cancel_requested = traitlets.Bool(False).tag(sync=True)
-        dark_mode = traitlets.Bool(False).tag(sync=True)
-        language = traitlets.Unicode("").tag(sync=True)
-        languages = traitlets.List().tag(sync=True)
-        ui_strings = traitlets.Dict().tag(sync=True)
-
-    # Rule metadata for the editor. When the defaults are used it is loaded on
-    # demand (see the "load_rules" action) so that nothing expensive happens before
-    # the workspace picker is on screen.
+    # Rule metadata for the rule editor and the rule count. It is cheap to build,
+    # so it is part of the initial widget state: an update sent while the widget
+    # is first rendering can be lost on some hosts.
     _initial_disabled = []
     if rules is None:
-        _initial_rules = []
+        try:
+            _initial_rules = _rules_payload(normalize_rules(None, _catalog()))
+        except Exception:
+            # Loaded on demand instead (see the "load_rules" action).
+            _initial_rules = []
     elif isinstance(rules, pd.DataFrame):
         _initial_rules = _rules_payload(rules)
     else:
@@ -4218,38 +4342,22 @@ def bpa(
         _, _initial_disabled = parse_rules_json(_entries, _catalog())
         _initial_rules = _rules_payload(normalize_rules(ruleset["custom"], _catalog()))
 
-    # Nothing is fetched before the widget is displayed: the workspace / semantic
-    # model lists are requested by the frontend right after the first render, so
-    # the analyzer appears immediately.
-    widget = _BestPracticeAnalyzerWidget(
-        workspace_id=initial_ws_id,
-        workspace_name=str(initial_ws_name or ""),
-        dataset_id=initial_ds_id,
-        dataset_name=initial_ds_name,
-        rules=_initial_rules,
-        disabled_rules=_initial_disabled,
-        dark_mode=bool(dark_mode),
-        language=translator.language or "",
-        languages=_language_options(translator.language),
-        ui_strings=ui_strings(translator.language),
-    )
-    _widget_ref["value"] = widget
+    widget.workspace_id = workspace_id
+    widget.workspace_name = workspace_name
+    widget.dataset_id = dataset_id
+    widget.dataset_name = dataset_name
+    widget.rules = _initial_rules
+    widget.disabled_rules = _initial_disabled
+    widget.language = translator.language or ""
+    widget.languages = _language_options(translator.language)
+    widget.ui_strings = ui_strings(translator.language)
 
     def _handle_load_rules(payload):
         if widget.rules:
+            # Resent, so a frontend which missed the rules receives them.
+            widget.send_state("rules")
             return
         widget.rules = _rules_payload(normalize_rules(ruleset["custom"], _catalog()))
-
-    def _warm_rule_editor_rules():
-        """Builds and publishes rule metadata without blocking initial display."""
-
-        try:
-            payload = _rules_payload(normalize_rules(ruleset["custom"], _catalog()))
-            if not widget.rules:
-                widget.rules = payload
-        except Exception:
-            # The on-demand action reports failures if the editor is opened.
-            pass
 
     def _handle_list_datasets(payload):
         widget.datasets = _list_datasets_payload(payload.get("workspace_id"))
@@ -4257,6 +4365,12 @@ def bpa(
     def _handle_load_lists(payload):
         """Initial (deferred) load of the workspace and semantic model lists."""
 
+        if payload.get("include_rules"):
+            try:
+                _handle_load_rules(payload)
+            except Exception:
+                # Reported when the rule editor asks for them again.
+                pass
         workspace_id = str(payload.get("workspace_id") or "")
         if workspace_id:
             # The current workspace and its models are published first, so a
@@ -4293,31 +4407,172 @@ def bpa(
             "kind": "success",
         }
 
-    def _handle_run_scan(payload):
-        workspace_id = payload.get("workspace_id") or widget.workspace_id
-        dataset_id = payload.get("dataset_id") or widget.dataset_id
-        if not dataset_id:
+    # ------------------------------------------------------------------
+    # Analyses
+    # ------------------------------------------------------------------
+    # An analysis is a job which the frontend advances one short step at a time
+    # ("scan_step"), each step being a separate widget message. The notebook
+    # handles one message at a time, so this is what lets it receive the user's
+    # Cancel ("scan_cancel") while an analysis runs. The frontend names each job
+    # so that a repeated or late message never touches another analysis.
+    _job = {"value": None}
+    _keep_alive = {"at": 0.0}
+
+    def _keep_session_alive(force=False):
+        now = time.monotonic()
+        if not force and now - _keep_alive["at"] < _KEEP_ALIVE_SECONDS:
+            return
+        _keep_alive["at"] = now
+        try:
+            _reset_fabric_session_timeout()
+        except Exception:
+            pass
+
+    def _publish_progress(job):
+        job["seq"] += 1
+        scan = job["scan"]
+        widget.progress = {
+            "job": job["id"],
+            "seq": job["seq"],
+            "bulk": job["bulk"],
+            "phase": "scanning" if scan is not None else "connecting",
+            "current": job["targets"][job["index"]]["dataset_name"],
+            "model_index": job["index"],
+            "model_total": len(job["targets"]),
+            "rule_done": scan.done if scan is not None else 0,
+            "rule_total": scan.total if scan is not None else 0,
+        }
+
+    def _close_connection(job):
+        stack, job["stack"] = job["stack"], None
+        job["scan"] = None
+        if stack is not None:
+            try:
+                stack.close()
+            except Exception:
+                pass
+
+    def _report_ended(job_id):
+        ended = {"job": job_id, "ended": True}
+        if widget.progress == ended:
+            # Sent again: the frontend may have missed it.
+            widget.send_state("progress")
+        else:
+            widget.progress = ended
+
+    def _end_job(job_id):
+        """Discards the analysis in progress and tells the frontend it is over."""
+
+        job = _job["value"]
+        _job["value"] = None
+        if job is not None:
+            _close_connection(job)
+        if job_id:
+            _report_ended(job_id)
+
+    def _target_entry(target):
+        return {
+            "workspace_id": str(target.get("workspace_id") or ""),
+            "workspace_name": str(target.get("workspace_name") or ""),
+            "dataset_id": str(target.get("dataset_id") or ""),
+            "dataset_name": str(target.get("dataset_name") or ""),
+            "violations": [],
+            "error": "",
+        }
+
+    def _start_job(payload, targets, bulk):
+        previous = _job["value"]
+        if previous is not None:
+            _end_job(None)
+        job_id = str(payload.get("job") or "")
+        _job["value"] = {
+            "id": job_id,
+            "seq": 0,
+            "bulk": bulk,
+            "targets": [_target_entry(t) for t in targets],
+            "disabled_rules": payload.get("disabled_rules"),
+            "index": 0,
+            "results": [],
+            "rules": None,
+            "scan": None,
+            "stack": None,
+        }
+        _keep_session_alive(force=True)
+        _publish_progress(_job["value"])
+
+    def _connect_target(job):
+        """Opens the current model and prepares its scan; the slowest step."""
+
+        import contextlib
+
+        entry = job["targets"][job["index"]]
+        stack = contextlib.ExitStack()
+        try:
+            rules = _rules_for(entry["workspace_id"], entry["dataset_id"])
+            tom = stack.enter_context(
+                _connect(entry["dataset_id"], entry["workspace_id"], True)
+            )
+            # The connection is read-only, so the annotations are never saved.
+            if extended:
+                tom.set_vertipaq_annotations()
+            job["rules"] = rules
+            job["stack"] = stack
+            job["scan"] = ModelScan(tom, rules, job["disabled_rules"])
+        except Exception as e:
+            stack.close()
+            if not job["bulk"]:
+                raise
+            entry["error"] = f"Could not analyze this model: {e}"
+            _finish_target(job)
+
+    def _finish_target(job):
+        entry = job["targets"][job["index"]]
+        scan = job["scan"]
+        if scan is not None:
+            entry["violations"] = translator.localize_violations(
+                scan.violations(), _translation_defaults(job["rules"])
+            )
+        _close_connection(job)
+        job["results"].append(entry)
+        job["index"] += 1
+
+    def _complete_job(job, cancelled):
+        # A cancelled scan keeps the violations it found before it was stopped.
+        if cancelled and job["scan"] is not None and job["scan"].done > 0:
+            _finish_target(job)
+        _end_job(job["id"])
+        results = job["results"]
+        total = len(job["targets"])
+
+        if not results:
+            widget.status = {"message": "Analysis cancelled.", "kind": "info"}
+            return
+
+        if job["bulk"]:
+            widget.bulk_results = results
+            widget.screen = "bulk"
+            widget.render_token += 1
+            total_violations = sum(len(r["violations"]) for r in results)
             widget.status = {
-                "message": "Select a semantic model to analyze.",
-                "kind": "error",
+                "message": (
+                    ("Analysis cancelled after " if cancelled else "Analyzed ")
+                    + f"{len(results)} of {total} semantic model(s); "
+                    f"{total_violations} violation(s) found."
+                ),
+                "kind": "info",
             }
             return
 
-        widget.workspace_id = str(workspace_id)
-        widget.workspace_name = str(
-            payload.get("workspace_name") or widget.workspace_name
-        )
-        widget.dataset_id = str(dataset_id)
-        widget.dataset_name = str(payload.get("dataset_name") or widget.dataset_name)
-        widget.progress = {"done": 0, "total": 0, "current": widget.dataset_name}
-
-        violations = _scan(workspace_id, dataset_id, payload.get("disabled_rules"))
-        widget.progress = {}
-        widget.violations = violations
+        entry = results[0]
+        widget.workspace_id = entry["workspace_id"]
+        widget.workspace_name = entry["workspace_name"]
+        widget.dataset_id = entry["dataset_id"]
+        widget.dataset_name = entry["dataset_name"]
+        widget.violations = entry["violations"]
         widget.fix_preview = {}
         widget.screen = "results"
         widget.render_token += 1
-        if widget.cancel_requested:
+        if cancelled:
             widget.status = {
                 "message": (
                     "Analysis cancelled; showing the violations found before it "
@@ -4326,60 +4581,103 @@ def bpa(
                 "kind": "info",
             }
 
+    def _resume_job(payload):
+        """
+        Handles a repeated start message: the frontend resends it when no progress
+        arrived in time, in case the reply was lost.
+        """
+
+        job = _job["value"]
+        job_id = str(payload.get("job") or "")
+        if job_id and job is not None and job["id"] == job_id:
+            widget.send_state("progress")
+            return True
+        return False
+
+    def _handle_run_scan(payload):
+        if _resume_job(payload):
+            return
+        workspace_id = payload.get("workspace_id") or widget.workspace_id
+        dataset_id = payload.get("dataset_id") or widget.dataset_id
+        if not dataset_id:
+            _end_job(str(payload.get("job") or ""))
+            widget.status = {
+                "message": "Select a semantic model to analyze.",
+                "kind": "error",
+            }
+            return
+
+        target = {
+            "workspace_id": workspace_id,
+            "workspace_name": payload.get("workspace_name") or widget.workspace_name,
+            "dataset_id": dataset_id,
+            "dataset_name": payload.get("dataset_name") or widget.dataset_name,
+        }
+        _start_job(payload, [target], bulk=False)
+
     def _handle_run_bulk(payload):
+        if _resume_job(payload):
+            return
         targets = payload.get("targets") or []
         if not targets:
+            _end_job(str(payload.get("job") or ""))
             widget.status = {
                 "message": "Add at least one semantic model to analyze.",
                 "kind": "error",
             }
             return
 
-        targets = targets[:_MAX_BULK_MODELS]
-        disabled_rules = payload.get("disabled_rules")
-        total = len(targets)
-        results = []
-        for index, target in enumerate(targets):
-            if _cancelled():
-                break
-            entry = {
-                "workspace_id": str(target.get("workspace_id") or ""),
-                "workspace_name": str(target.get("workspace_name") or ""),
-                "dataset_id": str(target.get("dataset_id") or ""),
-                "dataset_name": str(target.get("dataset_name") or ""),
-                "violations": [],
-                "error": "",
-            }
-            # Reported before the scan so the progress bar names the model
-            # currently being analyzed.
-            widget.progress = {
-                "done": index,
-                "total": total,
-                "current": entry["dataset_name"],
-            }
-            try:
-                entry["violations"] = _scan(
-                    entry["workspace_id"], entry["dataset_id"], disabled_rules
-                )
-            except Exception as e:
-                entry["error"] = f"Could not analyze this model: {e}"
-            results.append(entry)
+        _start_job(payload, targets[:_MAX_BULK_MODELS], bulk=True)
 
-        widget.progress = {"done": total, "total": total, "current": ""}
-        widget.bulk_results = results
-        widget.screen = "bulk"
-        widget.render_token += 1
-        widget.progress = {}
-        total_violations = sum(len(r["violations"]) for r in results)
-        cancelled = widget.cancel_requested
-        widget.status = {
-            "message": (
-                ("Analysis cancelled after " if cancelled else "Analyzed ")
-                + f"{len(results)} of {total} semantic model(s); "
-                f"{total_violations} violation(s) found."
-            ),
-            "kind": "info",
-        }
+    def _handle_scan_step(payload):
+        job = _job["value"]
+        job_id = str(payload.get("job") or "")
+        if job is None or job["id"] != job_id:
+            # The analysis is over (or the notebook restarted): say so, so that
+            # the frontend stops waiting for it.
+            if job_id:
+                _report_ended(job_id)
+            return
+        if payload.get("seq") != job["seq"]:
+            # A step which was already taken (the message was resent): the
+            # progress is sent again, unchanged, in case its reply was lost.
+            widget.send_state("progress")
+            return
+
+        _keep_session_alive()
+        deadline = time.monotonic() + _SCAN_STEP_SECONDS
+        targets = job["targets"]
+        while job["index"] < len(targets):
+            if job["scan"] is None:
+                _connect_target(job)
+                if job["scan"] is not None:
+                    # Connecting is slow: report it before evaluating any rule.
+                    break
+            else:
+                scan = job["scan"]
+                # At least one rule per step, so every step makes progress.
+                scan.evaluate_next_rule()
+                while not scan.finished and time.monotonic() < deadline:
+                    scan.evaluate_next_rule()
+                if not scan.finished:
+                    break
+                _finish_target(job)
+            if time.monotonic() >= deadline:
+                break
+
+        if job["index"] >= len(targets):
+            _complete_job(job, cancelled=False)
+        else:
+            _publish_progress(job)
+
+    def _handle_scan_cancel(payload):
+        job = _job["value"]
+        job_id = str(payload.get("job") or "")
+        if job is None or job["id"] != job_id:
+            if job_id:
+                _report_ended(job_id)
+            return
+        _complete_job(job, cancelled=True)
 
     def _handle_preview_fix(payload):
         rule_name = payload.get("rule_name")
@@ -4596,9 +4894,9 @@ def bpa(
         "run_bulk": _handle_run_bulk,
         "preview_fix": _handle_preview_fix,
         "apply_staged_fixes": _handle_apply_staged_fixes,
+        "scan_step": _handle_scan_step,
+        "scan_cancel": _handle_scan_cancel,
     }
-
-    _running = [False]
 
     # Lightweight lookups which fill a picker in the background: they must not
     # dim / block the user interface.
@@ -4608,34 +4906,364 @@ def bpa(
         "load_workspace_datasets",
         "load_rules",
     }
+    _job_actions = {"run_scan", "run_bulk", "scan_step", "scan_cancel"}
+
+    def _dispatch(payload):
+        action = payload.get("action")
+        background = action in _background_actions
+        if not background:
+            widget.busy = True
+            if action not in ("scan_step", "scan_cancel"):
+                widget.status = {}
+        try:
+            handlers[action](payload)
+        except Exception as e:
+            if action in _job_actions:
+                job = _job["value"]
+                _end_job(
+                    job["id"] if job is not None else str(payload.get("job") or "")
+                )
+            widget.status = {"message": f"Error: {e}", "kind": "error"}
+        finally:
+            if not background:
+                # Stays busy between the steps of an analysis.
+                widget.busy = _job["value"] is not None
+
+    # Actions are handled one after the other, in the order they arrive. Some
+    # hosts deliver a widget message while another is still being handled (from
+    # inside it, or on another thread); such a message is queued and handled
+    # next, never dropped, so no action is left waiting for a reply.
+    _queue = collections.deque()
+    _queue_lock = threading.Lock()
+    _draining = [False]
 
     def _on_run(_change):
         payload = dict(widget.pending_action or {})
-        action = payload.get("action")
-        handler = handlers.get(action)
-        if handler is None:
+        if payload.get("action") not in handlers:
             return
-        # A handler must never be entered from inside another one, otherwise the
-        # busy state and the traitlet updates interleave.
-        if _running[0]:
-            return
-
-        background = action in _background_actions
-        _running[0] = True
-        if not background:
-            widget.busy = True
-            widget.status = {}
-        widget.cancel_requested = False
+        with _queue_lock:
+            _queue.append(payload)
+            if _draining[0]:
+                return
+            _draining[0] = True
         try:
-            handler(payload)
-        except Exception as e:
-            widget.status = {"message": f"Error: {e}", "kind": "error"}
-        finally:
-            widget.busy = False
-            widget.cancel_requested = False
-            _running[0] = False
+            while True:
+                with _queue_lock:
+                    if not _queue:
+                        _draining[0] = False
+                        return
+                    payload = _queue.popleft()
+                _dispatch(payload)
+        except BaseException:
+            with _queue_lock:
+                _draining[0] = False
+            raise
 
-    widget.observe(_on_run, names=["run"])
+    def follow_model(workspace_id, workspace_name, dataset_id, dataset_name):
+        """
+        Points the analyzer at a semantic model. The results of another model are
+        cleared; for the same one only its cached dependency graph is dropped, as
+        the model may have been changed since.
+        """
+
+        workspace_id, dataset_id = str(workspace_id or ""), str(dataset_id or "")
+        rules_cache.pop((workspace_id, dataset_id), None)
+        widget.workspace_name = str(workspace_name or "")
+        widget.dataset_name = str(dataset_name or "")
+        if (workspace_id, dataset_id) == (widget.workspace_id, widget.dataset_id):
+            return
+        job = _job["value"]
+        if job is not None:
+            _end_job(job["id"])
+        widget.workspace_id = workspace_id
+        widget.dataset_id = dataset_id
+        widget.violations = []
+        widget.fix_preview = {}
+        widget.status = {}
+        widget.busy = False
+        widget.screen = "select"
+        widget.render_token += 1
+
+    return _on_run, follow_model
+
+
+@log
+def bpa(
+    dataset: Optional[str | UUID] = None,
+    workspace: Optional[str | UUID] = None,
+    rules: Optional[pd.DataFrame | list[dict] | dict] = None,
+    check_dependencies: bool = True,
+    dark_mode: bool = False,
+    return_dataframe: bool = False,
+    export: bool = False,
+    export_table: str = "modelbparesults",
+    export_lakehouse: Optional[str | UUID] = None,
+    export_workspace: Optional[str | UUID] = None,
+    language: Optional[str] = None,
+    extended: bool = False,
+):
+    """
+    Generates an interactive Best Practice Analyzer for semantic models.
+
+    The analyzer scans one semantic model - or up to 10 semantic models across any
+    number of workspaces - against the semantic model best practice rules, groups the
+    violations by rule, and lets you preview and apply the automatic fix for the rules
+    which support one. The rule editor can also import a custom ruleset from a .json
+    file and export the current ruleset back to .json.
+
+    The Best Practice Analyzer rules are based on the rules defined `here <https://github.com/microsoft/Analysis-Services/tree/master/BestPracticeRules>`_. The framework for the Best Practice Analyzer and rules are based on the foundation set by `Tabular Editor <https://github.com/TabularEditor/TabularEditor>`_.
+
+    Parameters
+    ----------
+    dataset : str | uuid.UUID, default=None
+        Name or ID of a semantic model to analyze immediately.
+        Defaults to None which opens the analyzer on the model-selection screen.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+    rules : pandas.DataFrame | List[dict] | dict, default=None
+        The rules to evaluate. Accepts either a pandas dataframe in the shape produced
+        by :func:`sempy_labs.model_bpa_rules`, or a list of dictionaries in the
+        `Best Practice Rules <https://github.com/microsoft/Analysis-Services/blob/master/BestPracticeRules/BPARules.json>`_
+        JSON format, for example::
+
+            [
+                {
+                    "ID": "AVOID_FLOATING_POINT_DATA_TYPES",
+                    "Name": "Do not use floating point data types",
+                    "Category": "Performance",
+                    "Description": "...",
+                    "Severity": 2,
+                    "Scope": "Column",
+                    "Expression": "lambda obj, tom: obj.DataType == TOM.DataType.Double",
+                    "FixExpression": "column.DataType = TOM.DataType.Decimal",
+                    "Enabled": true
+                }
+            ]
+
+        Because the rule logic is compiled in Python, each entry is matched to a
+        built-in rule by its ``ID`` or ``Name`` (a leading ``[Category]`` prefix is
+        ignored). The ruleset is validated first and is rejected as a whole if any
+        entry does not match a built-in rule or has a malformed property; the
+        problems found are reported so they can be corrected. ``Category``,
+        ``Severity`` (1 = Info, 2 = Warning, 3 = Error, or the name), ``Description``,
+        ``Url``, ``Scope`` and ``Enabled`` may be overridden. ``Expression`` holds the
+        source of the rule's predicate and ``FixExpression`` the code its automatic
+        fix runs; both are informational and are always taken from the current
+        built-in definition.
+        Defaults to None which uses the built-in rules.
+    check_dependencies : bool, default=True
+        If True, leverages the model dependencies from
+        :func:`sempy_labs.get_model_calc_dependencies` to evaluate the rules. Set this
+        parameter to False if running the rules against a semantic model in a shared
+        capacity.
+    dark_mode : bool, default=False
+        If True, renders the analyzer with a dark color theme. If False, renders with a
+        light color theme.
+    return_dataframe : bool, default=False
+        If True, no user interface is shown; the rule violations of the semantic model
+        given by the 'dataset' parameter are returned as a pandas dataframe instead.
+        The dataframe has the Category, Rule Name, Severity, Object Type, Object Name,
+        Description and URL columns. Severity is given as text: 'Error', 'Warning' or
+        'Info'. If 'export' is also True, the violations are exported as well.
+    export : bool, default=False
+        If True, no user interface is shown; the rule violations of the semantic model
+        given by the 'dataset' parameter are saved to a delta table in a lakehouse
+        instead. The exported rows also carry the Capacity Name, Capacity Id, Workspace
+        Name, Workspace Id, Dataset Name, Dataset Id, Configured By, Timestamp and
+        RunId columns.
+    export_table : str, default="modelbparesults"
+        The name of the delta table the results are appended to.
+    export_lakehouse : str | uuid.UUID, default=None
+        The Fabric lakehouse name or ID to export to.
+        Defaults to None which resolves to the lakehouse attached to the notebook.
+    export_workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID of the lakehouse to export to.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+    language : str, default=None
+        Specifying a language name or code (i.e. 'it-IT' for Italian) will
+        auto-translate the Category, Rule Name and Description into the specified
+        language.
+        Defaults to None which resolves to English. The language can also be
+        changed in the analyzer, which lists English and the languages with
+        built-in translations.
+    extended : bool, default=False
+        If True, collects the Vertipaq Analyzer statistics of each semantic model
+        before it is scanned (see :meth:`sempy_labs.tom.TOMWrapper.set_vertipaq_annotations`),
+        so the rules which rely on them (such as 'Large tables should be partitioned',
+        which reads the tables' row counts) can be evaluated. The statistics are only
+        used for the scan and are not saved to the semantic model. This makes each
+        scan slower.
+
+    Returns
+    -------
+    pandas.DataFrame | None
+        A pandas dataframe of the rule violations if 'return_dataframe' is True,
+        otherwise None.
+    """
+
+    import sempy.fabric as fabric
+
+    from sempy_labs._helper_functions import (
+        resolve_workspace_name_and_id,
+        resolve_dataset_name_and_id,
+    )
+
+    core = _bpa_core(rules, check_dependencies, extended, language)
+    _scan = core.scan
+
+    initial_ws_name, initial_ws_id = resolve_workspace_name_and_id(workspace)
+    initial_ws_id = str(initial_ws_id)
+
+    initial_ds_name = ""
+    initial_ds_id = ""
+    if dataset is not None:
+        resolved_name, resolved_id = resolve_dataset_name_and_id(
+            dataset, workspace=initial_ws_id
+        )
+        initial_ds_name = str(resolved_name)
+        initial_ds_id = str(resolved_id)
+
+    _VIOLATION_COLUMNS = [
+        "Category",
+        "Rule Name",
+        "Severity",
+        "Object Type",
+        "Object Name",
+        "Description",
+        "URL",
+    ]
+
+    def _violations_dataframe(violations):
+        import sempy_labs._icons as icons
+
+        # Severity is text; a rules dataframe may carry the severity icons.
+        return pd.DataFrame(
+            [
+                {
+                    "Category": v["category"],
+                    "Rule Name": v["ruleName"],
+                    "Severity": icons.severity_mapping.get(
+                        v["severity"], v["severity"]
+                    ),
+                    "Object Type": v["objectType"],
+                    "Object Name": v["objectName"],
+                    "Description": v["description"],
+                    "URL": v["url"],
+                }
+                for v in violations
+            ],
+            columns=_VIOLATION_COLUMNS,
+        )
+
+    def _require_dataset(parameter):
+        if not initial_ds_id:
+            raise ValueError(
+                f"The 'dataset' parameter is required when '{parameter}' is True."
+            )
+
+    def _export_violations(df):
+        """Appends the violations to a delta table, stamped with the run's context."""
+
+        import datetime
+
+        import sempy_labs._icons as icons
+        from sempy_labs._helper_functions import (
+            _get_column_aggregate,
+            resolve_workspace_capacity,
+            save_as_delta_table,
+        )
+        from sempy_labs.lakehouse._get_lakehouse_tables import get_lakehouse_tables
+
+        # A new run gets the next id, so successive exports stay comparable.
+        tables = get_lakehouse_tables(
+            lakehouse=export_lakehouse, workspace=export_workspace
+        )
+        if tables[tables["Table Name"] == export_table].empty:
+            run_id = 1
+        else:
+            run_id = (
+                _get_column_aggregate(
+                    table_name=export_table,
+                    lakehouse=export_lakehouse,
+                    workspace=export_workspace,
+                )
+                + 1
+            )
+
+        datasets = fabric.list_datasets(workspace=initial_ws_id, mode="rest")
+        matching = datasets[datasets["Dataset Id"] == initial_ds_id]
+        configured_by = "" if matching.empty else matching["Configured By"].iloc[0]
+        capacity_id, capacity_name = resolve_workspace_capacity(workspace=initial_ws_id)
+
+        df = df.copy()
+        df["Capacity Name"] = capacity_name
+        df["Capacity Id"] = capacity_id
+        df["Workspace Name"] = str(initial_ws_name or "")
+        df["Workspace Id"] = initial_ws_id
+        df["Dataset Name"] = initial_ds_name
+        df["Dataset Id"] = initial_ds_id
+        df["Configured By"] = configured_by
+        df["Timestamp"] = datetime.datetime.now()
+        df["RunId"] = run_id
+        df["RunId"] = df["RunId"].astype("int")
+
+        df = df[list(icons.bpa_schema.keys())]
+        save_as_delta_table(
+            dataframe=df,
+            delta_table_name=export_table,
+            write_mode="append",
+            schema={k.replace(" ", "_"): v for k, v in icons.bpa_schema.items()},
+            merge_schema=True,
+            lakehouse=export_lakehouse,
+            workspace=export_workspace,
+        )
+
+    if return_dataframe or export:
+        _require_dataset("return_dataframe" if return_dataframe else "export")
+        df = _violations_dataframe(_scan(initial_ws_id, initial_ds_id, None))
+        if export:
+            _export_violations(df)
+        return df if return_dataframe else None
+
+    try:
+        import anywidget
+        import traitlets
+    except ImportError as e:
+        raise ImportError(
+            "The 'bpa' function requires the 'anywidget' package. "
+            "Install it with: pip install anywidget"
+        ) from e
+
+    from IPython.display import display
+
+    _BestPracticeAnalyzerWidget = type(
+        "_BestPracticeAnalyzerWidget",
+        (anywidget.AnyWidget,),
+        {
+            "_esm": _WIDGET_JS,
+            "_css": _WIDGET_CSS,
+            "dark_mode": traitlets.Bool(False).tag(sync=True),
+            **_bpa_traits(traitlets),
+        },
+    )
+
+    # Nothing is fetched before the widget is displayed: the workspace / semantic
+    # model lists are requested by the frontend right after the first render, so
+    # the analyzer appears immediately.
+    widget = _BestPracticeAnalyzerWidget(dark_mode=bool(dark_mode))
+    on_run, _ = _bpa_attach(
+        widget,
+        core,
+        rules,
+        initial_ws_id,
+        str(initial_ws_name or ""),
+        initial_ds_id,
+        initial_ds_name,
+    )
+    widget.observe(on_run, names=["run"])
 
     if initial_ds_id:
         try:
@@ -4645,5 +5273,3 @@ def bpa(
             widget.status = {"message": f"Error: {e}", "kind": "error"}
 
     display(widget)
-    if not widget.rules:
-        _run_widget_task(_warm_rule_editor_rules)

@@ -3275,6 +3275,13 @@ def get_upstream_relations(
     workspace_id = resolve_workspace_id(workspace)
     item_id = resolve_item_id(item=item, type=type, workspace=workspace_id)
 
+    return _get_upstream_relations(workspace_id, item_id)
+
+
+def _get_upstream_relations(workspace_id: str | UUID, item_id: str | UUID) -> dict:
+    """The upstream relations of an item given by IDs, without resolving or
+    validating them first (see get_upstream_relations)."""
+
     response = _base_api(
         request=f"/v1/workspaces/{workspace_id}/items/{item_id}/relations/upstream?beta=True",
         client="fabric_sp",

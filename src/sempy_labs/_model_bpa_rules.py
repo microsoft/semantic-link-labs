@@ -131,6 +131,21 @@ def _uses_sum_or_average_on_string_column(obj, tom) -> bool:
     )
 
 
+class _LazyTOM:
+    """Stands in for ``Microsoft.AnalysisServices.Tabular`` until it is first used."""
+
+    _module = None
+
+    def __getattr__(self, name):
+        module = type(self)._module
+        if module is None:
+            sempy.fabric._client._utils._init_analysis_services()
+            import Microsoft.AnalysisServices.Tabular as module
+
+            type(self)._module = module
+        return getattr(module, name)
+
+
 @log
 def model_bpa_rules(
     dependencies: Optional[pd.DataFrame] = None,
@@ -149,8 +164,10 @@ def model_bpa_rules(
         A pandas dataframe containing the default rules for the run_model_bpa function.
     """
 
-    sempy.fabric._client._utils._init_analysis_services()
-    import Microsoft.AnalysisServices.Tabular as TOM
+    # The rule predicates only touch TOM when they are evaluated, so the Analysis
+    # Services client (slow to initialize) is loaded then rather than here. This
+    # keeps listing the rules (e.g. for the analyzer's rule editor) fast.
+    TOM = _LazyTOM()
 
     rules = pd.DataFrame(
         [

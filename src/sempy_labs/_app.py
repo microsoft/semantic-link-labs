@@ -83,7 +83,7 @@ _TOOLS: tuple = (
         "name": "Semantic Model BPA",
         "description": "Run Best Practice Analyzer rules against a semantic model.",
         "tags": ("Semantic Model",),
-        "icon": "shield_check",
+        "icon": "best_practice_analyzer",
         "module": "sempy_labs.semantic_model._bpa",
         "function": "bpa",
         "does": (

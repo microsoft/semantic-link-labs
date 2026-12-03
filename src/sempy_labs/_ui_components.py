@@ -1055,6 +1055,16 @@ ICONS: dict[str, str] = {
         '<path d="M8 2v4"/><path d="M16 2v4"/>'
         '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>'
     ),
+    # Incremental refresh: partitions growing over time, the newest one
+    # refreshed.
+    "incremental_refresh": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M3 21h11"/><path d="M5 21v-5"/><path d="M9 21v-8"/>'
+        '<path d="M13 21v-4"/>'
+        '<path d="M21 9a4.5 4.5 0 1 1-1.32-3.18"/><path d="M21 3v3h-3"/></svg>'
+    ),
     "network": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
         'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
@@ -1139,6 +1149,41 @@ ICONS: dict[str, str] = {
         'a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>'
         '<path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>'
         '<path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>'
+    ),
+    # A cube drawn as a small network: three related nodes on its outline,
+    # joined to a central hub.
+    "semantic_model": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M19.62 9.85L19.62 15.8L14.47 18.78M9.53 18.78L4.38 15.8L4.38 9.85M6.85 5.57L12 2.6L17.15 5.58"/>'
+        '<path d="M9.36 9.88L6.85 8.42M14.64 9.88L17.15 8.43M12 14.45L12 17.35"/>'
+        '<circle cx="19.62" cy="7" r="2.1"/>'
+        '<circle cx="12" cy="20.2" r="2.1"/>'
+        '<circle cx="4.38" cy="7" r="2.1"/>'
+        '<circle cx="12" cy="11.4" r="2.3" fill="currentColor" stroke="none"/></svg>'
+    ),
+    # A scalloped seal with a check mark: the Best Practice Analyzer.
+    "best_practice_analyzer": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M15.21 4.24A3.47 3.47 0 0 1 19.76 8.79A3.47 3.47 0 0 1 19.76 15.21'
+        "A3.47 3.47 0 0 1 15.21 19.76A3.47 3.47 0 0 1 8.79 19.76A3.47 3.47 0 0 1 4.24 15.21"
+        'A3.47 3.47 0 0 1 4.24 8.79A3.47 3.47 0 0 1 8.79 4.24A3.47 3.47 0 0 1 15.21 4.24Z"/>'
+        '<path d="m8.6 12.2 2.4 2.4 4.6-4.9"/></svg>'
+    ),
+    # Connected nodes in a frame: the datasets, relationships and metrics a
+    # semantic view defines.
+    "semantic_view": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<rect x="3" y="3" width="18" height="18" rx="3.5"/>'
+        '<circle cx="8.2" cy="8.6" r="1.7"/>'
+        '<circle cx="15.8" cy="8.6" r="1.7"/>'
+        '<circle cx="12" cy="15.6" r="1.7"/>'
+        '<path d="M9.9 8.6h4.2M9 10.1l2.2 4M15 10.1l-2.2 4"/></svg>'
     ),
     "waves": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
@@ -1776,6 +1821,56 @@ def run_widget_task(target, args: Sequence = ()):
 
     target(*args)
     return None
+
+
+# Fabric times a notebook session out from the Livy endpoint on the session's
+# own host: the Livy server (PySpark) or the Jupyter proxy's Livy-compatible API
+# (Python notebooks). Only statements submitted through it and its reset-timeout
+# call count as activity; kernel/widget traffic doesn't. The native API of the
+# Python notebook proxy is the fallback.
+_FABRIC_SESSION_APIS = (
+    ("http://127.0.0.1:8998", "/sessions"),
+    ("http://127.0.0.1:8000", "/api/sessions"),
+)
+
+
+def reset_fabric_session_timeout() -> int:
+    """Resets the idle timeout of the notebook's Fabric session(s).
+
+    Work started from a widget does not count as notebook activity, so a long
+    widget action must call this periodically to keep the session alive.
+
+    Returns
+    -------
+    int
+        The number of sessions reset (0 outside a Fabric notebook).
+    """
+
+    import json
+    import urllib.request
+
+    def _call(method: str, url: str) -> bytes:
+        req = urllib.request.Request(url, method=method)
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.read()
+
+    for base, path in _FABRIC_SESSION_APIS:
+        try:
+            sessions = json.loads(_call("GET", base + path) or b"{}")
+        except Exception:
+            continue
+        reset = 0
+        for session in (sessions or {}).get("sessions") or []:
+            if not isinstance(session, dict) or session.get("id") is None:
+                continue
+            try:
+                _call("PUT", f"{base}{path}/{session['id']}/reset-timeout")
+                reset += 1
+            except Exception:
+                pass
+        if reset:
+            return reset
+    return 0
 
 
 # ---------------------------------------------------------------------------
