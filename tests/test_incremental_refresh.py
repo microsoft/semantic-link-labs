@@ -39,6 +39,42 @@ def test_range_filter_quotes_odd_column_names_and_avoids_step_clashes():
     assert '[#"A]""b"] >= RangeStart' in text
 
 
+@pytest.mark.parametrize(
+    "expression, steps, result",
+    [
+        # An 'in' inside a quoted identifier, a string or a comment isn't the
+        # keyword which ends the steps.
+        (
+            'let\n    #"Sales in region" = Source{[Name="in"]}[Data] /* in */\nin\n    #"Sales in region"',
+            'let\n    #"Sales in region" = Source{[Name="in"]}[Data], /* in */',
+            '#"Sales in region"',
+        ),
+        # A nested let ... in, in a step or in the result, is balanced.
+        (
+            "let\n    a = let b = 1 in b,\n    c = a // in\nin\n    let d = c in d",
+            "let\n    a = let b = 1 in b,\n    c = a, // in",
+            "let d = c in d",
+        ),
+        # A trailing comma before 'in' is dropped.
+        ("let\n    a = 1,\nin\n    a", "let\n    a = 1,", "a"),
+    ],
+)
+def test_range_filter_finds_the_outer_in_keyword(expression, steps, result):
+    text = _add_range_filter(expression, "Date")
+
+    assert text == (
+        f'{steps}\n    #"Filtered Rows IR" = Table.SelectRows({result}, '
+        "each [Date] >= RangeStart and [Date] < RangeEnd)\n"
+        'in\n    #"Filtered Rows IR"'
+    )
+
+
+@pytest.mark.parametrize("expression", ["", "let a = 1", "let a = 1 in", "let in a"])
+def test_range_filter_rejects_invalid_queries(expression):
+    with pytest.raises(ValueError):
+        _add_range_filter(expression, "Date")
+
+
 def test_polling_expression_is_m():
     assert _polling_expression("Fact Sales", "Modified Date") == (
         'let\n    MaxModifiedDate = List.Max(#"Fact Sales"[Modified Date]),\n'

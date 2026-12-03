@@ -37,7 +37,7 @@ from sempy_labs._list_functions import list_relationships
 from sempy_labs._refresh_semantic_model import refresh_semantic_model
 from sempy_labs.directlake._dl_helper import check_fallback_reason
 from contextlib import contextmanager
-from typing import List, Iterator, Optional, Union, TYPE_CHECKING, Literal
+from typing import List, Iterator, Optional, Tuple, Union, TYPE_CHECKING, Literal
 from sempy._utils._log import log
 import sempy_labs._icons as icons
 import ast
@@ -126,6 +126,49 @@ def _polling_expression(table_name: str, column_name: str) -> str:
     )
 
 
+def _m_tokens(text: str) -> List[Tuple[str, int, int]]:
+    """The significant tokens of an M expression as (text, start, end):
+    names and keywords, numbers, punctuation, and strings or quoted
+    identifiers (#"...") as a whole ('"' / '#"'). Comments are skipped, so a
+    keyword inside a string, a quoted identifier or a comment isn't one."""
+
+    tokens = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+        elif text.startswith("//", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end + 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+        elif ch == '"' or text.startswith('#"', i):
+            start = i
+            i += 2 if ch == "#" else 1
+            # A doubled quote is an escaped quote.
+            while i < n:
+                if text[i] == '"':
+                    if text.startswith('""', i):
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            tokens.append(('#"' if ch == "#" else '"', start, i))
+        elif ch.isalnum() or ch == "_":
+            # Names may contain dots (e.g. Table.SelectRows).
+            m = re.compile(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*").match(text, i)
+            end = m.end() if m else i + 1
+            tokens.append((text[i:end], i, end))
+            i = end
+        else:
+            tokens.append((ch, i, i + 1))
+            i += 1
+    return tokens
+
+
 def _add_range_filter(expression: str, column_name: str) -> str:
     """
     Adds a step to an M query which keeps the rows whose ``column_name`` falls
@@ -134,20 +177,41 @@ def _add_range_filter(expression: str, column_name: str) -> str:
     """
 
     text = (expression or "").strip()
-    if not text:
+    tokens = _m_tokens(text)
+    if not tokens:
         raise ValueError(f"{icons.red_dot} Invalid M-partition expression.")
-    if re.match(r"let\b", text):
-        # The last 'in' keyword (not part of a name) ends the steps.
-        matches = list(re.finditer(r'(?<![\w#"])in(?![\w"])', text))
-        if not matches:
+    if tokens[0][0] == "let":
+        # The 'in' which closes the outer 'let' ends the steps; nested
+        # let ... in expressions are balanced on the way.
+        depth, close = 0, None
+        for i, (word, _, _) in enumerate(tokens):
+            if word == "let":
+                depth += 1
+            elif word == "in":
+                depth -= 1
+                if depth == 0:
+                    close = i
+                    break
+        if close is None or close < 2 or close == len(tokens) - 1:
             raise ValueError(f"{icons.red_dot} Invalid M-partition expression.")
-        last = matches[-1]
-        steps = text[: last.start()].rstrip().rstrip(",")
-        result = text[last.end() :].strip()
-        if not result:
-            raise ValueError(f"{icons.red_dot} Invalid M-partition expression.")
+        last = close - 1
+        in_start = tokens[close][1]
+        # A trailing comma before 'in' is dropped.
+        if tokens[last][0] == ",":
+            comma_start, comma_end = tokens[last][1], tokens[last][2]
+            last -= 1
+        else:
+            comma_start = comma_end = tokens[last][2]
+        # The new step's comma follows the last step's last token, so a
+        # comment after that token stays a comment.
+        cut = tokens[last][2]
+        tail = text[cut:comma_start] + text[comma_end:in_start]
+        steps = text[:cut] + "," + tail.rstrip()
+        result_start, result_end = tokens[close + 1][1], tokens[-1][2]
+        result = text[result_start:result_end]
     else:
-        steps = f"let\n    Source = {text}"
+        end = tokens[-1][2]
+        steps = f"let\n    Source = {text[:end]}," + text[end:].rstrip()
         result = "Source"
 
     step = '#"Filtered Rows IR"'
@@ -161,7 +225,7 @@ def _add_range_filter(expression: str, column_name: str) -> str:
         else '#"' + column_name.replace('"', '""') + '"'
     )
     return (
-        f"{steps},\n"
+        f"{steps}\n"
         f"    {step} = Table.SelectRows({result}, each [{column}] >= RangeStart and [{column}] < RangeEnd)\n"
         f"in\n    {step}"
     )
