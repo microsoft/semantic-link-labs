@@ -14506,8 +14506,15 @@ function render({ model, el }) {
     // id, name }) opens it on a model (from the eligibility scan).
     const sva = { objects: new Map() };
     const svaLc = (v) => String(v || "").trim().toLowerCase();
+    // A qualified Table[Name] reference is that table's column when it has
+    // one, and otherwise the measure of that name.
+    function svaQualifiedIsMeasure(tablesByName, measureNames, table, name) {
+        const t = tablesByName.get(svaLc(table));
+        if (t && t.columns.some((c) => ciEq(c.name, name))) return false;
+        return measureNames.has(svaLc(name));
+    }
     // Tables, columns and measures a model measure's DAX refers to.
-    function svaDaxRefs(dax, measureNames) {
+    function svaDaxRefs(dax, tablesByName, measureNames) {
         const tables = new Set(), measures = new Set(), columns = [];
         const tokens = tokenizeDax(String(dax || ""));
         tokens.forEach((tok, i) => {
@@ -14518,7 +14525,7 @@ function render({ model, el }) {
                 const at = tok.text.indexOf("[");
                 const table = unquoteTable(tok.text.slice(0, at));
                 const name = tok.text.slice(at + 1, -1);
-                if (measureNames.has(svaLc(name))) measures.add(svaLc(name));
+                if (svaQualifiedIsMeasure(tablesByName, measureNames, table, name)) measures.add(svaLc(name));
                 else { tables.add(svaLc(table)); columns.push([svaLc(table), svaLc(name)]); }
             } else if (tok.type === "QUOTED_IDENTIFIER") tables.add(svaLc(unquoteTable(tok.text)));
             else if (tok.type === "IDENTIFIER") {
@@ -14543,7 +14550,7 @@ function render({ model, el }) {
                 const name = tok.text.slice(at + 1, -1);
                 const t = tablesByName.get(svaLc(table));
                 const col = t && t.columns.find((c) => ciEq(c.name, name));
-                if (measureNames.has(svaLc(name)) && !col) repl = `[${name}]`;
+                if (svaQualifiedIsMeasure(tablesByName, measureNames, table, name)) repl = `[${name}]`;
                 else if (col && col.source_column && col.source_column !== name) repl = `${daxTableRef(t.name)}[${col.source_column}]`;
             }
             out += repl;
@@ -14599,15 +14606,21 @@ function render({ model, el }) {
         // cell into view when the focus changes in it).
         const keepFocus = (el) => el.addEventListener("mousedown", (ev) => { if (!ev.target.closest("input")) ev.preventDefault(); });
 
-        function current() { return modelId ? sva.objects.get(modelId) || null : null; }
+        // The objects depend on the view's lakehouse (the sources and
+        // shortcuts the datasets would use), so they are kept per view
+        // lakehouse and semantic model.
+        function objectsKey() { const v = sveView(); return [v.workspace_id, v.lakehouse_id, wsId, modelId].map(svaLc).join("|"); }
+        function current() { return modelId ? sva.objects.get(objectsKey()) || null : null; }
         function loadModels() { if (wsId) sveBrowse(wsId, () => { if (m.overlay.isConnected) paint(); }); }
         function loadObjects(force) {
-            if (!modelId || !wsId) return;
-            if (!force && sva.objects.has(modelId) && !sva.objects.get(modelId).error) return;
-            const target = modelId;
-            sva.objects.set(target, { loading: true });
-            request("sva_objects", { workspace_id: wsId, dataset_id: target, name: modelName }, (res) => {
-                sva.objects.set(target, res.ok ? Object.assign({ loading: false }, res.data)
+            if (!modelId || !wsId || !viewOpen()) return;
+            const key = objectsKey();
+            if (!force && sva.objects.has(key) && !sva.objects.get(key).error) return;
+            const v = sveView();
+            sva.objects.set(key, { loading: true });
+            request("sva_objects", { workspace_id: wsId, dataset_id: modelId, name: modelName,
+                view_workspace_id: v.workspace_id, view_lakehouse_id: v.lakehouse_id }, (res) => {
+                sva.objects.set(key, res.ok ? Object.assign({ loading: false }, res.data)
                     : { loading: false, error: res.error || "The semantic model couldn\u2019t be read." });
                 if (m.overlay.isConnected) paint();
             });
@@ -14635,7 +14648,7 @@ function render({ model, el }) {
                 else if (takenMetric(t.name)) { state = "blocked"; reason = `A metric named \u201c${t.name}\u201d is in the view`; }
                 tableInfo.set(svaLc(t.name), { t, state, reason });
             }
-            const refs = new Map(o.measures.map((x) => [svaLc(x.name), svaDaxRefs(x.expression, measureNames)]));
+            const refs = new Map(o.measures.map((x) => [svaLc(x.name), svaDaxRefs(x.expression, tablesByName, measureNames)]));
             const measureInfo = new Map();
             for (const x of o.measures) {
                 let state = "add", reason = "";
@@ -14645,6 +14658,39 @@ function render({ model, el }) {
                 else if (vDataset(x.name)) { state = "blocked"; reason = `A dataset named \u201c${x.name}\u201d is in the view`; }
                 measureInfo.set(svaLc(x.name), { x, state, reason, problems: [] });
             }
+            // A measure can't be added when it uses a table (or a calculated
+            // column) which isn't in the view and can't be added, or a measure
+            // which can't be added. Blocking spreads to the measures using a
+            // blocked one, so it is repeated until nothing changes; the result
+            // doesn't depend on the order of the measures.
+            const blockingProblems = (k) => {
+                const r = refs.get(k), problems = [];
+                for (const tk of r.tables) {
+                    const ti = tableInfo.get(tk);
+                    if (ti && ti.state === "blocked") problems.push({ blocking: true, text: `uses ${ti.t.name} (${ti.reason.toLowerCase()})` });
+                }
+                for (const [tk, ck] of r.columns) {
+                    const ti = tableInfo.get(tk);
+                    const col = ti && ti.t.columns.find((c) => svaLc(c.name) === ck);
+                    if (col && col.type === "Calculated") problems.push({ blocking: true, text: `uses the calculated column ${ti.t.name}[${col.name}], which isn\u2019t in the lakehouse` });
+                }
+                for (const mk of r.measures) {
+                    const mi = measureInfo.get(mk);
+                    if (mi && mk !== k && mi.state === "blocked") problems.push({ blocking: true, text: `uses ${mi.x.name} (${mi.reason.toLowerCase()})` });
+                }
+                return problems;
+            };
+            const dependencyBlocked = new Set();
+            for (let changed = true; changed;) {
+                changed = false;
+                for (const [k, info] of measureInfo) {
+                    if (info.state !== "add" || !blockingProblems(k).length) continue;
+                    info.state = "blocked"; info.reason = "It can\u2019t be added";
+                    dependencyBlocked.add(k);
+                    changed = true;
+                }
+            }
+            for (const k of dependencyBlocked) measureInfo.get(k).problems = blockingProblems(k);
             // The selection, plus what the selected measures use (tables and
             // measures, transitively): `auto` maps those added for a measure
             // ("t:" / "m:" + name) to the names of the measures using them.
@@ -14669,34 +14715,20 @@ function render({ model, el }) {
                     tables.add(k);
                 }
             }
-            // A measure can't be added when it uses a table (or a calculated
-            // column) which isn't in the view and can't be added.
+            // Selected measures using a table or measure which isn't selected
+            // (nor in the view) are flagged.
             const available = (k) => tables.has(k) || (tableInfo.get(k) || {}).state === "inview";
-            for (const [k, info] of measureInfo) {
-                if (info.state !== "add") continue;
-                const r = refs.get(k);
-                const picked = measures.has(k);
+            for (const k of measures) {
+                const info = measureInfo.get(k), r = refs.get(k);
                 for (const tk of r.tables) {
                     const ti = tableInfo.get(tk);
-                    if (!ti) continue;
-                    if (ti.state === "blocked") info.problems.push({ blocking: true, text: `uses ${ti.t.name} (${ti.reason.toLowerCase()})` });
-                    else if (picked && !available(tk)) info.problems.push({ blocking: false, text: `uses ${ti.t.name}, which isn\u2019t selected` });
-                }
-                for (const [tk, ck] of r.columns) {
-                    const ti = tableInfo.get(tk);
-                    const col = ti && ti.t.columns.find((c) => svaLc(c.name) === ck);
-                    if (col && col.type === "Calculated") info.problems.push({ blocking: true, text: `uses the calculated column ${ti.t.name}[${col.name}], which isn\u2019t in the lakehouse` });
+                    if (ti && ti.state !== "blocked" && !available(tk)) info.problems.push({ blocking: false, text: `uses ${ti.t.name}, which isn\u2019t selected` });
                 }
                 for (const mk of r.measures) {
                     const mi = measureInfo.get(mk);
-                    if (mi && mi.state === "blocked") info.problems.push({ blocking: true, text: `uses ${mi.x.name} (${mi.reason.toLowerCase()})` });
-                    else if (picked && mi && mi.state === "add" && !measures.has(mk)) info.problems.push({ blocking: false, text: `uses ${mi.x.name}, which isn\u2019t selected` });
+                    if (mi && mi.state === "add" && !measures.has(mk)) info.problems.push({ blocking: false, text: `uses ${mi.x.name}, which isn\u2019t selected` });
                 }
-                if (info.problems.some((p) => p.blocking)) { info.state = "blocked"; info.reason = "It can\u2019t be added"; }
             }
-            // Blocked measures leave the selection, and so does what only
-            // they pulled in.
-            for (const k of [...measures]) if (measureInfo.get(k).state !== "add") measures.delete(k);
             // The model's relationships between the added tables, or between
             // an added table and one already in the view, are added too.
             const viewRels = new Set(vLive("relationships").map((r) => [r.from, r.from_column, r.to, r.to_column].map(svaLc).join("\u0001")));
@@ -14858,6 +14890,7 @@ function render({ model, el }) {
                 if (!vWritableFiles().includes(file)) file = vWritableFiles()[0];
                 fileHost.appendChild(pickField("Add to", yamlFilePicker(file, vWritableFiles(), (v) => { file = v; }, "YAML file for the new objects")));
             }
+            if (modelId && !current()) loadObjects();
             const o = current();
             const ready = o && !o.loading && !o.error ? o : null;
             const p = ready ? plan(ready) : null;
@@ -14947,8 +14980,19 @@ function render({ model, el }) {
             if (!m.overlay.isConnected || !viewOpen()) return;
             const lost = failed || new Set();
             const tables = p.addTables.filter((t) => !lost.has(svaLc(t.name)));
-            const refs = (x) => svaDaxRefs(x.expression, p.measureNames);
-            const measures = p.addMeasures.filter((x) => ![...refs(x).tables].some((k) => lost.has(k)));
+            const refs = new Map(p.addMeasures.map((x) => [svaLc(x.name), svaDaxRefs(x.expression, p.tablesByName, p.measureNames)]));
+            // Measures using a lost table are left out, and so are the
+            // measures using those (repeated until nothing changes).
+            const lostMeasures = new Set();
+            for (let changed = true; changed;) {
+                changed = false;
+                for (const [k, r] of refs) {
+                    if (lostMeasures.has(k) || (![...r.tables].some((t) => lost.has(t)) && ![...r.measures].some((x) => lostMeasures.has(x)))) continue;
+                    lostMeasures.add(k);
+                    changed = true;
+                }
+            }
+            const measures = p.addMeasures.filter((x) => !lostMeasures.has(svaLc(x.name)));
             const rels = p.relationships.filter((r) => !lost.has(svaLc(r.from)) && !lost.has(svaLc(r.to)));
             if (!tables.length && !measures.length) {
                 addError = `Nothing was added. ${(errors || []).join("; ")}`;
@@ -25594,6 +25638,17 @@ def semantic_explorer(
             if action == "sva_objects":
                 if not ctx["view"]:
                     raise ValueError("Open a semantic view first.")
+                # The objects depend on the view's lakehouse: a request made
+                # for another view than the open one is stale.
+                requested = (
+                    str(data.get("view_workspace_id") or "").lower(),
+                    str(data.get("view_lakehouse_id") or "").lower(),
+                )
+                open_view = tuple(str(s).lower() for s in ctx["view"][:2])
+                if any(requested) and requested != open_view:
+                    raise ValueError(
+                        "The semantic view changed. Select the semantic model again."
+                    )
                 result = _add_from_model_objects(
                     ctx["view"],
                     str(data.get("workspace_id") or ""),

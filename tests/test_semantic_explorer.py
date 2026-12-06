@@ -4316,6 +4316,23 @@ def test_add_from_model_plans_shortcuts_without_replacing_anything(monkeypatch):
     assert budget["lakehouse"] is None and "expression_ids" not in budget
 
 
+def test_add_from_model_objects_are_read_for_the_open_views_lakehouse(monkeypatch):
+    widget, send = _view_explorer_widget(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        sx, "_add_from_model_objects", lambda view, *a: calls.append(view) or {}
+    )
+
+    request = dict(action="sva_objects", workspace_id="ws-src", dataset_id="m1")
+    result = send(**request, view_workspace_id="WS-ID", view_lakehouse_id="lh-id")
+    assert result["ok"] and calls == [("ws-id", "lh-id", "sales")]
+
+    # Requested for another view's lakehouse: stale, so nothing is read.
+    result = send(**request, view_workspace_id="ws-id", view_lakehouse_id="lh-other")
+    assert not result["ok"] and "semantic view changed" in result["error"]
+    assert len(calls) == 1
+
+
 def test_view_shortcuts_are_created_only_where_nothing_exists(monkeypatch):
     from sempy_labs.lakehouse import _shortcuts
 
