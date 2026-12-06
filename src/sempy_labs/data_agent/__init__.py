@@ -34,6 +34,11 @@ from ._staging import (
     update_data_agent_staged_settings,
     reset_data_agent_staging,
 )
+from ._feedback import (
+    search_feedback,
+    get_feedback,
+    download_attachments,
+)
 
 __all__ = [
     "list_data_agents",
@@ -66,4 +71,7 @@ __all__ = [
     "get_data_agent_staged_settings",
     "update_data_agent_staged_settings",
     "reset_data_agent_staging",
+    "search_feedback",
+    "get_feedback",
+    "download_attachments",
 ]
