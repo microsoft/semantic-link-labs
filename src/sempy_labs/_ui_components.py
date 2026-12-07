@@ -18,7 +18,14 @@ output, an ``anywidget`` widget, or any other surface that renders raw HTML.
 """
 
 from typing import Dict, List, Optional, Sequence, Tuple
+import contextlib
+import functools
+import io
+import logging
+import os
+import sys
 import uuid
+import warnings
 
 # ---------------------------------------------------------------------------
 # Icons (monochrome SVGs that use currentColor)
@@ -1823,6 +1830,215 @@ def run_widget_task(target, args: Sequence = ()):
     return None
 
 
+# ---------------------------------------------------------------------------
+# Keeping the notebook output clean
+# ---------------------------------------------------------------------------
+# Anything a widget's Python side prints (prints, warnings, log records, native
+# output) is appended to the notebook cell: it shows above or below the UI and,
+# since it is saved with the notebook, grows the notebook towards its size limit.
+_logger = logging.getLogger(__name__)
+
+
+class _Discard(io.TextIOBase):
+    def writable(self) -> bool:
+        return True
+
+    def write(self, s) -> int:
+        return len(s)
+
+
+class _MuteFilter(logging.Filter):
+    def filter(self, record) -> bool:
+        return False
+
+
+class _CommNoiseFilter(logging.Filter):
+    def filter(self, record) -> bool:
+        return not str(getattr(record, "msg", "")).startswith("No such comm")
+
+
+_MUTE_FILTER = _MuteFilter()
+_COMM_NOISE_FILTER = _CommNoiseFilter()
+_silence_depth = 0
+
+
+def silence_comm_warnings() -> None:
+    """Stops the kernel's "No such comm: ..." warnings from reaching the notebook.
+
+    The kernel logs one whenever the browser messages a widget the kernel no
+    longer knows (e.g. an old output after the cell ran again or the session
+    restarted). The warnings are harmless, but they are printed into the cell.
+    """
+
+    loggers = [logging.getLogger("Comm")]
+    try:
+        from IPython import get_ipython
+
+        kernel = getattr(get_ipython(), "kernel", None)
+        # Older ipykernel versions log them on the kernel's own logger.
+        for owner in (kernel, getattr(kernel, "comm_manager", None)):
+            log = getattr(owner, "log", None)
+            log = getattr(log, "logger", log)
+            if isinstance(log, logging.Logger):
+                loggers.append(log)
+    except Exception:
+        pass
+    for logger in loggers:
+        logger.addFilter(_COMM_NOISE_FILTER)
+
+
+def _notebook_log_handlers(streams) -> List[logging.Handler]:
+    """Returns the logging handlers which write into the notebook output."""
+
+    loggers = [logging.getLogger()] + [
+        logger
+        for logger in list(logging.Logger.manager.loggerDict.values())
+        if isinstance(logger, logging.Logger)
+    ]
+    found: Dict[int, logging.Handler] = {}
+    for logger in loggers:
+        for handler in list(logger.handlers):
+            stream = getattr(handler, "stream", None)
+            if isinstance(handler, logging.StreamHandler) and (
+                any(stream is s for s in streams)
+                or type(stream).__name__ == "OutStream"
+            ):
+                found[id(handler)] = handler
+    return list(found.values())
+
+
+@contextlib.contextmanager
+def _muted_native_output():
+    """Points file descriptors 1 and 2 at the null device (e.g. .NET output)."""
+
+    saved = []
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        yield
+        return
+    try:
+        for fd in (1, 2):
+            try:
+                copy = os.dup(fd)
+            except OSError:
+                continue
+            saved.append((fd, copy))
+            try:
+                os.dup2(devnull, fd)
+            except OSError:
+                pass
+        yield
+    finally:
+        for fd, copy in saved:
+            try:
+                os.dup2(copy, fd)
+            except OSError:
+                pass
+            os.close(copy)
+        os.close(devnull)
+
+
+@contextlib.contextmanager
+def silence_output():
+    """Discards everything that would be printed into the notebook output.
+
+    Covers ``print`` / ``sys.stdout`` / ``sys.stderr``, warnings, log records
+    written to the notebook, and native (file descriptor level) output. Rich
+    output (``IPython.display.display``) is not affected, so a widget can still
+    be displayed inside. Nested uses are free.
+    """
+
+    global _silence_depth
+    _silence_depth += 1
+    try:
+        if _silence_depth > 1:
+            yield
+            return
+        streams = tuple(
+            s
+            for s in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__)
+            if s is not None
+        )
+        handlers = _notebook_log_handlers(streams)
+        for handler in handlers:
+            handler.addFilter(_MUTE_FILTER)
+        try:
+            for stream in streams:
+                try:
+                    stream.flush()
+                except Exception:
+                    pass
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(contextlib.redirect_stdout(_Discard()))
+                stack.enter_context(contextlib.redirect_stderr(_Discard()))
+                stack.enter_context(warnings.catch_warnings())
+                warnings.simplefilter("ignore")
+                stack.enter_context(_muted_native_output())
+                yield
+        finally:
+            for handler in handlers:
+                handler.removeFilter(_MUTE_FILTER)
+    finally:
+        _silence_depth -= 1
+
+
+def silent_ui(func):
+    """Decorator for a function which displays an interactive UI.
+
+    The function runs inside :func:`silence_output`, so the UI is the only
+    thing it adds to the notebook output.
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        silence_comm_warnings()
+        with silence_output():
+            return func(*args, **kwargs)
+
+    return wrapper
+
+
+def _silence_widget_messages(widget) -> None:
+    """Runs the widget's (and its children's) message handling silently."""
+
+    for child in getattr(widget, "children", None) or ():
+        _silence_widget_messages(child)
+    comm = getattr(widget, "comm", None)
+    handle = getattr(widget, "_handle_msg", None)
+    if comm is None or handle is None or not hasattr(comm, "on_msg"):
+        return
+
+    def _on_msg(msg):
+        with silence_output():
+            try:
+                handle(msg)
+            except Exception:
+                # The kernel would print the traceback into the cell.
+                _logger.debug("Unhandled error in a widget callback.", exc_info=True)
+
+    comm.on_msg(_on_msg)
+
+
+def display_widget(widget) -> None:
+    """Displays an interactive UI widget without any other notebook output.
+
+    Everything the widget's callbacks print (see :func:`silence_output`) is
+    discarded, as are the kernel's "No such comm" warnings, which would
+    otherwise be appended to the cell for as long as the session runs.
+
+    Parameters
+    ----------
+    widget : ipywidgets.Widget
+        The widget to display.
+    """
+    from IPython.display import display
+
+    silence_comm_warnings()
+    _silence_widget_messages(widget)
+    display(widget)
+
+
 # Fabric times a notebook session out from the Livy endpoint on the session's
 # own host: the Livy server (PySpark) or the Jupyter proxy's Livy-compatible API
 # (Python notebooks). Only statements submitted through it and its reset-timeout
@@ -2911,7 +3127,7 @@ def display_html_widget(html: str, fallback: bool = True) -> None:
         _esm = _HTML_WIDGET_ESM
         html = traitlets.Unicode("").tag(sync=True)
 
-    display(_HtmlWidget(html=html))
+    display_widget(_HtmlWidget(html=html))
 
 
 # ---------------------------------------------------------------------------

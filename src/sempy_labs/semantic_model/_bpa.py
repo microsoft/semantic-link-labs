@@ -2,6 +2,7 @@ from typing import Optional
 from uuid import UUID
 import pandas as pd
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silence_output
 
 from sempy_labs._ui_components import (
     ICONS as _UI_ICONS,
@@ -5237,8 +5238,6 @@ def bpa(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
-
     _BestPracticeAnalyzerWidget = type(
         "_BestPracticeAnalyzerWidget",
         (anywidget.AnyWidget,),
@@ -5250,26 +5249,28 @@ def bpa(
         },
     )
 
-    # Nothing is fetched before the widget is displayed: the workspace / semantic
-    # model lists are requested by the frontend right after the first render, so
-    # the analyzer appears immediately.
-    widget = _BestPracticeAnalyzerWidget(dark_mode=bool(dark_mode))
-    on_run, _ = _bpa_attach(
-        widget,
-        core,
-        rules,
-        initial_ws_id,
-        str(initial_ws_name or ""),
-        initial_ds_id,
-        initial_ds_name,
-    )
-    widget.observe(on_run, names=["run"])
+    # The widget is the only output (the dataframe / export modes above print).
+    with silence_output():
+        # Nothing is fetched before the widget is displayed: the workspace /
+        # semantic model lists are requested by the frontend right after the
+        # first render, so the analyzer appears immediately.
+        widget = _BestPracticeAnalyzerWidget(dark_mode=bool(dark_mode))
+        on_run, _ = _bpa_attach(
+            widget,
+            core,
+            rules,
+            initial_ws_id,
+            str(initial_ws_name or ""),
+            initial_ds_id,
+            initial_ds_name,
+        )
+        widget.observe(on_run, names=["run"])
 
-    if initial_ds_id:
-        try:
-            widget.violations = _scan(initial_ws_id, initial_ds_id, [])
-            widget.screen = "results"
-        except Exception as e:
-            widget.status = {"message": f"Error: {e}", "kind": "error"}
+        if initial_ds_id:
+            try:
+                widget.violations = _scan(initial_ws_id, initial_ds_id, [])
+                widget.screen = "results"
+            except Exception as e:
+                widget.status = {"message": f"Error: {e}", "kind": "error"}
 
-    display(widget)
+        display_widget(widget)

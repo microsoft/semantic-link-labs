@@ -1,6 +1,7 @@
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 # ---------------------------------------------------------------------------
 # Widget CSS (scoped under .slls-mc). Tokens mirror sempy_labs._ui_components
@@ -1220,6 +1221,7 @@ def _compute_diff(current: list, compared: list):
 
 
 @log
+@silent_ui
 def model_comparison(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -1271,7 +1273,6 @@ def model_comparison(
         ) from e
 
     import sempy.fabric as fabric
-    from IPython.display import display
     from sempy_labs._helper_functions import (
         resolve_workspace_name_and_id,
         resolve_dataset_name_and_id,
@@ -1472,4 +1473,4 @@ def model_comparison(
 
     widget.observe(_on_run, names=["run"])
 
-    display(widget)
+    display_widget(widget)

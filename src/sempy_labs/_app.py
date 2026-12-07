@@ -8,6 +8,7 @@ and a shell which keeps every opened tool mounted so switching between tools
 from contextlib import contextmanager
 from typing import Dict, List, Optional
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 from sempy_labs._ui_components import (
     ICONS as _UI_ICONS,
     fullscreen_css as _ui_fullscreen_css,
@@ -1778,6 +1779,7 @@ _WIDGET_JS = (
 
 
 @log
+@silent_ui
 def app(dark_mode: bool = False):
     """
     Displays an interactive launcher for the interactive tools in Semantic Link Labs.
@@ -1808,7 +1810,6 @@ def app(dark_mode: bool = False):
         ) from e
 
     import ipywidgets
-    from IPython.display import display
 
     class AppWidget(anywidget.AnyWidget):
         _esm = _WIDGET_JS
@@ -1910,5 +1911,5 @@ def app(dark_mode: bool = False):
 
     # The widget reference is kept alive by this closure so the observer keeps
     # firing; the widget is intentionally not returned to avoid a second render.
-    display(shell)
+    display_widget(shell)
     _prefetch_tool_modules()

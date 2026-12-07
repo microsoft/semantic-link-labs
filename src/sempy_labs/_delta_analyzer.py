@@ -23,6 +23,7 @@ from sempy_labs._helper_functions import (
     _get_delta_table,
 )
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 from sempy_labs.lakehouse._get_lakehouse_tables import get_lakehouse_tables
 from sempy_labs.lakehouse._lakehouse import (
     lakehouse_attached,
@@ -1537,6 +1538,7 @@ export default { render };
 )
 
 
+@silent_ui
 def _visualize_delta_analyzer(
     initial_dataframes: Optional[Dict[str, pd.DataFrame]],
     table_name: Optional[str],
@@ -1565,8 +1567,6 @@ def _visualize_delta_analyzer(
             "The Delta Analyzer visualization requires 'anywidget'. "
             "Install it with: pip install anywidget"
         ) from exc
-
-    from IPython.display import display
 
     initial_workspace_id = ""
     initial_lakehouse_id = ""
@@ -1696,7 +1696,7 @@ def _visualize_delta_analyzer(
     widget.observe(_on_workspace, names="select_workspace_trigger")
     widget.observe(_on_lakehouse, names="select_lakehouse_trigger")
     widget.observe(_on_run, names="run_analysis_trigger")
-    display(widget)
+    display_widget(widget)
 
 
 @log

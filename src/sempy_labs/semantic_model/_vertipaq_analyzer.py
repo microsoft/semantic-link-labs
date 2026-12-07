@@ -19,6 +19,7 @@ from sempy_labs._helper_functions import (
 from sempy_labs.lakehouse._get_lakehouse_tables import get_lakehouse_tables
 from typing import Optional, Literal
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 import sempy_labs._icons as icons
 from pathlib import Path
 from uuid import UUID
@@ -2022,6 +2023,7 @@ def _show_vertipaq_picker(
     )
 
 
+@silent_ui
 def visualize_vertipaq(
     dataframes,
     dataset_name,
@@ -4115,7 +4117,7 @@ def visualize_vertipaq(
     # Keep a reference on the widget so the Python-side observer is not garbage
     # collected after this function returns. We intentionally do NOT return the
     # widget to avoid Jupyter auto-displaying it a second time after display().
-    display(widget)
+    display_widget(widget)
 
 
 @log

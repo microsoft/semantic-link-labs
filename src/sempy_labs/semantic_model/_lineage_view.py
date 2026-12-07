@@ -1,6 +1,7 @@
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 import base64
 import json
 import re
@@ -3550,6 +3551,7 @@ def _lineage_view_attach(
 
 
 @log
+@silent_ui
 def lineage_view(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -3604,7 +3606,6 @@ def lineage_view(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._helper_functions import (
         resolve_workspace_name_and_id,
         resolve_dataset_name_and_id,
@@ -3634,4 +3635,4 @@ def lineage_view(
     on_run, _ = _lineage_view_attach(widget, ws_name, ws_id, ds_name, ds_id)
     widget.observe(on_run, names=["run"])
 
-    display(widget)
+    display_widget(widget)

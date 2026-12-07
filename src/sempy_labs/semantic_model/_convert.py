@@ -3,6 +3,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 from sempy_labs._helper_functions import resolve_workspace_name_and_id
 from sempy_labs._ui_components import (
     ICONS as _UI_ICONS,
@@ -403,6 +404,7 @@ def _model_view(bim: dict) -> Dict[str, Any]:
 
 
 @log
+@silent_ui
 def semantic_model_converter(
     workspace: Optional[str | UUID] = None,
     dark_mode: bool = False,
@@ -438,8 +440,6 @@ def semantic_model_converter(
             "The 'semantic_model_converter' function requires the 'anywidget' "
             "package. Install it with: pip install anywidget"
         ) from e
-
-    from IPython.display import display
 
     workspace_name, workspace_id = resolve_workspace_name_and_id(workspace)
     workspace_id = str(workspace_id)
@@ -605,7 +605,7 @@ def semantic_model_converter(
     widget.observe(_on_run, names=["run"])
 
     # The observer closure keeps the widget alive; returning it would render it twice.
-    display(widget)
+    display_widget(widget)
 
 
 _WIDGET_CSS = """

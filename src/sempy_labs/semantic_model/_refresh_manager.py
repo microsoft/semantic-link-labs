@@ -4,6 +4,7 @@ import warnings
 from typing import Any, Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 from sempy_labs._ui_components import (
     DARK_THEME_VARS as _UI_DARK_VARS,
     ICONS as _UI_ICONS,
@@ -1111,6 +1112,7 @@ def _refresh_manager_controller(widget, ids: dict):
 
 
 @log
+@silent_ui
 def refresh_manager(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -1143,7 +1145,6 @@ def refresh_manager(
             "Install it with: pip install anywidget"
         ) from exc
 
-    from IPython.display import display
     from sempy_labs._helper_functions import (
         resolve_dataset_name_and_id,
         resolve_workspace_name_and_id,
@@ -1206,4 +1207,4 @@ def refresh_manager(
         handle(dict(widget.pending_action or {}))
 
     widget.observe(on_run, names=["run"])
-    display(widget)
+    display_widget(widget)

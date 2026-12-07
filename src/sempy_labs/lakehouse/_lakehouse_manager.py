@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 from sempy_labs._ui_components import (
     ICONS as _UI_ICONS,
@@ -3094,6 +3095,7 @@ def _authorized_paths(paths: List[str], allowed: set) -> Tuple[List[str], List[s
 
 
 @log
+@silent_ui
 def lakehouse_manager(
     lakehouse: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -3138,7 +3140,6 @@ def lakehouse_manager(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._helper_functions import (
         resolve_lakehouse_name_and_id,
         resolve_workspace_name_and_id,
@@ -3821,4 +3822,4 @@ def lakehouse_manager(
             widget.action_done = change["new"]
 
     widget.observe(_on_action, names="action_trigger")
-    display(widget)
+    display_widget(widget)

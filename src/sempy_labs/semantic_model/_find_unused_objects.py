@@ -6,6 +6,7 @@ from uuid import UUID
 
 import pandas as pd
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 from sempy_labs._helper_functions import (
     resolve_workspace_name_and_id,
@@ -1032,6 +1033,7 @@ def _fuo_attach(
     return _on_run, follow_model
 
 
+@silent_ui
 def _render_find_unused_objects(
     dataset_name: str,
     dataset_id: str,
@@ -1051,8 +1053,6 @@ def _render_find_unused_objects(
             "package. Install it with: pip install anywidget (or call with "
             "visualize=False to get a pandas dataframe instead)."
         ) from e
-
-    from IPython.display import display
 
     FindUnusedObjectsWidget = type(
         "FindUnusedObjectsWidget",
@@ -1076,7 +1076,7 @@ def _render_find_unused_objects(
 
     # Keep the reference alive via the observer closure and display once. Do not
     # return the widget (that would render it a second time in Jupyter).
-    display(widget)
+    display_widget(widget)
 
 
 _WIDGET_CSS = """

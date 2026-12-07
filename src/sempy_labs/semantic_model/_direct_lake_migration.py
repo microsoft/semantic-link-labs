@@ -2,6 +2,7 @@ import re
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 # Source types offered by the migration wizard (mirrors the reference tool).
 _MIGRATION_SOURCE_TYPES = ["Lakehouse", "Warehouse"]
@@ -3359,6 +3360,7 @@ def _dl_migration_attach(
 
 
 @log
+@silent_ui
 def migrate_to_direct_lake(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -3414,7 +3416,6 @@ def migrate_to_direct_lake(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._helper_functions import (
         resolve_workspace_name_and_id,
         resolve_dataset_name_and_id,
@@ -3444,7 +3445,7 @@ def migrate_to_direct_lake(
     )
     widget.observe(on_run, names=["run"])
 
-    display(widget)
+    display_widget(widget)
 
 
 from sempy_labs._ui_components import (  # noqa: E402

@@ -341,7 +341,7 @@ def test_the_tree_reads_as_regular_text_and_files_use_a_file_icon():
 
 def test_pickers_are_seeded_before_display():
     source = _source()
-    after_display = source[source.index("display(widget)") :]
+    after_display = source[source.index("display_widget(widget)") :]
 
     assert "widget.available_workspaces =" not in after_display
     assert "widget.available_lakehouses =" not in after_display

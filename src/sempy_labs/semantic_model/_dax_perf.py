@@ -5,6 +5,7 @@ from sempy_labs._helper_functions import (
 )
 from typing import Optional, Tuple
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 from uuid import UUID
 import time
 import warnings
@@ -1910,6 +1911,7 @@ _FALLBACK_ERASER_ICON = (
 )
 
 
+@silent_ui
 def _visualize_dax_test(
     df: pd.DataFrame,
     total_duration: int,
@@ -1938,7 +1940,6 @@ def _visualize_dax_test(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._daxformatter import _format_dax
     from sempy_labs import _ui_components
     from sempy_labs._ui_components import (
@@ -13535,7 +13536,7 @@ export default { render };
             _ensure_trace, (model_ctx["dataset_id"], model_ctx["workspace_id"])
         )
 
-    display(widget)
+    display_widget(widget)
 
     # Backstop for trace teardown if the comm is closed without the JS
     # cleanup hook firing (e.g. kernel/cell disposal).

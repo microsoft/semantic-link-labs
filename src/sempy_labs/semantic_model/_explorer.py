@@ -14,6 +14,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 from sempy_labs.semantic_model._refresh_manager import (
     _WIDGET_CSS as _REFRESH_MANAGER_CSS,
     _WIDGET_JS as _REFRESH_MANAGER_JS,
@@ -24697,6 +24698,7 @@ class _PrefixedTraits:
 
 
 @log
+@silent_ui
 def semantic_explorer(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -24878,7 +24880,6 @@ def semantic_explorer(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._helper_functions import (
         resolve_lakehouse_name_and_id,
         resolve_workspace_name_and_id,
@@ -26039,4 +26040,4 @@ def semantic_explorer(
 
     # The widget reference is kept alive by the observer closure; it is not
     # returned so Jupyter does not render it a second time.
-    display(widget)
+    display_widget(widget)

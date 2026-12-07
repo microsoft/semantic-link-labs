@@ -1,6 +1,7 @@
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 _WIDGET_CSS = """
 .slls-pe {
@@ -1576,6 +1577,7 @@ def _list_perspective_datasets(workspace_id: str) -> list:
 
 
 @log
+@silent_ui
 def perspective_editor(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -1606,7 +1608,6 @@ def perspective_editor(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._helper_functions import resolve_workspace_name_and_id
     from sempy_labs.tom import connect_semantic_model
 
@@ -1886,4 +1887,4 @@ def perspective_editor(
     # Keep a reference on the widget so the Python-side observer is not garbage
     # collected after this function returns. We intentionally do NOT return the
     # widget to avoid Jupyter auto-displaying it a second time after `display()`.
-    display(widget)
+    display_widget(widget)

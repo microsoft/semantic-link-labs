@@ -1,6 +1,7 @@
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 _SOURCE_TYPES = [
     "Lakehouse",
@@ -4366,6 +4367,7 @@ def _list_source_tables(workspace_id, source_type, source_id, use_sql_endpoint=F
 
 
 @log
+@silent_ui
 def direct_lake_manager(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -4404,7 +4406,6 @@ def direct_lake_manager(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._helper_functions import (
         resolve_workspace_name_and_id,
         resolve_dataset_name_and_id,
@@ -5344,4 +5345,4 @@ def direct_lake_manager(
 
     # Keep a reference on the widget so the Python-side observer is not garbage
     # collected after this function returns.
-    display(widget)
+    display_widget(widget)
