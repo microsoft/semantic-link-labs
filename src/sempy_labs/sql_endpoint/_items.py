@@ -8,6 +8,7 @@ from sempy_labs._helper_functions import (
     resolve_item_name_and_id,
     _update_dataframe_datatypes,
     resolve_workspace_id,
+    resolve_item_id,
 )
 import sempy_labs._icons as icons
 from sempy._utils._log import log
@@ -219,3 +220,284 @@ def refresh_sql_endpoint_metadata(
         )
 
     return df
+
+
+def _metadata_sync_dataframe(
+    item_fields: dict, table_rows: list[dict], columns: dict
+) -> pd.DataFrame:
+    """
+    Builds a dataframe with one row per table, repeating the item-level fields on each row.
+    If there are no tables, a single row containing only the item-level fields is returned.
+    """
+
+    rows = [{**item_fields, **t} for t in table_rows] or [item_fields]
+    df = pd.DataFrame(rows, columns=list(columns.keys()))
+
+    for column, data_type in columns.items():
+        if data_type == "datetime":
+            # Timestamp precision varies per row, so inferring a single format can produce NaT.
+            df[column] = pd.to_datetime(df[column], format="ISO8601", errors="coerce")
+        elif data_type == "int":
+            df[column] = df[column].astype("Int64")
+
+    return df
+
+
+def _table_error_fields(table: dict) -> dict:
+
+    error = table.get("error") or {}
+    return {
+        "Error Code": error.get("errorCode"),
+        "Error Message": error.get("message"),
+    }
+
+
+@log
+def get_sql_endpoint_metadata_sync_migration_status(
+    sql_endpoint: str | UUID,
+    workspace: Optional[str | UUID] = None,
+) -> pd.DataFrame:
+    """
+    Gets the metadata sync migration status of the specified SQL analytics endpoint.
+
+    Returns the current synchronization architecture version, the direction of any migration in progress,
+    and the results of the most recent completed migration attempt.
+
+    Metadata sync migration is currently in preview.
+
+    This is a wrapper function for the following API: `Items - Get Sql Endpoint Metadata Sync Migration Status <https://learn.microsoft.com/rest/api/fabric/sqlendpoint/items/get-sql-endpoint-metadata-sync-migration-status>`_.
+
+    Service Principal Authentication is supported (see `here <https://github.com/microsoft/semantic-link-labs/blob/main/notebooks/Service%20Principal.ipynb>`_ for examples).
+
+    Parameters
+    ----------
+    sql_endpoint : str | uuid.UUID
+        The name or ID of the SQL analytics endpoint.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A pandas dataframe showing the metadata sync migration status of the SQL analytics endpoint.
+        There is one row per table that failed in the most recent completed migration attempt; the
+        endpoint-level columns are repeated on each row. If no tables failed, a single row is returned
+        with empty table columns.
+    """
+
+    workspace_id = resolve_workspace_id(workspace)
+    sql_endpoint_id = resolve_item_id(
+        item=sql_endpoint, type="SQLEndpoint", workspace=workspace_id
+    )
+
+    result = _base_api(
+        request=f"/v1/workspaces/{workspace_id}/sqlEndpoints/{sql_endpoint_id}/metadataSyncMigrationStatus",
+        client="fabric_sp",
+    ).json()
+
+    columns = {
+        "Sync Architecture Version": "string",
+        "Migration Direction": "string",
+        "Last Migration Status": "string",
+        "Last Migration Source Version": "string",
+        "Last Migration Target Version": "string",
+        "Last Migration Completed Time": "datetime",
+        "Schema Name": "string",
+        "Table Name": "string",
+        "Error Code": "string",
+        "Error Message": "string",
+    }
+
+    last_attempt = result.get("lastMigrationAttempt") or {}
+    item_fields = {
+        "Sync Architecture Version": result.get("syncArchitectureVersion"),
+        "Migration Direction": result.get("itemMigrationDirection"),
+        "Last Migration Status": last_attempt.get("itemMigrationStatus"),
+        "Last Migration Source Version": last_attempt.get(
+            "sourceSyncArchitectureVersion"
+        ),
+        "Last Migration Target Version": last_attempt.get(
+            "targetSyncArchitectureVersion"
+        ),
+        "Last Migration Completed Time": last_attempt.get("completedDateTime"),
+    }
+    table_rows = [
+        {
+            "Schema Name": t.get("schema"),
+            "Table Name": t.get("tableName"),
+            **_table_error_fields(t),
+        }
+        for t in result.get("tableFailures") or []
+    ]
+
+    return _metadata_sync_dataframe(item_fields, table_rows, columns)
+
+
+@log
+def preflight_sql_endpoint_metadata_sync_upgrade(
+    sql_endpoint: str | UUID,
+    workspace: Optional[str | UUID] = None,
+) -> pd.DataFrame:
+    """
+    Assesses the specified SQL analytics endpoint for a metadata sync upgrade.
+
+    Runs a readiness assessment without converting any table and returns blocking issues and table eligibility counts.
+
+    Metadata sync migration is currently in preview.
+
+    This is a wrapper function for the following API: `Items - Preflight Sql Endpoint Metadata Sync Upgrade <https://learn.microsoft.com/rest/api/fabric/sqlendpoint/items/preflight-sql-endpoint-metadata-sync-upgrade>`_.
+
+    Service Principal Authentication is supported (see `here <https://github.com/microsoft/semantic-link-labs/blob/main/notebooks/Service%20Principal.ipynb>`_ for examples).
+
+    Parameters
+    ----------
+    sql_endpoint : str | uuid.UUID
+        The name or ID of the SQL analytics endpoint.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A pandas dataframe showing the result of the metadata sync upgrade assessment.
+        There is one row per blocked table; the table eligibility counts are repeated on each row.
+        If there are no blockers, a single row is returned with empty table columns.
+    """
+
+    workspace_name, workspace_id = resolve_workspace_name_and_id(workspace)
+    sql_endpoint_name, sql_endpoint_id = resolve_item_name_and_id(
+        item=sql_endpoint, type="SQLEndpoint", workspace=workspace_id
+    )
+
+    result = _base_api(
+        request=f"/v1/workspaces/{workspace_id}/sqlEndpoints/{sql_endpoint_id}/preflightMetadataSyncUpgrade",
+        method="post",
+        client="fabric_sp",
+        status_codes=[200, 202],
+        lro_return_json=True,
+    )
+
+    columns = {
+        "Evaluated Table Count": "int",
+        "Eligible Table Count": "int",
+        "Schema Name": "string",
+        "Table Name": "string",
+        "Corrective Action": "string",
+    }
+
+    item_fields = {
+        "Evaluated Table Count": result.get("evaluatedTableCount"),
+        "Eligible Table Count": result.get("eligibleTableCount"),
+    }
+    blockers = result.get("blockers") or []
+    table_rows = [
+        {
+            "Schema Name": b.get("schema"),
+            "Table Name": b.get("tableName"),
+            "Corrective Action": b.get("correctiveAction"),
+        }
+        for b in blockers
+    ]
+
+    printout = f"The metadata sync upgrade assessment of the '{sql_endpoint_name}' SQL analytics endpoint within the '{workspace_name}' workspace"
+    if blockers:
+        print(
+            f"{icons.yellow_dot} {printout} found {len(blockers)} blocking issue(s). {item_fields['Eligible Table Count']} of {item_fields['Evaluated Table Count']} tables are eligible to upgrade."
+        )
+    else:
+        print(
+            f"{icons.green_dot} {printout} found no blocking issues. {item_fields['Eligible Table Count']} of {item_fields['Evaluated Table Count']} tables are eligible to upgrade."
+        )
+
+    return _metadata_sync_dataframe(item_fields, table_rows, columns)
+
+
+@log
+def upgrade_sql_endpoint_metadata_sync(
+    sql_endpoint: str | UUID,
+    workspace: Optional[str | UUID] = None,
+) -> pd.DataFrame:
+    """
+    Upgrades metadata sync for the specified SQL analytics endpoint.
+
+    Migrates the endpoint's tables from the v1 regular-table architecture to the v2 external-table architecture.
+    Repeated invocations reattempt only tables that have not reached v2.
+
+    Metadata sync migration is currently in preview. Use :func:`preflight_sql_endpoint_metadata_sync_upgrade` to assess
+    the SQL analytics endpoint before upgrading.
+
+    This is a wrapper function for the following API: `Items - Upgrade Sql Endpoint Metadata Sync <https://learn.microsoft.com/rest/api/fabric/sqlendpoint/items/upgrade-sql-endpoint-metadata-sync>`_.
+
+    Service Principal Authentication is supported (see `here <https://github.com/microsoft/semantic-link-labs/blob/main/notebooks/Service%20Principal.ipynb>`_ for examples).
+
+    Parameters
+    ----------
+    sql_endpoint : str | uuid.UUID
+        The name or ID of the SQL analytics endpoint.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A pandas dataframe showing the result of the metadata sync upgrade.
+        There is one row per table on the endpoint; the endpoint-level columns are repeated on each row.
+        If the endpoint has no tables, a single row is returned with empty table columns.
+    """
+
+    workspace_name, workspace_id = resolve_workspace_name_and_id(workspace)
+    sql_endpoint_name, sql_endpoint_id = resolve_item_name_and_id(
+        item=sql_endpoint, type="SQLEndpoint", workspace=workspace_id
+    )
+
+    result = _base_api(
+        request=f"/v1/workspaces/{workspace_id}/sqlEndpoints/{sql_endpoint_id}/upgradeMetadataSync",
+        method="post",
+        client="fabric_sp",
+        status_codes=[200, 202],
+        lro_return_json=True,
+    )
+
+    columns = {
+        "Sync Architecture Version": "string",
+        "Migration Status": "string",
+        "Schema Name": "string",
+        "Table Name": "string",
+        "Table Sync Architecture Version": "string",
+        "Last Successful Sync Time": "datetime",
+        "Error Code": "string",
+        "Error Message": "string",
+    }
+
+    status = result.get("itemMigrationStatus")
+    item_fields = {
+        "Sync Architecture Version": result.get("syncArchitectureVersion"),
+        "Migration Status": status,
+    }
+    table_rows = [
+        {
+            "Schema Name": t.get("schema"),
+            "Table Name": t.get("tableName"),
+            "Table Sync Architecture Version": t.get("syncArchitectureVersion"),
+            "Last Successful Sync Time": t.get("lastSuccessfulSyncDateTime"),
+            **_table_error_fields(t),
+        }
+        for t in result.get("tableStatuses") or []
+    ]
+
+    dot = {
+        "Succeeded": icons.green_dot,
+        "PartiallySucceeded": icons.yellow_dot,
+        "Failed": icons.red_dot,
+    }.get(status, icons.info)
+    print(
+        f"{dot} The metadata sync upgrade of the '{sql_endpoint_name}' SQL analytics endpoint within the '{workspace_name}' workspace completed with status '{status}'."
+    )
+
+    return _metadata_sync_dataframe(item_fields, table_rows, columns)
