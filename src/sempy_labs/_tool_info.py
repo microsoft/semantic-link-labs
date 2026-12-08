@@ -10,13 +10,68 @@ module holds it for everything else:
 - subtools, keyed by ``"<tool key>.<context>.<window title>"``; e.g. the
   Semantic Explorer's Tools menu entries are ``"semantic_explorer.model.<label>"``
   (semantic model editor) and ``"semantic_explorer.view.<label>"`` (semantic
-  view editor), and the explorer shows each one's info in the window it opens.
+  view editor), and the explorer shows each one's info in the window it opens;
+- the Semantic Explorer's editors, ``"semantic_explorer.model"`` and
+  ``"semantic_explorer.view"``, whose info its header shows while one is open.
 
 Keep the content accurate: whenever a tool's or subtool's features are added
 or changed, update its entry in the same change.
 """
 
 TOOL_INFO: dict = {
+    # ------------------------------------------------------------------
+    # Semantic Explorer - the editors (the header's info button, shown
+    # while the semantic model editor or the semantic view editor is open)
+    # ------------------------------------------------------------------
+    "semantic_explorer.model": {
+        "name": "Semantic model editor",
+        "description": "Explore, document and edit a semantic model in one place.",
+        "does": (
+            "Browse the whole model in one tree - tables, columns, measures, hierarchies, "
+            "partitions, relationships, roles, perspectives, expressions, functions and cultures.",
+            "Inspect any object's properties, DAX and Power Query (M), annotations, translations "
+            "and perspective membership.",
+            "Edit in read-write mode: rename, hide, change data types, formatting and "
+            "expressions, with Format DAX and undo / redo.",
+            "Add, duplicate and delete objects; renames automatically update the DAX expressions "
+            "which reference them.",
+            "Stage changes, review them in the change history and apply them to the model on Save.",
+            "View an object's TMDL, its dependencies and the model's errors.",
+            "Open analysis and management tools from the Tools menu - best practice analyzer, "
+            "Vertipaq analyzer, refresh, security, translations, lineage, backup and more.",
+        ),
+        "when": (
+            "Get oriented in an unfamiliar model and see how objects depend on each other.",
+            "Document and clean up measures, folders and metadata.",
+            "Fix objects which are in an error state.",
+        ),
+    },
+    "semantic_explorer.view": {
+        "name": "Semantic view editor",
+        "description": "Explore and edit a lakehouse semantic view: the YAML definitions in its "
+        "Context/Semantic Views folder.",
+        "does": (
+            "Browse the view's datasets, columns, relationships and metrics in one tree, "
+            "optionally filtered by YAML file.",
+            "View the YAML files behind the view and, once it is published, the generated TMDL.",
+            "Edit in edit mode: add, edit, rename, delete and move datasets, relationships and "
+            "metrics between YAML files, with undo / redo; renames update the references to them.",
+            "Format the DAX of every metric at once with DAX Formatter.",
+            "Save the changes to the YAML files, or save and publish the view as a semantic model.",
+            "Check the view and its pending changes for problems - missing source tables, "
+            "duplicate names, missing properties and invalid YAML.",
+            "Combine semantic views: add a blank YAML file or an existing semantic view (moved in "
+            "or added as a OneLake shortcut), and remove YAML files from a combined view.",
+            "Link source tables missing from the lakehouse with OneLake shortcuts.",
+            "Open the relationship diagram, semantic view eligibility, add from semantic model "
+            "and lakehouse manager from the Tools menu.",
+        ),
+        "when": (
+            "Build or extend a semantic view from lakehouse tables.",
+            "Combine several semantic views into one published semantic model.",
+            "Review and fix a semantic view's problems before publishing it.",
+        ),
+    },
     # ------------------------------------------------------------------
     # Semantic Explorer - Tools menu (semantic model)
     # ------------------------------------------------------------------

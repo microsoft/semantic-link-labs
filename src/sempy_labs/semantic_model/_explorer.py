@@ -723,6 +723,11 @@ pre.slls-sx-dialect {
     box-shadow: var(--ui-shadow-lg); overflow: hidden;
 }
 .slls-sx-modal.wide { width: min(1100px, 100%); height: 100%; }
+/* Add a YAML file: wide and tall enough for the pickers' lists to open inside it. */
+.slls-sx-modal.slls-sx-addvf { width: min(900px, 100%); }
+.slls-sx-modal.slls-sx-addvf.existing { height: min(620px, 100%); }
+.slls-sx-addvf-how { margin-top: 12px; }
+.slls-sx-addvf-how .slls-sx-seg { align-self: flex-start; }
 .slls-sx-modal-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--ui-border); }
 .slls-sx-modal-head svg { width: 16px; height: 16px; }
 .slls-sx-modal-title { font-size: 14px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3206,7 +3211,15 @@ function render({ model, el }) {
     // ------------------------------------------------------------------
     // Header
     // ------------------------------------------------------------------
-    const infoBtn = sllsToolInfoButton(root, SLLS_TOOL_INFO);
+    // The info of the open editor (see sempy_labs._tool_info), shown only
+    // while the semantic model editor or the semantic view editor is open.
+    const infoBtn = h("button", "sl-info-btn");
+    infoBtn.type = "button";
+    infoBtn.title = "About this tool";
+    infoBtn.setAttribute("aria-label", infoBtn.title);
+    infoBtn.innerHTML = SLLS_INFO_ICON;
+    infoBtn.addEventListener("click", () => sllsShowToolInfo(root, SUBTOOL_INFO[viewOpen() ? "view" : "model"]));
+    function editorInfoBtn() { return !pickerOpen && (viewOpen() || loaded()) ? [infoBtn] : []; }
     const fsBtn = h("button", "sl-theme-btn");
     fsBtn.type = "button";
     sllsSetupFullscreen(root, fsBtn, "slls-sx-fs", ICON.fullscreen, ICON.fullscreen_exit);
@@ -3262,7 +3275,7 @@ function render({ model, el }) {
         if (viewOpen()) {
             if (!pickerOpen) renderViewHeaderControls();
             header.appendChild(h("div", "slls-sx-head-spacer"));
-            header.append(keepAliveSwitch(), infoBtn, fsBtn, themeBtn);
+            header.append(keepAliveSwitch(), ...editorInfoBtn(), fsBtn, themeBtn);
             return;
         }
         const busy = model.get("busy") || "";
@@ -3314,7 +3327,7 @@ function render({ model, el }) {
             header.appendChild(errBtn);
         }
         header.appendChild(h("div", "slls-sx-head-spacer"));
-        header.append(keepAliveSwitch(), infoBtn, fsBtn, themeBtn);
+        header.append(keepAliveSwitch(), ...editorInfoBtn(), fsBtn, themeBtn);
     }
 
     // ------------------------------------------------------------------
@@ -3610,6 +3623,12 @@ function render({ model, el }) {
         });
     }
     function viewListKey() { return viewWs + "/" + viewLh; }
+    // A semantic view (from list_views) as a picker option: a view combined
+    // into another is indented under it, and a shortcut has the link icon.
+    function viewOption(v) {
+        return { value: v.name, label: v.name.split("/").join(" / "), short: v.name.split("/").pop(), depth: v.depth || 0,
+            icon: v.shortcut ? ICON.link : "", iconTitle: v.shortcut ? "OneLake shortcut" : "" };
+    }
     function loadViews(force) {
         if (!viewWs || !viewLh || (!force && viewList.key === viewListKey())) return;
         const key = viewListKey();
@@ -3729,8 +3748,7 @@ function render({ model, el }) {
                 onChange: (o) => { viewPick = o.value; viewError = null; renderPicker(); },
             });
             // Views combined into another follow it, indented by depth.
-            vSel.setOptions(viewList.items.map((v) => ({ value: v.name, label: v.name.split("/").join(" / "),
-                short: v.name.split("/").pop(), depth: v.depth || 0 })), viewPick);
+            vSel.setOptions(viewList.items.map(viewOption), viewPick);
             vSel.setDisabled(!viewLh || busy);
             row.appendChild(pickerField("Semantic view", vSel.el));
             card.append(row, note, err);
@@ -4384,12 +4402,12 @@ function render({ model, el }) {
     // are discarded first.
     // Adds a YAML file to the view: a blank one (a semantic view of its own),
     // or an existing semantic view's folder (moved here from this lakehouse,
-    // a OneLake shortcut to it from another one). A view with one YAML file
-    // becomes a combined view: its folder is renamed to the combined view's
-    // name and its YAML file moves into a subfolder named after the view, so
-    // each YAML file is in its own folder. The lakehouse is changed right
-    // away, so staged changes are discarded first; adding a view is followed
-    // by a check of the sources.
+    // or a OneLake shortcut to it, the only way from another one). A view
+    // with one YAML file becomes a combined view: its folder is renamed to
+    // the combined view's name and its YAML file moves into a subfolder named
+    // after the view, so each YAML file is in its own folder. The lakehouse
+    // is changed right away, so staged changes are discarded first; adding a
+    // view is followed by a check of the sources.
     function openAddViewFile() {
         if (vSaving || model.get("busy") || viewData.view.shortcut || vParent()) return;
         if (viewPendingCount()) {
@@ -4408,6 +4426,7 @@ function render({ model, el }) {
         const files = viewYamlFiles();
         const combined = !(files.length === 1 && !files[0].includes("/"));
         const m = modal("Add a YAML file", "file");
+        m.box.classList.add("slls-sx-addvf");
         let mode = "blank";
         const segHost = h("div", "");
         segHost.style.marginBottom = "12px";
@@ -4423,8 +4442,8 @@ function render({ model, el }) {
         nameInput.placeholder = "e.g. finance";
         nameInput.setAttribute("aria-label", "New semantic view name");
         blankRow.appendChild(pickerField("Semantic view name", nameInput));
-        // An existing semantic view.
-        let srcWs = view.workspace_id, srcLh = view.lakehouse_id, srcView = "";
+        // An existing semantic view, moved here or added as a shortcut.
+        let srcWs = view.workspace_id, srcLh = view.lakehouse_id, srcView = "", how = "move";
         let lhState = { ws: null, items: [], loading: false, error: "" };
         let vwState = { key: null, items: [], loading: false, error: "" };
         const existingRow = h("div", "slls-sx-picker-row three");
@@ -4457,14 +4476,22 @@ function render({ model, el }) {
             const key = `${srcWs}/${srcLh}`;
             if (!srcWs || !srcLh || vwState.key === key) return;
             vwState = { key, items: [], loading: true, error: "" };
-            request("list_views", { workspace_id: srcWs, lakehouse_id: srcLh }, (res) => {
+            request("list_views", { workspace_id: srcWs, lakehouse_id: srcLh, nested: true }, (res) => {
                 if (vwState.key !== key) return;
                 vwState = { key, items: res.ok ? (res.data.items || []) : [], loading: false, error: res.ok ? "" : (res.error || "The semantic views could not be listed.") };
                 refresh();
             });
         };
         const sameLakehouse = () => srcLh === view.lakehouse_id;
-        const views = () => vwState.items.filter((v) => !(sameLakehouse() && v.name === view.name));
+        // This view and the views combined into it can't be added to it.
+        const views = () => vwState.items.filter((v) => !(sameLakehouse() && (v.name === view.name || v.name.startsWith(view.name + "/"))));
+        const srcItem = () => vwState.items.find((v) => v.name === srcView);
+        // Only a view of this lakehouse which isn't (in) a shortcut can be moved.
+        const canMove = () => sameLakehouse() && !(srcItem() && srcItem().shortcut);
+        const asShortcut = () => how === "shortcut" || !canMove();
+        // The folder the added view goes to: named after its own folder.
+        const leaf = () => srcView.split("/").pop();
+        const howRow = h("div", "slls-sx-picker-row slls-sx-addvf-how");
         let comboInput = null;
         const comboRow = h("div", "slls-sx-picker-row");
         if (!combined) {
@@ -4477,7 +4504,7 @@ function render({ model, el }) {
         const note = h("div", "slls-sx-picker-note");
         const err = h("div", "slls-sx-picker-error");
         err.style.display = "none";
-        m.body.append(segHost, intro, blankRow, existingRow, comboRow, note, err);
+        m.body.append(segHost, intro, blankRow, existingRow, howRow, comboRow, note, err);
         const foot = h("div", "slls-sx-modal-foot");
         let adding = false;
         const done = (res, onAdded) => {
@@ -4509,7 +4536,7 @@ function render({ model, el }) {
                 }));
                 return;
             }
-            request("add_view_folder", { workspace_id: srcWs, lakehouse_id: srcLh, view: srcView, combined_name }, (res) => done(res, () => {
+            request("add_view_folder", { workspace_id: srcWs, lakehouse_id: srcLh, view: srcView, combined_name, shortcut: asShortcut() }, (res) => done(res, () => {
                 // Check the added view's datasets: missing source tables can
                 // be linked from the lakehouse it comes from.
                 runViewCheck(() => {
@@ -4528,8 +4555,10 @@ function render({ model, el }) {
             segHost.appendChild(segmented("What to add", [["blank", "Blank YAML file"], ["existing", "Existing semantic view"]], mode, adding,
                 (id) => { mode = id; err.style.display = "none"; refresh(); if (id === "blank") nameInput.focus(); }));
             const existing = mode === "existing";
+            m.box.classList.toggle("existing", existing);
             blankRow.style.display = existing ? "none" : "";
             existingRow.style.display = existing ? "" : "none";
+            howRow.style.display = existing ? "" : "none";
             const combo = comboInput ? comboInput.value.trim() : view.name;
             const comboBad = !!combo && invalid(combo);
             if (comboInput) comboInput.classList.toggle("invalid", comboBad);
@@ -4567,19 +4596,35 @@ function render({ model, el }) {
                 lhSel.setOptions(lhState.items.map((l) => ({ value: l.id, label: l.name })), srcLh);
                 lhSel.setDisabled(!srcWs || adding);
                 viewSel.setEmptyLabel(!srcLh ? "Select a lakehouse first\u2026" : vwState.loading ? "Loading semantic views\u2026" : (vwState.error || "No other semantic views in this lakehouse"));
-                viewSel.setOptions(views().map((v) => ({ value: v.name, label: v.shortcut ? `${v.name} (shortcut)` : v.name })), srcView);
+                // As in the semantic view picker: views combined into another
+                // follow it, indented by depth; shortcuts have the link icon.
+                viewSel.setOptions(views().map(viewOption), srcView);
                 viewSel.setDisabled(!srcLh || adding);
+                clear(howRow);
+                const howSeg = segmented("Add as", [["move", "Move here"], ["shortcut", "Shortcut"]], asShortcut() ? "shortcut" : "move", adding,
+                    (id) => { how = id; err.style.display = "none"; refresh(); });
+                const moveBtn = howSeg.querySelector("button");
+                if (!canMove()) {
+                    moveBtn.disabled = true;
+                    moveBtn.title = sameLakehouse() ? "A semantic view which is (in) a shortcut can\u2019t be moved."
+                        : "Only a semantic view of this lakehouse can be moved here.";
+                }
+                howRow.appendChild(pickerField("Add as", howSeg));
                 ready = ready && !!srcView;
                 const ws = workspaces.find((w) => w.id === srcWs), lh = lhState.items.find((l) => l.id === srcLh);
-                const where = `${lh ? lh.name : "the lakehouse"} (${ws ? ws.name : "the workspace"})`;
-                text = !srcView ? "Choose the semantic view (its folder in Context/Semantic Views) to add to this view."
-                    : sameLakehouse()
-                        ? `Moves Context/Semantic Views/${srcView} to Context/Semantic Views/${combo || view.name}/${srcView}: it becomes part of this view `
-                            + "and is no longer a semantic view of its own." + renameText + nestText + publishedText
-                        : `Creates a OneLake shortcut Context/Semantic Views/${combo || view.name}/${srcView} to the \u201c${srcView}\u201d semantic view in ${where}. `
-                            + "Its YAML files are read-only here; source tables missing from this lakehouse can be linked afterwards." + renameText + nestText + publishedText;
+                const where = sameLakehouse() ? "this lakehouse" : `${lh ? lh.name : "the lakehouse"} (${ws ? ws.name : "the workspace"})`;
+                const dest = `Context/Semantic Views/${combo || view.name}/${leaf()}`;
+                const parent = srcView.includes("/") ? srcView.split("/")[0] : "";
+                text = !srcView ? "Choose the semantic view (its folder in Context/Semantic Views) to add to this view, and whether to move it here or add a shortcut to it."
+                    : !asShortcut()
+                        ? `Moves Context/Semantic Views/${srcView} to ${dest}: it becomes part of this view `
+                            + (parent ? `and is no longer part of the \u201c${parent}\u201d combined view.` : "and is no longer a semantic view of its own.")
+                            + renameText + nestText + publishedText
+                        : `Creates a OneLake shortcut ${dest} to the folder of the \u201c${srcView}\u201d semantic view in ${where}, which stays as it is. `
+                            + "Its YAML files are read-only here" + (sameLakehouse() ? "." : "; source tables missing from this lakehouse can be linked afterwards.")
+                            + renameText + nestText + publishedText;
                 if (!combo) text = "Enter the combined view\u2019s name.";
-                else if (nestClash(srcView)) { ready = false; text = clashText; }
+                else if (nestClash(leaf())) { ready = false; text = clashText; }
             }
             note.classList.toggle("error", bad);
             note.textContent = bad ? "A name can\u2019t contain \\ / : * ? \" < > | # % or end with a period." : text;
@@ -20694,13 +20739,44 @@ def _in_shortcut(path: str, shortcuts: List[str]) -> bool:
     return any(path == sc or path.startswith(sc + "/") for sc in shortcuts)
 
 
-def _onelake_read(workspace_id: str, item_id: str, path: str) -> str:
+def _onelake_read(workspace_id: str, item_id: str, path: str, _hops: int = 0) -> str:
     response = _onelake_request("GET", workspace_id, f"{item_id}/{path}")
+    if response.status_code == 404 and _hops < 3:
+        # A file in a OneLake shortcut can be listed through it but not yet
+        # read for a while after the shortcut is created (HTTP 404): it is
+        # read from the shortcut's target instead.
+        target = _shortcut_target(workspace_id, item_id, path)
+        if target is not None:
+            try:
+                return _onelake_read(*target, _hops=_hops + 1)
+            except ValueError:
+                pass
     if response.status_code != 200:
         _onelake_raise(response, f"read '{path}'")
     # Files written on Windows use CRLF; the explorer works with LF.
     text = response.content.decode("utf-8-sig", errors="replace")
     return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _shortcut_target(
+    workspace_id: str, item_id: str, path: str
+) -> Optional[Tuple[str, str, str]]:
+    """Where ``path`` is in the target of the OneLake shortcut it is in, as
+    (workspace id, item id, path); None when it isn't in a OneLake shortcut."""
+
+    details = _onelake_shortcut_details(workspace_id, item_id)
+    shortcut = _innermost_shortcut(path, details)
+    target = details.get(shortcut) if shortcut else None
+    if (
+        not target
+        or target.get("type") != "OneLake"
+        or not target.get("workspace_id")
+        or not target.get("item_id")
+    ):
+        return None
+    rest = path[len(shortcut) :]
+    base = target.get("path", "").strip("/")
+    return target["workspace_id"], target["item_id"], (base + rest).strip("/")
 
 
 def _onelake_create_directory(workspace_id: str, item_id: str, path: str) -> None:
@@ -21108,22 +21184,29 @@ def _plan_view_import(
     source_lakehouse_id: str,
     source_view: str,
     combined_name: str = "",
+    as_shortcut: bool = False,
 ) -> Tuple[str, bool, Optional[str]]:
     """Checks that an existing semantic view (``source_view`` in the source
-    lakehouse) can be added to a view, as a subfolder named after it: moved
-    there when it is in the same lakehouse, a OneLake shortcut to it otherwise.
-    Returns the view's folder name afterwards (see :func:`_combined_view_name`),
-    whether the source view is moved and the view's current YAML file which
-    moves into its own folder (see :func:`_yaml_to_nest`)."""
+    lakehouse, possibly a view nested in a combined view, e.g. 'sales/finance')
+    can be added to a view, as a subfolder named after it (its folder's name):
+    moved there when it is in the same lakehouse (unless ``as_shortcut``), a
+    OneLake shortcut to it otherwise. Returns the view's folder name afterwards
+    (see :func:`_combined_view_name`), whether the source view is moved and the
+    view's current YAML file which moves into its own folder (see
+    :func:`_yaml_to_nest`)."""
 
     source_view = str(source_view or "").strip()
     if not source_workspace_id or not source_lakehouse_id or not source_view:
         raise ValueError(
             "Select the workspace, the lakehouse and the semantic view to add."
         )
+    if any(part in ("", ".", "..") for part in source_view.split("/")):
+        raise ValueError(f"'{source_view}' isn't a valid semantic view.")
+    added = source_view.rsplit("/", 1)[-1]
     same = source_lakehouse_id == lakehouse_id
-    if same and source_view == view_name:
+    if same and (source_view == view_name or source_view.startswith(view_name + "/")):
         raise ValueError("A semantic view can't be added to itself.")
+    move = same and not as_shortcut
     folder = f"{_VIEWS_FOLDER}/{view_name}"
     shortcuts = _onelake_shortcuts(workspace_id, lakehouse_id)
     if _in_shortcut(folder, shortcuts):
@@ -21140,9 +21223,9 @@ def _plan_view_import(
         1 for p in listing if not p["is_dir"] and p["path"].endswith(".yaml")
     )
     taken = {_relative_path(p["path"], folder).split("/")[0].lower() for p in listing}
-    if source_view.lower() in taken:
+    if added.lower() in taken:
         raise ValueError(
-            f"The view already has a '{source_view}' folder or file; the added view "
+            f"The view already has a '{added}' folder or file; the added view "
             "would go there."
         )
     source_folder = f"{_VIEWS_FOLDER}/{source_view}"
@@ -21162,19 +21245,19 @@ def _plan_view_import(
             f"{'s' if source_yaml != 1 else ''}) would exceed the limit of "
             f"{_VIEW_MAX_FILES} .yaml files in a view."
         )
-    if same and (
+    if move and (
         _in_shortcut(source_folder, shortcuts) or any(p.get("shortcut") for p in source)
     ):
         raise ValueError(
             f"The '{source_view}' semantic view is or contains a shortcut, so it can't "
-            "be moved; add it from the lakehouse it comes from instead."
+            "be moved; add it as a shortcut instead."
         )
     target = _combined_view_name(
         workspace_id, lakehouse_id, view_name, listing, combined_name
     )
     nest = _yaml_to_nest(listing, folder)
-    _check_nest_folder(nest, view_name, source_view)
-    return target, same, nest
+    _check_nest_folder(nest, view_name, added)
+    return target, move, nest
 
 
 def _create_folder_shortcut(
@@ -24879,10 +24962,11 @@ def semantic_explorer(
     staged with undo / redo and written to the YAML files only on Save. Comments
     in the YAML files are kept when the ruamel.yaml package is installed. A YAML
     file (a semantic view of its own, in a subfolder named after it) can be
-    added to a view, blank or an existing semantic view from any workspace and
-    lakehouse (moved into the view from the same lakehouse, a OneLake shortcut
-    to its folder otherwise, after which the sources are checked); a view with
-    a single YAML file then becomes a combined
+    added to a view, blank or an existing semantic view (including one nested
+    in a combined view) from any workspace and lakehouse (moved into the view
+    from the same lakehouse, or added there as a OneLake shortcut to its
+    folder; always a shortcut from another lakehouse; the sources are checked
+    afterwards); a view with a single YAML file then becomes a combined
     view, and its folder is renamed to the combined view's name. A YAML file
     can be removed from a combined view: it moves to a folder of its own in
     Context/Semantic Views (nothing there is overwritten). Deleting a dataset
@@ -25413,7 +25497,11 @@ def semantic_explorer(
                     source_lh,
                     source_view,
                     str(data.get("combined_name") or ""),
+                    as_shortcut=bool(data.get("shortcut")),
                 )
+                # A view nested in a combined view (e.g. 'sales/finance') is
+                # added as a folder named after it ('finance').
+                added = source_view.rsplit("/", 1)[-1]
                 if target != view_name:
                     _onelake_rename(
                         workspace_id,
@@ -25432,14 +25520,14 @@ def semantic_explorer(
                             workspace_id,
                             lakehouse_id,
                             f"{_VIEWS_FOLDER}/{source_view}",
-                            f"{_VIEWS_FOLDER}/{target}/{source_view}",
+                            f"{_VIEWS_FOLDER}/{target}/{added}",
                         )
                     else:
                         _create_folder_shortcut(
                             workspace_id,
                             lakehouse_id,
                             f"{_VIEWS_FOLDER}/{target}",
-                            source_view,
+                            added,
                             source_ws,
                             source_lh,
                             f"{_VIEWS_FOLDER}/{source_view}",
@@ -25456,7 +25544,7 @@ def semantic_explorer(
                 _reply(
                     data,
                     True,
-                    {"view": target, "folder": source_view, "moved": move},
+                    {"view": target, "folder": added, "moved": move},
                 )
                 return
             if action == "remove_view_file":

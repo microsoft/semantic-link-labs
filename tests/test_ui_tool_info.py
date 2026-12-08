@@ -99,6 +99,18 @@ def json_str(value: str) -> str:
     return '"' + value + '"'
 
 
+def test_the_explorer_editors_have_their_own_info():
+    # The header's info button shows the open editor's entry (by key).
+    model, view = (
+        TOOL_INFO["semantic_explorer.model"],
+        TOOL_INFO["semantic_explorer.view"],
+    )
+
+    assert model["name"] == "Semantic model editor"
+    assert view["name"] == "Semantic view editor"
+    assert model["does"] != view["does"]
+
+
 def test_the_header_renders_the_info_button_before_full_screen_and_theme():
     html = render_header_html(
         "T", theme_btn_id="t", fullscreen_btn_id="f", info_btn_id="i"

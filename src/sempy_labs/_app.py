@@ -46,6 +46,9 @@ _TOOLS: tuple = (
             "Open or create a lakehouse semantic view, browse and edit its "
             "datasets, relationships and metrics, and view the YAML and "
             "published TMDL behind it.",
+            "Combine semantic views by adding YAML files to a view: a blank "
+            "one, or an existing semantic view (including one nested in a "
+            "combined view) moved in or added as a OneLake shortcut.",
             "Open analysis and management tools from the Tools menu - best "
             "practice analyzer, Vertipaq analyzer, refresh, security, "
             "translations, lineage, backup and more - on the open model or view.",

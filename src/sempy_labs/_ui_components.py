@@ -1601,6 +1601,12 @@ SEARCH_SELECT_CSS: str = """\
 .slls-ss-opt:hover, .slls-ss-opt.slls-ss-active { background: var(--ui-surface-2); }
 .slls-ss-opt.slls-ss-selected { color: var(--ui-accent); font-weight: 500; }
 .slls-ss-branch { color: var(--ui-text-tertiary); margin-right: 6px; font-weight: 400; }
+.slls-ss-opticon { display: inline-flex; flex-shrink: 0; margin-left: 6px; vertical-align: -2px; color: var(--ui-text-tertiary); }
+.slls-ss-opticon:empty { display: none; }
+.slls-ss-opticon svg { display: block; width: 13px; height: 13px; }
+.slls-ss-btn > .slls-ss-opticon { margin-left: -2px; vertical-align: 0; }
+.slls-ss-btn.slls-ss-has-icon .slls-ss-value { flex: 0 1 auto; }
+.slls-ss-btn.slls-ss-has-icon .slls-ss-caret { margin-left: auto; }
 .slls-ss-empty { padding: 9px 10px; font-size: 12.5px; color: var(--ui-text-tertiary); }
 """
 
@@ -1612,7 +1618,9 @@ SEARCH_SELECT_CSS: str = """\
 # ``setEmptyLabel(text)`` and ``setDisabled(flag)``. Items are
 # ``{value, label}``; for a hierarchy, an item's ``depth`` (> 0) indents it
 # under the item before it, showing its ``short`` label (the full ``label`` is
-# shown when filtering and on the button).
+# shown when filtering and on the button). An item's optional ``icon`` (SVG
+# markup, e.g. ``ICONS["link"]`` for a shortcut) follows its label, with
+# ``iconTitle`` as its tooltip.
 SEARCH_SELECT_JS: str = """\
 const __sllsSsOpen = new Set();
 document.addEventListener("click", () => { for (const close of __sllsSsOpen) close(); });
@@ -1635,6 +1643,9 @@ function createSearchSelect(config) {
     const valueLabel = document.createElement("span");
     valueLabel.className = "slls-ss-value";
     btn.appendChild(valueLabel);
+    const valueIcon = document.createElement("span");
+    valueIcon.className = "slls-ss-opticon";
+    btn.appendChild(valueIcon);
     const caret = document.createElement("span");
     caret.className = "slls-ss-caret";
     caret.innerHTML = `__SLLS_SS_CARET__`;
@@ -1693,11 +1704,17 @@ function createSearchSelect(config) {
     __sllsSsOpen.add(close);
 
     function selectedOption() { return options.find((o) => o.value === value) || null; }
+    function setIcon(node, option) {
+        node.innerHTML = option && option.icon ? option.icon : "";
+        node.title = option && option.icon ? (option.iconTitle || "") : "";
+    }
     function renderValue() {
         const option = selectedOption();
         valueLabel.textContent = option ? option.label : (options.length === 0 ? emptyLabel : placeholder);
         valueLabel.classList.toggle("slls-ss-placeholder", !option);
         valueLabel.title = option ? option.label : "";
+        setIcon(valueIcon, option);
+        btn.classList.toggle("slls-ss-has-icon", !!(option && option.icon));
         btn.disabled = disabled || options.length === 0;
     }
     function setActive(index) {
@@ -1743,7 +1760,13 @@ function createSearchSelect(config) {
                 branch.textContent = "\\u2514";
                 row.append(branch, document.createTextNode(option.short || option.label));
             } else row.textContent = option.label;
-            row.title = option.label;
+            if (option.icon) {
+                const icon = document.createElement("span");
+                icon.className = "slls-ss-opticon";
+                setIcon(icon, option);
+                row.appendChild(icon);
+            }
+            row.title = option.label + (option.icon && option.iconTitle ? ` (${option.iconTitle})` : "");
             row.addEventListener("click", () => commit(option));
             list.appendChild(row);
         }

@@ -2070,6 +2070,101 @@ def test_adding_an_existing_view_moves_or_links_its_folder(monkeypatch):
     assert f"{root}/remote/remote.yaml" in lake.files  # Not moved.
 
 
+def test_adding_an_existing_view_as_a_shortcut_or_from_a_combined_view(monkeypatch):
+    import sempy_labs._helper_functions as hf
+
+    root = "Context/Semantic Views"
+    fin = _VIEW_METRICS.replace("name: sales\nmetrics", "name: finance\nmetrics")
+    lake = _FakeOneLake(
+        files={
+            f"{root}/sales/a.yaml": _VIEW_SCHEMA,
+            f"{root}/sales/b.yaml": _VIEW_METRICS,
+            f"{root}/finance/f.yaml": fin,
+            f"{root}/group/x/x.yaml": fin,
+            f"{root}/group/y/y.yaml": fin,
+        }
+    )
+    posts = []
+    monkeypatch.setattr(
+        hf, "_base_api", lambda **kw: posts.append(kw) or _FakeResponse(201)
+    )
+    widget, send = _view_explorer_widget(monkeypatch)
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+
+    def add(view, **kw):
+        return send(
+            action="add_view_folder",
+            workspace_id="ws-id",
+            lakehouse_id="lh-id",
+            view=view,
+            request_id=1,
+            **kw,
+        )
+
+    for view, error in (
+        ("sales/x", "added to itself"),
+        ("group/../x", "isn't a valid"),
+    ):
+        result = add(view)
+        assert not result["ok"] and error in result["error"], (view, result["error"])
+
+    # A view of the same lakehouse can be added as a shortcut: it stays.
+    result = add("finance", shortcut=True)
+    assert result["ok"] and result["data"]["moved"] is False
+    assert [p["payload"] for p in posts if p.get("method") == "post"] == [
+        {
+            "path": f"{root}/sales",
+            "name": "finance",
+            "target": {
+                "oneLake": {
+                    "workspaceId": "ws-id",
+                    "itemId": "lh-id",
+                    "path": f"{root}/finance",
+                }
+            },
+        }
+    ]
+    assert f"{root}/finance/f.yaml" in lake.files
+
+    # A view nested in a combined view moves into a folder named after it.
+    result = add("group/x")
+    assert result["ok"] and result["data"] == {
+        "view": "sales",
+        "folder": "x",
+        "moved": True,
+    }
+    assert f"{root}/sales/x/x.yaml" in lake.files
+    assert not any(p.startswith(f"{root}/group/x/") for p in lake.files)
+    assert f"{root}/group/y/y.yaml" in lake.files
+
+
+def test_a_file_not_yet_readable_through_a_new_shortcut_is_read_from_its_target(
+    monkeypatch,
+):
+    root = "Context/Semantic Views"
+    # Right after a shortcut is created, its files are listed through it but
+    # reading them returns 404 (here: only the target has the file).
+    lake = _FakeOneLake(
+        files={f"{root}/comb/sv1/sv1.yaml": "name: sv1\n"},
+        shortcuts={
+            f"{root}/all/sv1": {
+                "type": "OneLake",
+                "workspace_id": "ws",
+                "item_id": "lh",
+                "path": f"{root}/comb/sv1",
+                "location": "",
+            }
+        },
+    )
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+
+    assert sx._onelake_read("ws", "lh", f"{root}/all/sv1/sv1.yaml") == "name: sv1\n"
+    # Missing files still fail, with the path which was read.
+    for path in (f"{root}/all/sv1/gone.yaml", f"{root}/other/x.yaml"):
+        with pytest.raises(ValueError, match=f"read '{path}' \\(HTTP 404\\)"):
+            sx._onelake_read("ws", "lh", path)
+
+
 def test_adding_an_existing_view_to_a_single_file_view_combines_it(monkeypatch):
     root = "Context/Semantic Views"
     fin = _VIEW_METRICS.replace("name: sales\nmetrics", "name: finance\nmetrics")
