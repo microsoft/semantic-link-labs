@@ -61,7 +61,8 @@ TOOL_INFO: dict = {
             "Check the view and its pending changes for problems - missing source tables, "
             "duplicate names, missing properties and invalid YAML.",
             "Combine semantic views: add a blank YAML file or an existing semantic view (moved in "
-            "or added as a OneLake shortcut), and remove YAML files from a combined view.",
+            "or added as a OneLake shortcut), and remove YAML files from a combined view (one in "
+            "a OneLake shortcut by deleting the shortcut).",
             "Link source tables missing from the lakehouse with OneLake shortcuts.",
             "Open the relationship diagram, semantic view eligibility, add from semantic model "
             "and lakehouse manager from the Tools menu.",

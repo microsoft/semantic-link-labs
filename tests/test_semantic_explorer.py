@@ -1276,6 +1276,10 @@ class _FakeOneLake:
         # or a given one.
         self.untyped = set()
         self.head_types = {}
+        # Paths still listed (as empty files) though they don't exist, as a
+        # deleted shortcut is for a while: path -> how many more listings
+        # show it.
+        self.ghosts = {}
         self.calls = []
 
     def hidden(self, path, directory):
@@ -1321,6 +1325,11 @@ class _FakeOneLake:
                             "etag": self.etag(name),
                         }
                     )
+            for name, left in self.ghosts.items():
+                rest = sx._relative_path(name, directory)
+                if left > 0 and rest and (recursive or "/" not in rest):
+                    self.ghosts[name] = left - 1
+                    paths.append({"name": f"{item}/{name}", "contentLength": "0"})
             return _FakeResponse(body={"paths": paths})
         rel = path.split("/", 1)[1]
         if method == "HEAD":
@@ -2136,6 +2145,98 @@ def test_adding_an_existing_view_as_a_shortcut_or_from_a_combined_view(monkeypat
     assert f"{root}/sales/x/x.yaml" in lake.files
     assert not any(p.startswith(f"{root}/group/x/") for p in lake.files)
     assert f"{root}/group/y/y.yaml" in lake.files
+
+
+def test_removing_a_shortcut_yaml_file_deletes_its_shortcut(monkeypatch):
+    import sempy_labs._helper_functions as hf
+
+    root = "Context/Semantic Views"
+    fin = _VIEW_METRICS.replace("name: sales\nmetrics", "name: finance\nmetrics")
+    shortcut = f"{root}/sales/grp/fin"
+    lake = _FakeOneLake(
+        files={
+            f"{root}/sales/a.yaml": _VIEW_SCHEMA,
+            f"{shortcut}/f.yaml": fin,
+            f"{shortcut}/more/g.yaml": fin,
+        },
+        shortcuts={
+            shortcut: {
+                "type": "OneLake",
+                "workspace_id": "ws2",
+                "item_id": "lh2",
+                "path": f"{root}/finance",
+                "location": "",
+            }
+        },
+    )
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+    # A deleted shortcut OneLake still lists isn't one of the view's files.
+    lake.ghosts[f"{root}/sales/old"] = float("inf")
+    # The YAML files say which shortcut in the view they are in.
+    files = sx._semantic_view_payload("ws-id", "lh-id", "sales")["files"]
+    assert {f["path"]: f["shortcut_root"] for f in files} == {
+        "a.yaml": "",
+        "grp/fin/f.yaml": "grp/fin",
+        "grp/fin/more/g.yaml": "grp/fin",
+    }
+    lake.ghosts.clear()
+
+    deleted = []
+
+    def api(**kw):
+        # Deleting a shortcut removes it and its content (not its target);
+        # OneLake still lists it for a while.
+        if kw.get("method") == "delete":
+            deleted.append(kw["request"])
+            del lake.shortcuts[shortcut]
+            lake.files = {
+                k: v for k, v in lake.files.items() if not k.startswith(shortcut)
+            }
+            lake.folders = {f for f in lake.folders if not f.startswith(shortcut)}
+            lake.ghosts[shortcut] = 2
+        return _FakeResponse(200)
+
+    import time
+
+    sleeps = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+
+    monkeypatch.setattr(hf, "_base_api", api)
+    widget, send = _view_explorer_widget(monkeypatch)
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+
+    def remove(file, **kw):
+        return send(action="remove_view_file", file=file, request_id=1, **kw)
+
+    result = remove("a.yaml", shortcut=True)
+    assert not result["ok"] and "isn't in a shortcut" in result["error"]
+    result = remove("grp/fin/f.yaml", name="x")
+    assert not result["ok"] and "is a shortcut" in result["error"]
+    assert not deleted
+
+    result = remove("grp/fin/f.yaml", shortcut=True)
+    assert result["ok"] and result["data"] == {
+        "shortcut": "grp/fin",
+        "files": ["grp/fin/f.yaml", "grp/fin/more/g.yaml"],
+    }
+    assert deleted == [
+        "/v1/workspaces/ws-id/items/lh-id/shortcuts/Context/Semantic%20Views/sales/grp/fin"
+    ]
+    # The view is read once the deleted shortcut is no longer listed, and the
+    # folder left empty is removed; the view's own file stays.
+    assert sleeps == [1, 1] and lake.ghosts[shortcut] == 0
+    assert f"{root}/sales/grp" not in lake.folders
+    assert sorted(p for p in lake.files if p.startswith(root)) == [
+        f"{root}/sales/a.yaml"
+    ]
+
+    # A shortcut holding every YAML file of the view isn't removed.
+    lake.files = {f"{shortcut}/f.yaml": fin.encode()}
+    lake.folders |= {f"{root}/sales/grp", shortcut}
+    lake.shortcuts[shortcut] = {"type": "OneLake"}
+    result = remove("grp/fin/f.yaml", shortcut=True)
+    assert not result["ok"] and "all the view's YAML files" in result["error"]
+    assert len(deleted) == 1
 
 
 def test_a_file_not_yet_readable_through_a_new_shortcut_is_read_from_its_target(

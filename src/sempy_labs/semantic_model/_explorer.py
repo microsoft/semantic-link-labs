@@ -3929,10 +3929,11 @@ function render({ model, el }) {
         const src = vSourceMissing(d) ? vFileSource(d.file) : null;
         return !!(src && src.type === "OneLake" && src.workspace_id && src.item_id);
     }
-    // YAML files which can be removed from a combined view (not shortcuts).
+    // YAML files which can be removed from a combined view: its own files,
+    // and those in a OneLake shortcut in its folder (the shortcut is deleted).
     function vRemovableFiles() {
         if (!vMultiFile() || vParent()) return [];
-        return ((viewData && viewData.files) || []).filter((f) => f.area === "definition" && !f.ignored && !f.shortcut).map((f) => f.path);
+        return ((viewData && viewData.files) || []).filter((f) => f.area === "definition" && !f.ignored && (!f.shortcut || f.shortcut_root)).map((f) => f.path);
     }
     // Where new objects go: the file the tree is filtered to, unless it is
     // read-only.
@@ -4646,7 +4647,8 @@ function render({ model, el }) {
     }
     // Moves a YAML file out of a combined view into a folder of its own in
     // Context/Semantic Views, where it is a semantic view by itself. Nothing
-    // is overwritten (checked again by the kernel).
+    // is overwritten (checked again by the kernel). A file in a OneLake
+    // shortcut is removed by deleting the shortcut, with every file in it.
     function openRemoveViewFile(initial) {
         if (vSaving || model.get("busy") || !vRemovableFiles().length) return;
         if (viewPendingCount()) {
@@ -4658,12 +4660,18 @@ function render({ model, el }) {
             return;
         }
         const view = viewData.view;
-        const files = ((viewData && viewData.files) || []).filter((f) => f.area === "definition" && !f.ignored && !f.shortcut);
+        const yamlFiles = ((viewData && viewData.files) || []).filter((f) => f.area === "definition" && !f.ignored);
+        const removable = vRemovableFiles();
+        const files = yamlFiles.filter((f) => removable.includes(f.path));
+        const fileOf = (p) => files.find((x) => x.path === p) || null;
+        // The YAML files which leave the view with a file: all those in the
+        // shortcut it is in.
+        const group = (f) => (f && f.shortcut ? yamlFiles.filter((x) => x.shortcut && x.shortcut_root === f.shortcut_root) : f ? [f] : []);
         const m = modal("Remove a YAML file", "unlink");
         const intro = h("div", "slls-sx-picker-note");
         intro.style.margin = "0 0 12px";
         intro.textContent = `Removes a YAML file from the \u201c${view.name}\u201d combined view. The file moves to a folder of its own in `
-            + "Context/Semantic Views and becomes a semantic view by itself.";
+            + "Context/Semantic Views and becomes a semantic view by itself; a file in a OneLake shortcut is removed by deleting the shortcut.";
         const row = h("div", "slls-sx-picker-row");
         const sel = h("select", "slls-sx-select");
         sel.setAttribute("aria-label", "YAML file");
@@ -4671,7 +4679,8 @@ function render({ model, el }) {
         sel.value = files.some((f) => f.path === initial) ? initial : files[0].path;
         const nameInput = h("input", "slls-sx-input");
         nameInput.setAttribute("aria-label", "New semantic view name");
-        row.append(pickerField("YAML file", sel), pickerField("New semantic view name", nameInput));
+        const nameField = pickerField("New semantic view name", nameInput);
+        row.append(pickerField("YAML file", sel), nameField);
         const impact = h("div", "slls-sx-picker-note");
         const note = h("div", "slls-sx-picker-note");
         const err = h("div", "slls-sx-picker-error");
@@ -4692,10 +4701,13 @@ function render({ model, el }) {
             err.style.display = "none";
             refresh();
             const file = sel.value;
-            request("remove_view_file", { file, name: nameInput.value.trim() }, (res) => {
+            const f = fileOf(file);
+            const leaving = group(f).map((x) => x.path);
+            const payload = f && f.shortcut ? { file, shortcut: true } : { file, name: nameInput.value.trim() };
+            request("remove_view_file", payload, (res) => {
                 removing = false;
                 if (res.ok) {
-                    if (vFileFilter === file) vFileFilter = "";
+                    if (leaving.includes(vFileFilter)) vFileFilter = "";
                     viewList.key = null;
                     m.close();
                     renderAll();
@@ -4711,7 +4723,10 @@ function render({ model, el }) {
         const invalid = (s) => /[\\/:*?"<>|#%\u0000-\u001f]/.test(s) || s.endsWith(".");
         const refresh = () => {
             const p = sel.value, name = nameInput.value.trim();
-            const leaving = [...vLive("datasets"), ...vLive("relationships"), ...vLive("metrics")].filter((o) => o.file === p);
+            const f = fileOf(p);
+            const shortcut = !!(f && f.shortcut);
+            const paths = group(f).map((x) => x.path);
+            const leaving = [...vLive("datasets"), ...vLive("relationships"), ...vLive("metrics")].filter((o) => paths.includes(o.file));
             const count = (t) => leaving.filter((o) => o.type === t).length;
             const deps = viewDependents(leaving);
             const broken = [...deps.relationships, ...deps.metrics];
@@ -4719,6 +4734,20 @@ function render({ model, el }) {
                 + `${plural(count("metric"), "metric")} leave the \u201c${view.name}\u201d view.`
                 + (broken.length ? ` These objects in its other files use them and will break: ${broken.map((o) => o.name).join(", ")}.` : "");
             impact.classList.toggle("error", broken.length > 0);
+            nameField.style.display = shortcut ? "none" : "";
+            if (shortcut) {
+                const all = paths.length >= yamlFiles.length;
+                const others = paths.filter((x) => x !== p);
+                const src = vSourceLabel(f.shortcut_source);
+                note.classList.toggle("error", all);
+                note.textContent = all ? `The \u201c${f.shortcut_root}\u201d shortcut holds all the view\u2019s YAML files, so it can\u2019t be removed.`
+                    : `Deletes the OneLake shortcut Context/Semantic Views/${view.name}/${f.shortcut_root}` + (src ? `, which points to ${src}` : "")
+                        + (others.length ? `, so ${others.join(", ")} ${others.length === 1 ? "is" : "are"} removed too` : "")
+                        + ". What it points to isn\u2019t changed.";
+                remove.disabled = removing || all;
+                sel.disabled = removing;
+                return;
+            }
             const bad = !!name && invalid(name);
             nameInput.classList.toggle("invalid", bad);
             note.classList.toggle("error", bad);
@@ -4732,7 +4761,7 @@ function render({ model, el }) {
         nameInput.addEventListener("input", () => { edited = true; err.style.display = "none"; refresh(); });
         nameInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") remove.click(); });
         refresh();
-        setTimeout(() => nameInput.focus(), 0);
+        setTimeout(() => (nameField.style.display === "none" ? sel : nameInput).focus(), 0);
     }
     function discardViewChanges() {
         if (vBase) vWork = JSON.parse(JSON.stringify(vBase));
@@ -6624,9 +6653,10 @@ function render({ model, el }) {
                 it.title = (f.ignored ? `${f.path}\nIgnored \u2014 only .yaml files are part of the view` : f.path)
                     + (f.shortcut ? `\nRead-only: ${vSourceText(f.shortcut_source)}` : "");
                 it.addEventListener("click", () => openViewFiles(f.path));
-                if (write && vMultiFile() && !f.ignored && !f.shortcut && !vParent()) {
+                if (write && vRemovableFiles().includes(f.path)) {
                     const rm = button("slls-sx-iconbtn", "", "unlink", (ev) => { ev.stopPropagation(); openRemoveViewFile(f.path); },
-                        "Remove from the combined view (it becomes a semantic view of its own)");
+                        f.shortcut ? "Remove from the combined view (deletes the OneLake shortcut it is in)"
+                            : "Remove from the combined view (it becomes a semantic view of its own)");
                     rm.disabled = !!model.get("busy");
                     it.appendChild(rm);
                 }
@@ -21394,6 +21424,85 @@ def _remove_view_yaml_file(
     return new_name
 
 
+def _remove_view_shortcut(
+    workspace_id: str, lakehouse_id: str, view_name: str, path: str
+) -> Tuple[str, List[str]]:
+    """Removes a YAML file which is (in) a OneLake shortcut in a combined view
+    by deleting that shortcut: every YAML file in it leaves the view, and what
+    the shortcut points to is left unchanged. Returns the shortcut's path in
+    the view folder and the YAML files removed."""
+
+    from urllib.parse import quote
+    from sempy_labs._helper_functions import _base_api
+
+    folder = f"{_VIEWS_FOLDER}/{view_name}"
+    shortcuts = _onelake_shortcuts(workspace_id, lakehouse_id)
+    listing = _onelake_list_deep(
+        workspace_id, lakehouse_id, folder, recursive=True, shortcuts=shortcuts
+    )
+    if listing is None:
+        raise ValueError(f"The '{view_name}' semantic view no longer exists.")
+    yaml_files = [
+        _relative_path(p["path"], folder)
+        for p in listing
+        if not p["is_dir"] and p["path"].endswith(".yaml")
+    ]
+    if path not in yaml_files:
+        raise ValueError(
+            f"'{path}' is no longer in the semantic view. Reload the view."
+        )
+    shortcut = _innermost_shortcut(f"{folder}/{path}", shortcuts)
+    if not shortcut or not shortcut.startswith(folder + "/"):
+        raise ValueError(
+            f"'{path}' isn't in a shortcut of the view's folder. Reload the view."
+        )
+    root = _relative_path(shortcut, folder)
+    removed = sorted(f for f in yaml_files if f == root or f.startswith(root + "/"))
+    if len(removed) == len(yaml_files):
+        raise ValueError(
+            f"The '{root}' shortcut holds all the view's YAML files; removing it "
+            "would leave the view without any."
+        )
+    parent, name = shortcut.rsplit("/", 1)
+    _base_api(
+        request=f"/v1/workspaces/{workspace_id}/items/{lakehouse_id}/shortcuts/"
+        f"{quote(parent)}/{quote(name, safe='')}",
+        method="delete",
+        client="fabric_sp",
+    )
+    # OneLake keeps listing a deleted shortcut for a while: the view is read
+    # (and its emptied folders removed) once it no longer does.
+    _wait_until_unlisted(workspace_id, lakehouse_id, shortcut)
+    # Folders of the combined view left empty by the deletion are removed.
+    parts = root.split("/")[:-1]
+    while parts:
+        if not _onelake_delete_empty_directory(
+            workspace_id, lakehouse_id, f"{folder}/{'/'.join(parts)}"
+        ):
+            break
+        parts.pop()
+    return root, removed
+
+
+def _wait_until_unlisted(
+    workspace_id: str, item_id: str, path: str, timeout: float = 20.0
+) -> bool:
+    """Waits (up to ``timeout`` seconds) until ``path`` is no longer listed in
+    its folder; returns whether it no longer is."""
+
+    import time
+
+    parent = path.rsplit("/", 1)[0] if "/" in path else ""
+    deadline = time.monotonic() + timeout
+    while True:
+        listing = _onelake_list(workspace_id, item_id, parent)
+        if listing is None or not any(p["path"] == path for p in listing):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1)
+
+
 def _text(value) -> str:
     return "" if value is None else str(value)
 
@@ -21911,6 +22020,12 @@ def _semantic_view_payload(
     for p in sorted(paths, key=lambda p: p["path"].lower()):
         if p["is_dir"] or not p["path"].startswith(folder + "/"):
             continue
+        # A deleted shortcut is still listed for a while, as an empty file
+        # which no longer exists.
+        if not p.get("shortcut") and not p["size"]:
+            head = _onelake_request("HEAD", workspace_id, f"{lakehouse_id}/{p['path']}")
+            if head.status_code == 404:
+                continue
         rel = _relative_path(p["path"], folder)
         entry = {
             "path": rel,
@@ -21926,6 +22041,13 @@ def _semantic_view_payload(
             "shortcut": bool(p.get("shortcut")),
             "shortcut_source": (
                 shortcut_source(p["path"]) if p.get("shortcut") else None
+            ),
+            # The shortcut it is in, from the view folder, when that shortcut
+            # is in the view (removing the file from the view deletes it).
+            "shortcut_root": (
+                _relative_path(_innermost_shortcut(p["path"], shortcuts) or "", folder)
+                if p.get("shortcut")
+                else ""
             ),
         }
         files.append(entry)
@@ -24969,7 +25091,9 @@ def semantic_explorer(
     afterwards); a view with a single YAML file then becomes a combined
     view, and its folder is renamed to the combined view's name. A YAML file
     can be removed from a combined view: it moves to a folder of its own in
-    Context/Semantic Views (nothing there is overwritten). Deleting a dataset
+    Context/Semantic Views (nothing there is overwritten), or, for a file in a
+    OneLake shortcut in the view's folder, the shortcut is deleted (with every
+    YAML file in it; what it points to is unchanged). Deleting a dataset
     or metric lists the relationships and metrics which depend on it, and
     deletes them too once confirmed. The view's Tools menu opens a relationship
     diagram of its datasets and relationships, colour-coded by the YAML file
@@ -25555,6 +25679,19 @@ def semantic_explorer(
                     view_name, "YAML files can't be removed from it"
                 )
                 path = str(data.get("file") or "")
+                if data.get("shortcut"):
+                    root, removed = _remove_view_shortcut(
+                        workspace_id, lakehouse_id, view_name, path
+                    )
+                    _load_view(workspace_id, lakehouse_id, view_name)
+                    widget.status = {
+                        "message": f"Deleted the '{root}' OneLake shortcut: "
+                        f"{len(removed)} YAML file{'s' if len(removed) != 1 else ''} "
+                        f"removed from the '{view_name}' view.",
+                        "kind": "success",
+                    }
+                    _reply(data, True, {"shortcut": root, "files": removed})
+                    return
                 new_name = _remove_view_yaml_file(
                     workspace_id, lakehouse_id, view_name, path, data.get("name")
                 )
