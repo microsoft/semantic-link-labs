@@ -836,6 +836,10 @@ function render({ model, el }) {
         return `<button class="slls-mdl-btn slls-mdl-btn-icon" data-r="theme" title="Toggle theme" aria-label="Toggle theme">${dark ? IC.sun : IC.moon}</button>`;
     }
 
+    function infoBtn() {
+        return `<button class="slls-mdl-btn slls-mdl-btn-icon" data-r="info" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>`;
+    }
+
     function fsBtn() {
         const label = fsMode ? "Exit full screen" : "Toggle full screen";
         return `<button class="slls-mdl-btn slls-mdl-btn-icon" data-r="fullscreen" title="${label}" aria-label="${label}">${fsMode ? IC.fullscreen_exit : IC.fullscreen}</button>`;
@@ -860,7 +864,7 @@ function render({ model, el }) {
             </div>
             ${changeBtn}
             <div class="slls-mdl-head-spacer"></div>
-            <div class="slls-mdl-hdr-ctrls">${fsBtn()}${themeBtn()}</div>
+            <div class="slls-mdl-hdr-ctrls">${infoBtn()}${fsBtn()}${themeBtn()}</div>
         </div>`;
     }
 
@@ -1544,6 +1548,7 @@ function render({ model, el }) {
             route();
         });
         on('[data-r="fullscreen"]', "click", () => setFullscreen(!fsMode));
+        on('[data-r="info"]', "click", () => sllsShowToolInfo(root, SLLS_TOOL_INFO));
         on('[data-r="analyze"]', "click", () => runAction("analyze"));
 
         // Model / workspace picker ("connect" screen).
@@ -3455,6 +3460,7 @@ from sempy_labs._ui_components import (  # noqa: E402
     list_picker_datasets as _list_picker_datasets,
     list_picker_workspaces as _list_picker_workspaces,
     scoped_button_press_css as _ui_scoped_button_press_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS += """
@@ -3501,7 +3507,8 @@ _WIDGET_CSS += """
 _WIDGET_CSS += _UI_SEARCH_SELECT_CSS + _ui_scoped_button_press_css(".slls-mdl")
 
 _WIDGET_JS = (
-    _UI_SEARCH_SELECT_JS
+    _ui_tool_info_js("migrate_to_direct_lake")
+    + _UI_SEARCH_SELECT_JS
     + "\n"
     + _WIDGET_JS.replace("__IC_DATABASE__", _UI_ICONS["database"])
     .replace("__IC_CHECK__", _UI_ICONS["check_circle"])

@@ -42,6 +42,8 @@ from sempy_labs._ui_components import (
     render_header_html as _ui_render_header_html,
     render_attribution_html as _ui_render_attribution_html,
     theme_toggle_script as _ui_theme_toggle_script,
+    tool_info_js as _ui_tool_info_js,
+    tool_info_script as _ui_tool_info_script,
     fullscreen_css as _ui_fullscreen_css,
     ProgressBar as _ProgressBar,
     SEARCH_SELECT_CSS as _UI_SEARCH_SELECT_CSS,
@@ -516,6 +518,7 @@ def _build_delta_analyzer_html(
     root_selector = f".da-{uid}-root"
     theme_btn_id = f"da-theme-{uid}"
     fullscreen_btn_id = f"da-fullscreen-{uid}"
+    info_btn_id = f"da-info-{uid}"
     fullscreen_class = "da-fullscreen"
 
     _skip_cols = {
@@ -752,6 +755,7 @@ def _build_delta_analyzer_html(
         theme_btn_id=theme_btn_id,
         dark_mode=dark_mode,
         fullscreen_btn_id=fullscreen_btn_id,
+        info_btn_id=info_btn_id,
         picker_btn_id=(f"da-picker-{uid}" if show_picker_button else None),
         title_icon=_UI_ICONS["delta_stats"],
     )
@@ -1277,7 +1281,9 @@ def _build_delta_analyzer_html(
         dark_class="da-dark",
     )
 
-    return full_html + theme_script
+    info_script = _ui_tool_info_script(info_btn_id, root_selector, "delta_analyzer")
+
+    return full_html + theme_script + info_script
 
 
 def _list_delta_picker_workspaces(
@@ -1411,7 +1417,8 @@ __SEARCH_CSS__
 
 
 _DA_PICKER_JS = (
-    _UI_SEARCH_SELECT_JS
+    _ui_tool_info_js("delta_analyzer")
+    + _UI_SEARCH_SELECT_JS
     + "\n"
     + _ui_fullscreen_setup_js("sllsDaSetupFullscreen")
     + r"""
@@ -1428,7 +1435,7 @@ function render({ model, el }) {
     const spacer = document.createElement("div"); spacer.className = "sl-head-spacer";
     const fullscreenBtn = document.createElement("button"); fullscreenBtn.type = "button"; fullscreenBtn.className = "sl-theme-btn";
     const themeBtn = document.createElement("button"); themeBtn.type = "button"; themeBtn.className = "sl-theme-btn";
-    header.append(titleIcon, titleWrap, spacer, fullscreenBtn, themeBtn); shellHeader.appendChild(header);
+    header.append(titleIcon, titleWrap, spacer, sllsToolInfoButton(root, SLLS_TOOL_INFO), fullscreenBtn, themeBtn); shellHeader.appendChild(header);
     function renderTheme() {
         const dark = root.classList.contains("slls-da-dark");
         themeBtn.innerHTML = dark ? `__SUN_ICON__` : `__MOON_ICON__`;

@@ -23,6 +23,7 @@ from sempy_labs._ui_components import (
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 
@@ -932,6 +933,7 @@ function render({ model, el }) {
                 <button class="sl-reload-btn" data-r="reload" type="button"
                     title="Reload workspaces, semantic models and items"
                     aria-label="Reload workspaces, semantic models and items">${IC.refresh}</button>
+                <button class="sl-info-btn" data-r="info" type="button" title="About this tool" aria-label="About this tool"></button>
                 <button class="sl-theme-btn" data-r="fs" type="button"></button>
                 <button class="sl-theme-btn" data-r="theme" type="button"></button>
             </div>
@@ -1001,6 +1003,8 @@ function render({ model, el }) {
         applyTheme();
     });
     sllsSetupFullscreen(root, q("fs"), "slls-cv-fs", FS, FSX);
+    q("info").innerHTML = SLLS_INFO_ICON;
+    q("info").addEventListener("click", () => sllsShowToolInfo(root, SLLS_TOOL_INFO));
 
     // ---- Python actions (sent one at a time; see action_done) ----
     const queue = [];
@@ -1781,7 +1785,7 @@ _WIDGET_CSS += _ui_scoped_button_press_css(".slls-cv")
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-cv")
 _WIDGET_CSS += _ui_fullscreen_css(".slls-cv", "slls-cv-fs")
 
-_WIDGET_JS = (
+_WIDGET_JS = _ui_tool_info_js("semantic_model_converter") + (
     _WIDGET_JS.replace("__SEARCH_SELECT_JS__", _UI_SEARCH_SELECT_JS)
     .replace("__FULLSCREEN_JS__", _ui_fullscreen_setup_js())
     .replace("__ATTRIBUTION__", _ui_render_attribution_html())

@@ -3,7 +3,8 @@
 Browses the tables, folders and files of a lakehouse (including the
 `soft-deleted <https://learn.microsoft.com/fabric/onelake/onelake-disaster-recovery#soft-delete-for-onelake-files>`_
 ones), recovers deleted objects, runs table maintenance, collects table stats
-and changes tables' auto-compaction and liquid clustering, all from one widget.
+and changes tables' auto-compaction and liquid clustering, and moves, renames,
+adds and deletes objects (staged until saved), all from one widget.
 """
 
 import json
@@ -31,11 +32,16 @@ from sempy_labs._ui_components import (
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
     scoped_table_column_resize_css as _ui_scoped_table_column_resize_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
-# The two OneLake containers a lakehouse exposes; everything else (system
-# folders such as TableMaintenance) is not part of its contents.
-_CONTAINERS = ("Tables", "Files")
+# The OneLake folders of a lakehouse which the manager shows: its tables and
+# files, and the Context / SystemContext folders (e.g. semantic views and the
+# definitions generated from them). Anything else (system folders such as
+# TableMaintenance) is not part of its contents.
+_CONTAINERS = ("Tables", "Files", "Context", "SystemContext")
+# The containers holding plain files and folders, between which they can move.
+_FILE_AREAS = ("Files", "Context", "SystemContext")
 
 
 # ---------------------------------------------------------------------------
@@ -279,7 +285,7 @@ def _summarize_objects(objects: List[dict]) -> dict:
     live = [row for row in objects if not row.get("deleted")]
     return {
         "tables": sum(1 for row in live if row.get("type") == "Table"),
-        "files": sum(1 for row in live if row["container"] == "Files"),
+        "files": sum(1 for row in live if row["container"] in _FILE_AREAS),
         "deleted": sum(1 for row in objects if row.get("deleted")),
         "recoverable": sum(int(row.get("deleted_files") or 0) for row in objects),
         "size": sum(int(row.get("size") or 0) for row in objects),
@@ -378,7 +384,13 @@ def _build_tree(
 
     def _finalize(node: dict, depth: int, container: str, schema: str) -> dict:
         raw_children = list(node["children"].values())
-        node_type = _node_type(depth, container, schema_enabled, bool(raw_children))
+        # An empty folder (a directory marker) is a folder, not a file.
+        node_type = _node_type(
+            depth,
+            container,
+            schema_enabled,
+            bool(raw_children) or not node.get("is_file"),
+        )
         # A file where a table would be (e.g. a schema.json.gz) is a file.
         if node_type == "Table" and not raw_children and node.get("is_file"):
             node_type = "File"
@@ -611,6 +623,9 @@ _LHM_CSS = (
 .slls-lhm-table .slls-lhm-checkcell { padding-right: 0; text-overflow: clip; }
 .slls-lhm-table .slls-lhm-checkcell .slls-lhm-node-check { display: block; }
 .slls-lhm-table .slls-lhm-iconbtn { width: 24px; height: 24px; border-radius: 6px; }
+/* Row buttons fit the tree's row height, so rows with them aren't taller. */
+.slls-lhm-tree .slls-lhm-iconbtn { width: 20px; height: 20px; border-radius: 5px; }
+.slls-lhm-tree .slls-lhm-iconbtn svg { width: 12px; height: 12px; }
 .slls-lhm-table .slls-lhm-iconbtn svg { width: 13px; height: 13px; }
 .slls-lhm-table .slls-lhm-bar { display: block; width: 100%; }
 .slls-lhm-muted { color: var(--ui-text-tertiary); }
@@ -765,6 +780,63 @@ _LHM_CSS = (
 }
 .slls-lhm-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .slls-lhm-attr { padding: 0 22px 16px; }
+/* Staged changes: an orange dot on each changed object; undo, redo, save and
+   the change history (with the count of pending changes) in the header. */
+.slls-lhm-dot { display: inline-block; width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: var(--ui-warning); }
+.slls-lhm-pendingbar { display: none; align-items: center; gap: 6px; margin-right: 6px; }
+.slls-lhm-histbtn { position: relative; }
+.slls-lhm-count {
+    position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+    background: var(--ui-warning); color: var(--ui-on-accent); font-size: 10px; font-weight: 700; line-height: 16px;
+    text-align: center; pointer-events: none;
+}
+.slls-lhm-iconbtn.slls-lhm-saving svg { animation: sllsLhmSpin 1s linear infinite; }
+@keyframes sllsLhmSpin { to { transform: rotate(360deg); } }
+.slls-lhm-ghost:disabled { opacity: .5; cursor: default; }
+.slls-lhm-ghost.slls-lhm-small { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; padding: 4px 12px; font-size: 12px; }
+.slls-lhm-ghost.slls-lhm-small svg { display: block; width: 13px; height: 13px; }
+.slls-lhm-ghost.slls-lhm-danger-ghost { border-color: var(--ui-danger-border); color: var(--ui-danger-text); }
+.slls-lhm-dialog.slls-lhm-wide-dialog { width: min(640px, 100%); }
+.slls-lhm-history { max-height: min(460px, 60vh); overflow: auto; }
+.slls-lhm-section-title {
+    margin: 4px 0 6px; color: var(--ui-text-tertiary); font-size: 11px; font-weight: 600;
+    letter-spacing: .05em; text-transform: uppercase;
+}
+.slls-lhm-section-title:not(:first-child) { margin-top: 18px; }
+.slls-lhm-history-empty { padding: 4px 0 8px; color: var(--ui-text-secondary); font-size: 12.5px; }
+.slls-lhm-change { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--ui-border); }
+.slls-lhm-change:last-child { border-bottom: none; }
+.slls-lhm-change-body { flex: 1 1 auto; min-width: 0; }
+.slls-lhm-change-title { font-size: 12.5px; font-weight: 500; overflow-wrap: anywhere; }
+.slls-lhm-change-detail { margin-top: 2px; color: var(--ui-text-secondary); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.slls-lhm-prompt-error { min-height: 18px; margin-top: 6px; color: var(--ui-danger-text); font-size: 12px; }
+.slls-lhm-menu {
+    position: absolute; z-index: 160; min-width: 180px; padding: 4px;
+    border: 1px solid var(--ui-border-strong); border-radius: 8px; background: var(--ui-bg); box-shadow: var(--ui-shadow-md);
+}
+.slls-lhm-menu-item {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: none; border-radius: 6px;
+    background: transparent; color: var(--ui-text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.slls-lhm-menu-item svg { display: block; width: 14px; height: 14px; flex: 0 0 auto; color: var(--ui-text-tertiary); }
+.slls-lhm-menu-item:hover:not(:disabled), .slls-lhm-menu-item:focus-visible { background: var(--ui-surface-2); outline: none; }
+.slls-lhm-menu-item:disabled { opacity: .45; cursor: default; }
+.slls-lhm-menu-item.slls-lhm-danger, .slls-lhm-menu-item.slls-lhm-danger svg { color: var(--ui-danger-text); }
+.slls-lhm-menu-sep { height: 1px; margin: 4px 2px; background: var(--ui-border); }
+.slls-lhm-node.slls-lhm-pending-delete .slls-lhm-node-name { color: var(--ui-text-tertiary); text-decoration: line-through; }
+.slls-lhm-node[draggable="true"] { cursor: grab; }
+.slls-lhm-node.slls-lhm-dragging { opacity: .5; }
+.slls-lhm-node.slls-lhm-drop { background: var(--ui-accent-soft); box-shadow: inset 0 0 0 1px var(--ui-accent); }
+/* Embedded in a host tool's window (see the "embedded" model key). */
+.slls-lhm.slls-lhm-embedded {
+    flex: 1 1 auto; min-height: 0; max-width: none; margin: 0;
+    border: none; border-radius: 0; box-shadow: none;
+}
+.slls-lhm-embedded .slls-lhm-head { padding: 12px 18px 12px; }
+.slls-lhm-embedded .sl-header { min-height: 32px; }
+.slls-lhm-embedded .slls-lhm-body { padding: 0 18px 16px; }
+.slls-lhm-embedded .slls-lhm-panel { padding: 4px 18px 20px; }
+.slls-lhm-embedded .slls-lhm-listframe { max-height: none; }
 @media (max-width: 700px) {
     .slls-lhm { min-height: calc(100vh - 16px); margin: 8px; }
     .slls-lhm-fields { align-items: stretch; flex-direction: column; }
@@ -787,7 +859,8 @@ _LHM_CSS += "\n" + _ui_fullscreen_css(
 
 
 _LHM_JS = (
-    _UI_SEARCH_SELECT_JS
+    _ui_tool_info_js("lakehouse_manager")
+    + _UI_SEARCH_SELECT_JS
     + "\n"
     + _UI_TABLE_COLUMN_RESIZE_JS
     + "\n"
@@ -796,6 +869,10 @@ _LHM_JS = (
 function render({ model, el }) {
     const root = document.createElement("div");
     root.className = "slls-lhm" + (model.get("dark_mode") ? " slls-lhm-dark" : "");
+    // Embedded in a host tool's window (e.g. the semantic explorer), which
+    // has its own title, theme and attribution; only the tree view is shown.
+    const EMBEDDED = model.get("embedded") === true;
+    if (EMBEDDED) root.classList.add("slls-lhm-embedded");
     el.appendChild(root);
 
     // ---------------- Header ----------------
@@ -813,7 +890,26 @@ function render({ model, el }) {
     reloadBtn.title = "Reload the lakehouse contents"; reloadBtn.setAttribute("aria-label", reloadBtn.title);
     const fsBtn = document.createElement("button"); fsBtn.type = "button"; fsBtn.className = "sl-theme-btn";
     const themeBtn = document.createElement("button"); themeBtn.type = "button"; themeBtn.className = "sl-theme-btn";
-    header.append(titleIcon, titleWrap, changeBtn, spacer, reloadBtn, fsBtn, themeBtn);
+    // Staged changes: undo, redo, save and the change history (with the count
+    // of pending changes), shown once a lakehouse is open.
+    const pendingBar = document.createElement("div"); pendingBar.className = "slls-lhm-pendingbar";
+    function headerIconBtn(icon, label) {
+        const button = document.createElement("button"); button.type = "button"; button.className = "slls-lhm-iconbtn";
+        button.innerHTML = icon; button.title = label; button.setAttribute("aria-label", label);
+        return button;
+    }
+    const undoBtn = headerIconBtn(`__ICON_UNDO__`, "Undo");
+    const redoBtn = headerIconBtn(`__ICON_REDO__`, "Redo");
+    const saveBtn = headerIconBtn(`__ICON_SAVE__`, "Save");
+    const historyBtn = headerIconBtn(`__ICON_HISTORY__`, "Change history");
+    historyBtn.classList.add("slls-lhm-histbtn");
+    const historyCount = document.createElement("span"); historyCount.className = "slls-lhm-count";
+    historyBtn.appendChild(historyCount);
+    pendingBar.append(undoBtn, redoBtn, saveBtn, historyBtn);
+    if (EMBEDDED) header.append(titleWrap, changeBtn, spacer, pendingBar, reloadBtn);
+    else header.append(titleIcon, titleWrap, changeBtn, spacer, pendingBar, reloadBtn,
+        sllsToolInfoButton(root, SLLS_TOOL_INFO), fsBtn, themeBtn);
+    if (EMBEDDED) title.remove();
     headWrap.appendChild(header);
     const progress = document.createElement("div"); progress.className = "slls-lhm-progress";
     progress.setAttribute("role", "progressbar"); progress.setAttribute("aria-label", "Working");
@@ -829,8 +925,13 @@ function render({ model, el }) {
         model.set("dark_mode", root.classList.contains("slls-lhm-dark")); model.save_changes();
         renderTheme();
     });
-    sllsLhmSetupFullscreen(root, fsBtn, "slls-lhm-fullscreen", `__ICON_FS__`, `__ICON_FS_EXIT__`);
+    if (!EMBEDDED) sllsLhmSetupFullscreen(root, fsBtn, "slls-lhm-fullscreen", `__ICON_FS__`, `__ICON_FS_EXIT__`);
     renderTheme();
+    // Follows the theme when it is switched elsewhere (e.g. by a host widget).
+    model.on("change:dark_mode", () => {
+        root.classList.toggle("slls-lhm-dark", model.get("dark_mode") === true);
+        renderTheme();
+    });
 
     // ---------------- Picker ----------------
     const backdrop = document.createElement("div"); backdrop.className = "slls-lhm-backdrop";
@@ -912,7 +1013,7 @@ function render({ model, el }) {
     recoverSelected.setAttribute("aria-label", recoverSelected.title);
     const deleteSelected = document.createElement("button"); deleteSelected.type = "button";
     deleteSelected.className = "slls-lhm-iconbtn slls-lhm-danger"; deleteSelected.innerHTML = `__ICON_TRASH__`;
-    deleteSelected.title = "Delete the selected objects";
+    deleteSelected.title = "Delete the selected objects (staged until you save)";
     deleteSelected.setAttribute("aria-label", deleteSelected.title);
     selection.append(selectedText, recoverSelected, deleteSelected);
     // Tables ticked in the table view for a bulk table maintenance run.
@@ -944,7 +1045,8 @@ function render({ model, el }) {
         button.addEventListener("click", () => { view = name; renderRows(); });
         segment.appendChild(button); return { name: name, el: button };
     });
-    toolbar.append(search, selection, pills, tableSelection, segment);
+    toolbar.append(search, selection, pills, tableSelection);
+    if (!EMBEDDED) toolbar.appendChild(segment);
     const listWrap = document.createElement("div"); listWrap.className = "slls-lhm-list";
     const listFrame = document.createElement("div"); listFrame.className = "slls-lhm-listframe";
     listFrame.appendChild(listWrap);
@@ -963,7 +1065,8 @@ function render({ model, el }) {
 
     const attribution = document.createElement("div"); attribution.className = "slls-lhm-attr";
     attribution.innerHTML = `__ATTRIBUTION__`;
-    root.append(headWrap, progress, backdrop, body, attribution);
+    root.append(headWrap, progress, backdrop, body);
+    if (!EMBEDDED) root.appendChild(attribution);
 
     // ---------------- Maintenance dialog ----------------
     let maintenanceTargets = [];
@@ -1018,7 +1121,8 @@ function render({ model, el }) {
     runBtn.addEventListener("click", () => {
         if (!maintenanceTargets.length) return;
         const payload = {
-            paths: maintenanceTargets.map((row) => row.path),
+            // A tree node keeps its saved path while it has a staged move.
+            paths: maintenanceTargets.map((row) => row.orig || row.path),
             optimize: optimizeChk.input.checked, v_order: vorderChk.input.checked,
             vacuum: vacuumChk.input.checked, retention_period: retention.value.trim(),
         };
@@ -1145,39 +1249,52 @@ function render({ model, el }) {
         act("clustering", payload);
     });
 
-    // ---------------- Delete confirmation ----------------
+    // ---------------- Confirmation ----------------
     const confirmOverlay = document.createElement("div"); confirmOverlay.className = "slls-lhm-overlay";
     confirmOverlay.style.display = "none";
     const confirmDialog = document.createElement("div"); confirmDialog.className = "slls-lhm-dialog";
     const confirmHead = document.createElement("div"); confirmHead.className = "slls-lhm-panel-head";
     const confirmTitle = document.createElement("div");
-    confirmTitle.innerHTML = '<h2 class="slls-lhm-panel-title">Delete objects</h2>'
+    confirmTitle.innerHTML = '<h2 class="slls-lhm-panel-title"></h2>'
         + '<div class="slls-lhm-panel-sub"></div>';
     const confirmClose = document.createElement("button"); confirmClose.type = "button"; confirmClose.className = "slls-lhm-close";
     confirmClose.innerHTML = `__ICON_CLOSE__`; confirmClose.title = "Close";
-    confirmClose.setAttribute("aria-label", "Close the delete confirmation");
+    confirmClose.setAttribute("aria-label", "Close the confirmation");
     confirmHead.append(confirmTitle, confirmClose);
     const confirmList = document.createElement("div"); confirmList.className = "slls-lhm-panel-sub";
     const confirmActions = document.createElement("div"); confirmActions.className = "slls-lhm-dialog-actions";
     const confirmCancel = document.createElement("button"); confirmCancel.type = "button";
     confirmCancel.className = "slls-lhm-ghost"; confirmCancel.textContent = "Cancel";
-    const confirmDelete = document.createElement("button"); confirmDelete.type = "button";
-    confirmDelete.className = "slls-lhm-run slls-lhm-danger"; confirmDelete.textContent = "Delete";
-    confirmActions.append(confirmCancel, confirmDelete);
+    const confirmOk = document.createElement("button"); confirmOk.type = "button";
+    confirmOk.className = "slls-lhm-run";
+    confirmActions.append(confirmCancel, confirmOk);
     confirmDialog.append(confirmHead, confirmList, confirmActions);
     confirmOverlay.appendChild(confirmDialog); root.appendChild(confirmOverlay);
 
-    function closeConfirm() { confirmOverlay.style.display = "none"; }
+    let confirmAction = null;
+    function askConfirm(o) {
+        confirmTitle.querySelector(".slls-lhm-panel-title").textContent = o.title;
+        confirmTitle.querySelector(".slls-lhm-panel-sub").textContent = o.sub || "";
+        confirmList.textContent = o.list || "";
+        confirmOk.textContent = o.ok;
+        confirmOk.classList.toggle("slls-lhm-danger", o.danger === true);
+        confirmAction = o.onOk;
+        confirmOverlay.style.display = "flex";
+    }
+    function closeConfirm() { confirmAction = null; confirmOverlay.style.display = "none"; }
     confirmCancel.addEventListener("click", closeConfirm);
     confirmClose.addEventListener("click", closeConfirm);
     confirmOverlay.addEventListener("click", (event) => {
         if (event.target === confirmOverlay) closeConfirm();
     });
-    confirmDelete.addEventListener("click", () => {
-        const paths = [...selected];
+    confirmOk.addEventListener("click", () => {
+        const action = confirmAction;
         closeConfirm();
-        if (paths.length) act("delete", { paths: paths });
+        if (action) action();
     });
+    function pathList(paths) {
+        return paths.slice(0, 10).join(", ") + (paths.length > 10 ? `, +${paths.length - 10} more` : "");
+    }
 
     // ---------------- State ----------------
     let pickerOpen = !(model.get("selected_lakehouse_id") || "") || !(model.get("objects") || []).length;
@@ -1199,8 +1316,550 @@ function render({ model, el }) {
         return knownNames.get(id) || "";
     }
 
-    // Tree nodes which are open; both containers start expanded.
-    const expanded = new Set(["Tables", "Files"]);
+    // Tree nodes which are open; the containers start expanded.
+    const CONTAINERS = ["Tables", "Files", "Context", "SystemContext"];
+    // Files and folders move within and between these.
+    const FILE_AREAS = ["Files", "Context", "SystemContext"];
+    // Keyed by identity (see viewTree), so a renamed folder stays open.
+    const expanded = new Set(CONTAINERS.map((container) => "o:" + container));
+
+    // ---------------- Staged changes ----------------
+    // Moves (drag and drop), renames, new folders and files, and deletes are
+    // staged as the state the lakehouse should reach, relative to its saved
+    // contents, so a change put back by hand is no change at all: the saved
+    // objects which move or are renamed (moves: saved path -> { parent, name }),
+    // the new folders and files (creates: id -> { parent, name, kind }) and the
+    // saved objects to delete. A parent is "o:" + its saved path, or "n:" + the
+    // id of a new folder. Undo and redo step between states; Save makes the
+    // changes in the lakehouse (in an order which works, chosen by the kernel).
+    const emptyStaged = () => ({ moves: {}, creates: {}, deletes: [] });
+    let staged = emptyStaged();
+    let past = [], future = [];
+    let createSeq = 0;
+    let stagedVersion = 0;
+    // What was saved in this session, for the change history.
+    const savedBatches = [];
+    function copyStaged(state) { return JSON.parse(JSON.stringify(state)); }
+    function canonical(state) {
+        const sorted = (o) => Object.keys(o).sort().map((k) => [k, o[k]]);
+        return JSON.stringify([sorted(state.moves), sorted(state.creates), [...state.deletes].sort()]);
+    }
+    function parentOfPath(path) { const i = path.lastIndexOf("/"); return i < 0 ? "" : path.slice(0, i); }
+    function nameOfPath(path) { return path.slice(path.lastIndexOf("/") + 1); }
+    // Moves which put an object back where it was saved are no changes.
+    function normalize(state) {
+        for (const [path, move] of Object.entries(state.moves)) {
+            if (move.parent === "o:" + parentOfPath(path) && move.name === nameOfPath(path)) delete state.moves[path];
+        }
+        state.deletes = [...new Set(state.deletes)];
+        return state;
+    }
+    function stagingChanged() { stagedVersion += 1; selected.clear(); renderState(); renderRows(); renderHistory(); }
+    // Makes `next` the staged state, as one undo step; false if nothing changed.
+    function commit(next) {
+        normalize(next);
+        if (canonical(next) === canonical(staged)) return false;
+        past.push(staged); future = []; staged = next;
+        stagingChanged();
+        return true;
+    }
+    function undo() { if (!past.length || saveTrigger) return; future.push(staged); staged = past.pop(); stagingChanged(); }
+    function redo() { if (!future.length || saveTrigger) return; past.push(staged); staged = future.pop(); stagingChanged(); }
+    function resetStaging() { staged = emptyStaged(); past = []; future = []; stagedVersion += 1; }
+
+    function formatBytes(size) {
+        let value = Number(size) || 0;
+        if (value <= 0) return "—";
+        for (const unit of ["B", "KB", "MB", "GB", "TB"]) {
+            if (value < 1024 || unit === "TB") {
+                return unit === "B" ? `${Math.round(value).toLocaleString()} B`
+                    : `${value.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${unit}`;
+            }
+            value /= 1024;
+        }
+        return "—";
+    }
+
+    // The tree with the staged changes applied. A saved node keeps its saved
+    // path (orig), which recover and table maintenance act on, and its
+    // identity (id); new folders and files are marked created. Moved
+    // (pendingMove), renamed (pendingRename) and deleted (pendingDelete) nodes
+    // are marked, and so are the nodes holding changes (pendingInside), the
+    // contents of shortcuts (inShortcut) and of deleted nodes (inDeleted).
+    let projected = null, projectedFrom = null, projectedVersion = -1;
+    const projParent = new Map();
+    const byId = new Map();
+    function sortChildren(nodes) {
+        nodes.sort((a, b) => ((a.children || []).length ? 0 : 1) - ((b.children || []).length ? 0 : 1)
+            || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    }
+    function viewTree() {
+        const tree = model.get("tree") || [];
+        if (projected && projectedFrom === tree && projectedVersion === stagedVersion) return projected;
+        byId.clear();
+        const all = [];
+        const clone = (node, parentId) => {
+            const copy = Object.assign({}, node, { orig: node.path, id: "o:" + node.path, origParent: parentId, children: [] });
+            const kids = (node.children || []).map((child) => clone(child, copy.id));
+            // Its own size: its files, including any not listed (+N more).
+            copy.own = Math.max(0, (node.size || 0) - kids.reduce((sum, kid) => sum + (kid.size || 0), 0));
+            byId.set(copy.id, copy); all.push(copy);
+            return copy;
+        };
+        const roots = tree.map((node) => clone(node, null));
+        for (const [id, create] of Object.entries(staged.creates)) {
+            const node = { name: create.name, type: create.kind === "folder" ? "Folder" : "File", id: "n:" + id, createId: id,
+                created: true, own: 0, size: 0, files: 0, deleted_files: 0, children: [], parentRef: create.parent };
+            byId.set(node.id, node); all.push(node);
+        }
+        for (const node of all) {
+            if (!node.created && node.origParent === null) continue;
+            const move = node.created ? null : staged.moves[node.orig];
+            let parent = byId.get(node.created ? node.parentRef : move ? move.parent : node.origParent);
+            if (!parent) {
+                // Stale (e.g. the lakehouse changed meanwhile): left where it was.
+                if (node.created) continue;
+                parent = byId.get(node.origParent);
+            } else if (move) {
+                node.name = move.name;
+                node.pendingMove = move.parent !== node.origParent;
+                node.pendingRename = move.name !== nameOfPath(node.orig);
+            }
+            parent.children.push(node);
+        }
+        for (const path of staged.deletes) { const node = byId.get("o:" + path); if (node) node.pendingDelete = true; }
+        projParent.clear();
+        const visit = (node, parent, inShortcut, inDeleted) => {
+            node.path = !parent ? node.name : node.type === "More" ? parent.path + "/..." : parent.path + "/" + node.name;
+            projParent.set(node.path, parent);
+            node.inShortcut = inShortcut; node.inDeleted = inDeleted;
+            if (node.type === "Table") node.schema = parent && parent.type === "Schema" ? parent.name : node.schema;
+            sortChildren(node.children);
+            let pending = false, size = node.own || 0;
+            for (const child of node.children) {
+                if (visit(child, node, inShortcut || node.shortcut === true, inDeleted || node.pendingDelete === true)) pending = true;
+                size += child.size || 0;
+            }
+            node.size = size; node.size_label = formatBytes(size);
+            node.pendingInside = pending;
+            node.hasShortcutInside = node.children.some((child) => child.shortcut || child.hasShortcutInside);
+            return pending || Boolean(node.pendingMove || node.pendingRename || node.pendingDelete || node.created);
+        };
+        for (const root of roots) visit(root, null, false, false);
+        projected = roots; projectedFrom = tree; projectedVersion = stagedVersion;
+        return projected;
+    }
+
+    function containerOf(node) { return node.path.split("/")[0]; }
+    function gone(node) { return Boolean(node.deleted || node.pendingDelete || node.inDeleted); }
+    // Why an object can't be moved or renamed ("" when it can).
+    function fixedReason(node) {
+        if (!node || ["Container", "More"].includes(node.type)) return "It can't be moved or renamed.";
+        if (node.deleted) return "It is deleted; recover it first.";
+        if (node.pendingDelete || node.inDeleted) return "It is to be deleted.";
+        if (node.inShortcut) return "It is inside a OneLake shortcut.";
+        if (node.type === "Schema" || node.type === "Table") {
+            if (containerOf(node) !== "Tables") return "Only the tables of Tables can be moved or renamed.";
+        } else if (!FILE_AREAS.includes(containerOf(node))) {
+            return "Only files and folders of Files, Context and SystemContext can be moved or renamed.";
+        }
+        if (node.hasShortcutInside) return "It holds OneLake shortcuts, which must be moved on their own.";
+        return "";
+    }
+    function canDrag(node) {
+        if (busy() || fixedReason(node) || node.type === "Schema") return false;
+        // Tables move between schemas, so only in schema-enabled lakehouses.
+        if (node.type === "Table") return model.get("schema_enabled") === true;
+        return true;
+    }
+    // Dragging a ticked object moves all the ticked objects.
+    function movingNodes(node) {
+        if (selected.has(node.path) && selected.size > 1) {
+            const nodes = selectedNodes();
+            if (nodes.every(canDrag)) return nodes;
+        }
+        return [node];
+    }
+    // An object `parent` already holds under that name (case aside), if any.
+    function nameTaken(parent, name, self) {
+        const lower = name.toLowerCase();
+        return (parent.children || []).find((child) => child !== self && child.type !== "More" && child.name.toLowerCase() === lower) || null;
+    }
+    function isWithin(node, ancestor) {
+        for (let current = node; current; current = projParent.get(current.path)) if (current === ancestor) return true;
+        return false;
+    }
+    // Where new folders and files, or files and folders moved onto a node, go.
+    function folderFor(target) {
+        if (!target || !FILE_AREAS.includes(containerOf(target))) return null;
+        const parent = target.type === "Container" || target.type === "Folder" ? target
+            : target.type === "File" ? projParent.get(target.path) : null;
+        if (!parent || !(parent.type === "Container" || parent.type === "Folder")) return null;
+        if (gone(parent) || parent.shortcut || parent.inShortcut) return null;
+        return parent;
+    }
+    // Where dragged nodes dropped on a node go (a schema or folder), or null
+    // when they can't go there. Dropping on a table or file means its schema
+    // or folder.
+    function dropParent(target, nodes) {
+        if (!target || !nodes || !nodes.length) return null;
+        const tables = nodes[0].type === "Table";
+        let parent = null;
+        if (tables) {
+            parent = target.type === "Schema" ? target : target.type === "Table" ? projParent.get(target.path) : null;
+            if (!parent || parent.type !== "Schema" || gone(parent)) return null;
+        } else {
+            parent = folderFor(target);
+            if (!parent) return null;
+        }
+        const names = new Set();
+        for (const node of nodes) {
+            if ((node.type === "Table") !== tables || names.has(node.name.toLowerCase())) return null;
+            names.add(node.name.toLowerCase());
+            if (isWithin(parent, node) || projParent.get(node.path) === parent) return null;
+            // Nothing is overwritten.
+            if (nameTaken(parent, node.name, node)) return null;
+        }
+        return parent;
+    }
+    function placeNode(state, node, parent, name) {
+        if (node.created) Object.assign(state.creates[node.createId], { parent: parent.id, name: name });
+        else state.moves[node.orig] = { parent: parent.id, name: name };
+    }
+    function stageMove(nodes, parent) {
+        const next = copyStaged(staged);
+        for (const node of nodes) placeNode(next, node, parent, node.name);
+        expanded.add(parent.id);
+        commit(next);
+    }
+    function stageRename(node, name) {
+        const next = copyStaged(staged);
+        placeNode(next, node, projParent.get(node.path), name);
+        commit(next);
+    }
+    function stageCreate(parent, kind, name) {
+        const next = copyStaged(staged);
+        createSeq += 1;
+        next.creates["c" + createSeq] = { parent: parent.id, name: name, kind: kind };
+        expanded.add(parent.id);
+        commit(next);
+    }
+    // Deleting an object deletes what it holds once the changes are made: new
+    // folders and files in it are dropped, saved objects moved into it are
+    // deleted where they were saved, and its own staged move or rename is
+    // dropped (it is deleted where it was saved).
+    function stageDelete(nodes) {
+        const next = copyStaged(staged);
+        const remove = (node, top) => {
+            if (node.created) {
+                delete next.creates[node.createId];
+            } else {
+                delete next.moves[node.orig];
+                const savedInside = top && !top.created && node !== top && node.orig.startsWith(top.orig + "/");
+                if (savedInside) next.deletes = next.deletes.filter((path) => path !== node.orig);
+                else if (!next.deletes.includes(node.orig)) next.deletes.push(node.orig);
+            }
+            for (const child of node.children || []) if (child.type !== "More") remove(child, top);
+        };
+        for (const node of nodes) if (!node.pendingDelete && !node.inDeleted) remove(node, node);
+        commit(next);
+    }
+
+    // ---------------- Change history ----------------
+    // The pending changes (each can be reverted, as an undo step, unless
+    // that would clash with other changes) and what was saved in this session.
+    function nodeKind(node) { return node.type === "Container" ? "Folder" : node.type; }
+    function changeItems() {
+        viewTree();
+        const items = [];
+        for (const path of Object.keys(staged.moves)) {
+            const node = byId.get("o:" + path);
+            if (!node || !(node.pendingMove || node.pendingRename)) continue;
+            const title = node.pendingMove
+                ? `${node.pendingRename ? "Move and rename" : "Move"} ${path} \u2192 ${node.path}`
+                : `Rename ${path} \u2192 ${node.name}`;
+            items.push({ node: node, title: title, detail: nodeKind(node), blocked: revertMoveReason(node),
+                revert: () => { const next = copyStaged(staged); delete next.moves[path]; commit(next); } });
+        }
+        for (const id of Object.keys(staged.creates)) {
+            const node = byId.get("n:" + id);
+            if (!node || !node.path) continue;
+            items.push({ node: node, title: `New ${node.type === "Folder" ? "folder" : "file"} ${node.path}`, detail: "",
+                blocked: node.children.length ? "It holds other pending changes; revert those first." : "",
+                revert: () => { const next = copyStaged(staged); delete next.creates[id]; commit(next); } });
+        }
+        for (const path of staged.deletes) {
+            const node = byId.get("o:" + path);
+            if (!node) continue;
+            items.push({ node: node, title: `Delete ${path}`, detail: nodeKind(node), blocked: "",
+                revert: () => { const next = copyStaged(staged); next.deletes = next.deletes.filter((p) => p !== path); commit(next); } });
+        }
+        return items;
+    }
+    function pendingCount() { return changeItems().length; }
+    // Why a moved or renamed object can't go back where it was saved.
+    function revertMoveReason(node) {
+        const home = byId.get(node.origParent);
+        if (!home || !home.path) return "Its saved folder is no longer in the lakehouse.";
+        if (isWithin(home, node)) return "Its saved folder is now inside it; revert that move first.";
+        if (gone(home)) return "Its saved folder is to be deleted.";
+        if (nameTaken(home, nameOfPath(node.orig), node)) return `'${nameOfPath(node.orig)}' is taken in ${home.path}.`;
+        return "";
+    }
+
+    function makeDialog(titleText, wide) {
+        const ov = document.createElement("div"); ov.className = "slls-lhm-overlay"; ov.style.display = "none";
+        const dlg = document.createElement("div"); dlg.className = "slls-lhm-dialog" + (wide ? " slls-lhm-wide-dialog" : "");
+        dlg.setAttribute("role", "dialog"); dlg.setAttribute("aria-label", titleText);
+        const head = document.createElement("div"); head.className = "slls-lhm-panel-head";
+        const titleBox = document.createElement("div");
+        titleBox.innerHTML = '<h2 class="slls-lhm-panel-title"></h2><div class="slls-lhm-panel-sub"></div>';
+        titleBox.querySelector("h2").textContent = titleText;
+        const close = document.createElement("button"); close.type = "button"; close.className = "slls-lhm-close";
+        close.innerHTML = `__ICON_CLOSE__`; close.title = "Close"; close.setAttribute("aria-label", "Close");
+        head.append(titleBox, close);
+        const body = document.createElement("div");
+        const actions = document.createElement("div"); actions.className = "slls-lhm-dialog-actions";
+        dlg.append(head, body, actions); ov.appendChild(dlg); root.appendChild(ov);
+        const hide = () => { ov.style.display = "none"; };
+        close.addEventListener("click", hide);
+        ov.addEventListener("click", (event) => { if (event.target === ov) hide(); });
+        return { overlay: ov, title: titleBox.querySelector("h2"), sub: titleBox.querySelector(".slls-lhm-panel-sub"),
+            body: body, actions: actions, show: () => { ov.style.display = "flex"; }, hide: hide,
+            open: () => ov.style.display !== "none" };
+    }
+
+    const historyDialog = makeDialog("Change history", true);
+    historyDialog.body.className = "slls-lhm-history";
+    function renderHistory() {
+        if (!historyDialog.open()) return;
+        const items = changeItems();
+        const body = historyDialog.body;
+        body.innerHTML = "";
+        const section = (text) => { const el = document.createElement("div"); el.className = "slls-lhm-section-title"; el.textContent = text; body.appendChild(el); };
+        const empty = (text) => { const el = document.createElement("div"); el.className = "slls-lhm-history-empty"; el.textContent = text; body.appendChild(el); };
+        section(`Pending changes (${items.length})`);
+        if (!items.length) empty("No pending changes.");
+        for (const item of items) {
+            const row = document.createElement("div"); row.className = "slls-lhm-change";
+            const dot = document.createElement("span"); dot.className = "slls-lhm-dot";
+            const text = document.createElement("div"); text.className = "slls-lhm-change-body";
+            const title = document.createElement("div"); title.className = "slls-lhm-change-title"; title.textContent = item.title;
+            text.appendChild(title);
+            if (item.detail) { const d = document.createElement("div"); d.className = "slls-lhm-change-detail"; d.textContent = item.detail; text.appendChild(d); }
+            const revert = document.createElement("button"); revert.type = "button"; revert.className = "slls-lhm-ghost slls-lhm-small";
+            revert.innerHTML = `__ICON_UNDO__`; revert.appendChild(document.createTextNode("Revert"));
+            revert.disabled = Boolean(item.blocked) || busy() || Boolean(saveTrigger);
+            revert.title = item.blocked || "Discard this change";
+            revert.addEventListener("click", item.revert);
+            row.append(dot, text, revert); body.appendChild(row);
+        }
+        section("Saved in this session");
+        if (!savedBatches.length) empty("Nothing saved yet.");
+        for (const batch of savedBatches) {
+            const row = document.createElement("div"); row.className = "slls-lhm-change";
+            const text = document.createElement("div"); text.className = "slls-lhm-change-body";
+            const title = document.createElement("div"); title.className = "slls-lhm-change-title";
+            title.textContent = `${batch.savedAt.toLocaleString()} \u2014 ${batch.titles.length} change${batch.titles.length === 1 ? "" : "s"}`;
+            const detail = document.createElement("div"); detail.className = "slls-lhm-change-detail";
+            detail.textContent = batch.titles.map((t) => "\u2022 " + t).join("\n");
+            text.append(title, detail); row.appendChild(text); body.appendChild(row);
+        }
+        historyDialog.actions.innerHTML = "";
+        if (items.length) {
+            const discardAll = document.createElement("button"); discardAll.type = "button";
+            discardAll.className = "slls-lhm-ghost slls-lhm-danger-ghost"; discardAll.textContent = "Discard all";
+            discardAll.title = "Discard every pending change (undo brings them back)";
+            discardAll.disabled = busy() || Boolean(saveTrigger);
+            discardAll.addEventListener("click", () => commit(emptyStaged()));
+            historyDialog.actions.appendChild(discardAll);
+        }
+        const done = document.createElement("button"); done.type = "button"; done.className = "slls-lhm-run"; done.textContent = "Close";
+        done.addEventListener("click", historyDialog.hide);
+        historyDialog.actions.appendChild(done);
+    }
+    function openHistory() { historyDialog.show(); renderHistory(); }
+
+    // ---------------- Name prompt (rename, new folder or file) ----------------
+    const promptDialog = makeDialog("Rename", false);
+    const promptInput = document.createElement("input"); promptInput.type = "text"; promptInput.className = "slls-lhm-text";
+    promptInput.spellcheck = false;
+    const promptError = document.createElement("div"); promptError.className = "slls-lhm-prompt-error";
+    promptDialog.body.append(promptInput, promptError);
+    const promptCancel = document.createElement("button"); promptCancel.type = "button"; promptCancel.className = "slls-lhm-ghost"; promptCancel.textContent = "Cancel";
+    const promptOk = document.createElement("button"); promptOk.type = "button"; promptOk.className = "slls-lhm-run";
+    promptDialog.actions.append(promptCancel, promptOk);
+    promptCancel.addEventListener("click", promptDialog.hide);
+    let promptCheck = null, promptDone = null;
+    function nameError(name, parent, self) {
+        if (!name.trim()) return "Enter a name.";
+        if (name !== name.trim()) return "A name can't start or end with a space.";
+        if (name === "." || name === ".." || /[\\/:*?"<>|#%\x00-\x1f]/.test(name)) return 'A name can\'t contain \\ / : * ? " < > | # %.';
+        if (name.length > 255) return "A name can't be longer than 255 characters.";
+        if (parent && nameTaken(parent, name, self)) return `'${name}' already exists in ${parent.path}.`;
+        return "";
+    }
+    function askName(o) {
+        promptDialog.title.textContent = o.title;
+        promptDialog.sub.textContent = o.sub || "";
+        promptOk.textContent = o.ok;
+        promptInput.value = o.value || "";
+        promptInput.setAttribute("aria-label", o.title);
+        promptCheck = o.check; promptDone = o.done;
+        promptDialog.show();
+        refreshPrompt(false);
+        promptInput.focus();
+        const dot = (o.value || "").lastIndexOf(".");
+        promptInput.setSelectionRange(0, o.selectStem && dot > 0 ? dot : promptInput.value.length);
+    }
+    function refreshPrompt(showError) {
+        const error = promptCheck ? promptCheck(promptInput.value) : "";
+        promptOk.disabled = Boolean(error);
+        promptError.textContent = showError || promptInput.value ? error : "";
+        return error;
+    }
+    promptInput.addEventListener("input", () => refreshPrompt(true));
+    promptInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); promptOk.click(); } });
+    promptOk.addEventListener("click", () => {
+        if (refreshPrompt(true)) return;
+        const done = promptDone, value = promptInput.value;
+        promptDialog.hide();
+        if (done) done(value);
+    });
+
+    function renameObject(node) {
+        const parent = projParent.get(node.path);
+        askName({
+            title: `Rename ${nodeKind(node).toLowerCase()}`, sub: node.path, ok: "Rename", value: node.name,
+            selectStem: node.type === "File",
+            check: (name) => (name === node.name ? "Enter a new name." : nameError(name, parent, node)),
+            done: (name) => stageRename(node, name),
+        });
+    }
+    function newObject(parent, kind) {
+        askName({
+            title: kind === "folder" ? "New folder" : "New file", sub: `In ${parent.path}`, ok: "Create",
+            value: kind === "folder" ? "New folder" : "New file.txt", selectStem: kind === "file",
+            check: (name) => nameError(name, parent, null),
+            done: (name) => stageCreate(parent, kind, name),
+        });
+    }
+
+    // ---------------- Context menu ----------------
+    const menu = document.createElement("div"); menu.className = "slls-lhm-menu"; menu.style.display = "none";
+    menu.setAttribute("role", "menu");
+    root.appendChild(menu);
+    function closeMenu() { menu.style.display = "none"; menu.innerHTML = ""; }
+    function menuOpen() { return menu.style.display !== "none"; }
+    document.addEventListener("mousedown", (event) => { if (menuOpen() && !menu.contains(event.target)) closeMenu(); }, true);
+    listWrap.addEventListener("scroll", closeMenu);
+    function openMenu(node, event) {
+        closeMenu();
+        const working = busy() || Boolean(saveTrigger);
+        const folder = folderFor(node);
+        const fixed = fixedReason(node);
+        const nodes = selected.has(node.path) && selected.size > 1 ? selectedNodes() : [node];
+        const deletable = nodes.filter((n) => selectable(n) && !n.pendingDelete && !n.inDeleted);
+        const entries = [
+            { label: "New folder", icon: `__ICON_FOLDER__`, run: () => newObject(folder, "folder"),
+                reason: folder ? "" : "New folders and files go in Files, Context or SystemContext (not in a shortcut)." },
+            { label: "New file", icon: `__ICON_FILE__`, run: () => newObject(folder, "file"),
+                reason: folder ? "" : "New folders and files go in Files, Context or SystemContext (not in a shortcut)." },
+            null,
+            { label: "Rename", icon: `__ICON_PENCIL__`, run: () => renameObject(node), reason: fixed },
+            { label: deletable.length > 1 ? `Delete ${deletable.length} objects` : "Delete", icon: `__ICON_TRASH__`,
+                run: () => stageDelete(deletable), reason: deletable.length ? "" : "It can't be deleted.", danger: true },
+        ];
+        for (const entry of entries) {
+            if (!entry) { const sep = document.createElement("div"); sep.className = "slls-lhm-menu-sep"; menu.appendChild(sep); continue; }
+            const item = document.createElement("button"); item.type = "button"; item.setAttribute("role", "menuitem");
+            item.className = "slls-lhm-menu-item" + (entry.danger ? " slls-lhm-danger" : "");
+            item.innerHTML = entry.icon; item.appendChild(document.createTextNode(entry.label));
+            item.disabled = working || Boolean(entry.reason);
+            if (entry.reason) item.title = entry.reason;
+            item.addEventListener("click", () => { closeMenu(); entry.run(); });
+            menu.appendChild(item);
+        }
+        menu.style.display = "block";
+        const box = root.getBoundingClientRect();
+        const width = menu.offsetWidth || 200, height = menu.offsetHeight || 180;
+        menu.style.left = Math.max(4, Math.min(event.clientX - box.left, box.width - width - 4)) + "px";
+        menu.style.top = Math.max(4, Math.min(event.clientY - box.top, box.height - height - 4)) + "px";
+        const first = menu.querySelector(".slls-lhm-menu-item:not(:disabled)");
+        if (first) first.focus({ preventScroll: true });
+    }
+
+    // ---------------- Save ----------------
+    // Save sends the state to reach; once it finished, the staged changes are
+    // cleared if any were made (the lakehouse they were relative to changed)
+    // and kept when none were (e.g. a change which was not valid).
+    let saveTrigger = 0, saveRequest = "";
+    function savePayload() {
+        viewTree();
+        const live = (id) => byId.has(id);
+        return {
+            moves: Object.entries(staged.moves).filter(([path, move]) => live("o:" + path) && live(move.parent))
+                .map(([path, move]) => ({ source: path, parent: move.parent, name: move.name })),
+            creates: Object.entries(staged.creates).filter(([id]) => byId.get("n:" + id) && byId.get("n:" + id).path)
+                .map(([id, create]) => ({ id: id, parent: create.parent, name: create.name, kind: create.kind })),
+            deletes: staged.deletes.filter((path) => live("o:" + path)),
+        };
+    }
+    function save() {
+        const count = pendingCount();
+        if (!count || busy() || saveTrigger) return;
+        const changes = savePayload();
+        const go = () => {
+            saveRequest = String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+            saveTrigger = act("save", { changes: changes, request: saveRequest });
+            renderState(); renderHistory();
+        };
+        if (!changes.deletes.length) { go(); return; }
+        askConfirm({
+            title: "Save changes",
+            sub: `Saving makes ${count} change${count === 1 ? "" : "s"} in the lakehouse, `
+                + `deleting ${changes.deletes.length} object${changes.deletes.length === 1 ? "" : "s"}:`,
+            list: pathList(changes.deletes), ok: "Save", danger: true, onOk: go,
+        });
+    }
+    function saveFinished() {
+        if (!saveTrigger || (model.get("action_done") || 0) < saveTrigger) return;
+        const result = model.get("save_result") || {};
+        const mine = result.request === saveRequest;
+        saveTrigger = 0; saveRequest = "";
+        if (mine && (result.done || []).length) savedBatches.unshift({ savedAt: new Date(), titles: result.done });
+        if (mine && Number(result.applied) > 0) resetStaging();
+        stagingChanged();
+    }
+    // Asks before discarding the pending changes, e.g. to open another lakehouse.
+    function whenDiscarded(title, then) {
+        const count = pendingCount();
+        if (!count) { then(); return; }
+        askConfirm({
+            title: title, sub: `This discards ${count} pending change${count === 1 ? "" : "s"}.`,
+            ok: "Discard", danger: true, onOk: () => { resetStaging(); stagingChanged(); then(); },
+        });
+    }
+    undoBtn.addEventListener("click", undo);
+    redoBtn.addEventListener("click", redo);
+    saveBtn.addEventListener("click", save);
+    historyBtn.addEventListener("click", openHistory);
+    function renderPending() {
+        const count = pendingCount();
+        const loaded = Boolean(model.get("loaded_lakehouse_id")) && !pickerOpen;
+        pendingBar.style.display = loaded ? "flex" : "none";
+        const working = busy() || Boolean(saveTrigger);
+        undoBtn.disabled = working || !past.length;
+        redoBtn.disabled = working || !future.length;
+        saveBtn.disabled = working || !count;
+        saveBtn.classList.toggle("slls-lhm-saving", Boolean(saveTrigger));
+        saveBtn.title = saveTrigger ? "Saving the changes to the lakehouse…"
+            : count ? `Save ${count} change${count === 1 ? "" : "s"} to the lakehouse` : "No changes to save";
+        saveBtn.setAttribute("aria-label", saveBtn.title);
+        historyCount.textContent = count > 99 ? "99+" : String(count);
+        historyCount.style.display = count ? "" : "none";
+        historyBtn.title = count ? `Change history \u2014 ${count} pending change${count === 1 ? "" : "s"}` : "Change history";
+    }
 
     // Shortcuts point at another source's data, so they are never maintained here.
     function maintainable(row) {
@@ -1218,7 +1877,7 @@ function render({ model, el }) {
             recover.innerHTML = `__ICON_UNDO__`; recover.title = "Recover this object";
             recover.setAttribute("aria-label", "Recover " + row.path);
             recover.disabled = busy();
-            recover.addEventListener("click", () => act("recover", { path: row.path }));
+            recover.addEventListener("click", () => act("recover", { path: row.orig || row.path }));
             buttons.appendChild(recover);
         }
         if (withMaintenance && maintainable(row)) {
@@ -1256,7 +1915,9 @@ function render({ model, el }) {
             ? { kind: active.classList[0], path: active.dataset.path } : null;
         listWrap.innerHTML = "";
         if (!(model.get("objects") || []).length) {
-            listWrap.appendChild(emptyState(model.get("loading")
+            const reading = model.get("loading") === true
+                || (model.get("action_done") || 0) < (model.get("action_trigger") || 0);
+            listWrap.appendChild(emptyState(reading
                 ? "Reading the lakehouse…" : "This lakehouse is empty."));
             return;
         }
@@ -1287,7 +1948,7 @@ function render({ model, el }) {
     let indexedTree = null;
     const parentOf = new Map();
     function indexTree() {
-        const tree = model.get("tree") || [];
+        const tree = viewTree();
         if (tree === indexedTree) return;
         indexedTree = tree;
         parentOf.clear();
@@ -1358,7 +2019,7 @@ function render({ model, el }) {
                 walk(node.children || []);
             }
         };
-        walk(model.get("tree") || []);
+        walk(viewTree());
         return found;
     }
 
@@ -1374,24 +2035,17 @@ function render({ model, el }) {
             : "No items selected";
         const recoverable = nodes.some((node) => node.deleted || node.deleted_files);
         recoverSelected.disabled = busy() || !recoverable;
-        deleteSelected.disabled = busy() || !nodes.length;
+        deleteSelected.disabled = busy() || !nodes.some((node) => !node.pendingDelete && !node.inDeleted);
     }
 
     recoverSelected.addEventListener("click", () => {
         const paths = selectedNodes()
             .filter((node) => node.deleted || node.deleted_files)
-            .map((node) => node.path);
+            .map((node) => node.orig || node.path);
         if (paths.length) act("recover", { paths: paths });
     });
-    deleteSelected.addEventListener("click", () => {
-        const nodes = selectedNodes();
-        if (!nodes.length) return;
-        confirmTitle.querySelector(".slls-lhm-panel-sub").textContent =
-            `${nodes.length} object${nodes.length === 1 ? "" : "s"} will be deleted from the lakehouse.`;
-        confirmList.textContent = nodes.slice(0, 10).map((node) => node.path).join(", ")
-            + (nodes.length > 10 ? `, +${nodes.length - 10} more` : "");
-        confirmOverlay.style.display = "flex";
-    });
+    // Deletes are staged; they are made in the lakehouse on Save.
+    deleteSelected.addEventListener("click", () => stageDelete(selectedNodes()));
 
     function selectedTables() {
         return (model.get("objects") || []).filter((row) => tableSelected.has(row.path) && maintainable(row));
@@ -1451,7 +2105,7 @@ function render({ model, el }) {
             matched = true;
             // A search opens the branches it matched inside.
             const open = children.length > 0
-                && ((term && childMatch) || expanded.has(node.path));
+                && ((term && childMatch) || expanded.has(node.id));
             out.push({ node: node, depth: depth, open: open, hasChildren: children.length > 0 });
             if (open) for (const row of buffer) out.push(row);
         }
@@ -1465,9 +2119,74 @@ function render({ model, el }) {
         return `__ICON_FOLDER__`;
     }
 
+    // Drag and drop: the dragged nodes (dragover can't read the drag data)
+    // and the row of the folder or schema they would move to.
+    let dragNodes = null;
+    let dropRow = null;
+    const rowEls = new Map();
+    function markDrop(el) {
+        if (dropRow === el) return;
+        if (dropRow) dropRow.classList.remove("slls-lhm-drop");
+        dropRow = el;
+        if (dropRow) dropRow.classList.add("slls-lhm-drop");
+    }
+    function endDrag() {
+        markDrop(null);
+        dragNodes = null;
+        for (const el of listWrap.querySelectorAll(".slls-lhm-dragging")) el.classList.remove("slls-lhm-dragging");
+    }
+    listWrap.addEventListener("dragleave", (event) => {
+        if (!event.relatedTarget || !listWrap.contains(event.relatedTarget)) markDrop(null);
+    });
+
+    function wireDrag(el, node) {
+        if (canDrag(node)) {
+            el.draggable = true;
+            el.addEventListener("dragstart", (event) => {
+                dragNodes = movingNodes(node);
+                if (event.dataTransfer) {
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", node.path);
+                }
+                el.classList.add("slls-lhm-dragging");
+            });
+            el.addEventListener("dragend", endDrag);
+        }
+        el.addEventListener("dragover", (event) => {
+            const parent = dragNodes && dropParent(node, dragNodes);
+            if (!parent) { if (dragNodes) markDrop(null); return; }
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+            markDrop(rowEls.get(parent.path) || el);
+        });
+        el.addEventListener("drop", (event) => {
+            const nodes = dragNodes;
+            const parent = nodes && dropParent(node, nodes);
+            if (!parent) return;
+            event.preventDefault();
+            endDrag();
+            stageMove(nodes, parent);
+        });
+    }
+
+    // Unsaved changes are marked with an orange dot; so is a collapsed node
+    // holding some.
+    function pendingDot(node, open) {
+        let title = "";
+        if (node.pendingDelete) title = "To be deleted (not saved yet)";
+        else if (node.created) title = `New ${node.type === "Folder" ? "folder" : "file"} (not saved yet)`;
+        else if (node.pendingMove) title = `Moved from ${node.orig} (not saved yet)`;
+        else if (node.pendingRename) title = `Renamed from ${nameOfPath(node.orig)} (not saved yet)`;
+        else if (node.pendingInside && !open) title = "Holds unsaved changes";
+        if (!title) return null;
+        const dot = document.createElement("span"); dot.className = "slls-lhm-dot"; dot.title = title;
+        return dot;
+    }
+
     function renderTree() {
         const rows = [];
-        collectNodes(model.get("tree") || [], 0, rows, search.value.trim().toLowerCase());
+        collectNodes(viewTree(), 0, rows, search.value.trim().toLowerCase());
+        rowEls.clear();
         if (!rows.length) { listWrap.appendChild(emptyState("No objects match this search.")); return; }
         const largest = rows.reduce((max, row) => Math.max(max, row.node.size || 0), 0) || 1;
         const partial = partialPaths();
@@ -1475,8 +2194,14 @@ function render({ model, el }) {
         for (const row of rows) {
             const node = row.node;
             const el = document.createElement("div");
-            el.className = "slls-lhm-node" + (row.depth === 0 ? " slls-lhm-root" : "");
+            el.className = "slls-lhm-node" + (row.depth === 0 ? " slls-lhm-root" : "")
+                + (node.pendingDelete || node.inDeleted ? " slls-lhm-pending-delete" : "");
             el.style.paddingLeft = (6 + row.depth * 18) + "px";
+            rowEls.set(node.path, el);
+            if (node.type !== "More") {
+                wireDrag(el, node);
+                el.addEventListener("contextmenu", (event) => { event.preventDefault(); openMenu(node, event); });
+            }
 
             const caret = document.createElement("button"); caret.type = "button";
             caret.className = "slls-lhm-caret" + (row.hasChildren ? (row.open ? " slls-lhm-open" : "") : " slls-lhm-leaf");
@@ -1487,7 +2212,7 @@ function render({ model, el }) {
                 caret.setAttribute("aria-label", label);
                 caret.setAttribute("aria-expanded", String(row.open));
                 caret.addEventListener("click", () => {
-                    if (expanded.has(node.path)) expanded.delete(node.path); else expanded.add(node.path);
+                    if (expanded.has(node.id)) expanded.delete(node.id); else expanded.add(node.id);
                     renderRows();
                 });
             } else {
@@ -1525,12 +2250,16 @@ function render({ model, el }) {
             const name = document.createElement("span"); name.className = "slls-lhm-node-name";
             name.textContent = node.name; name.title = node.path;
             el.append(icon, name);
+            const dot = pendingDot(node, row.open);
+            if (dot) el.appendChild(dot);
             if (node.deleted) el.appendChild(badge("Deleted", `__ICON_TRASH__`, true));
             else if (node.deleted_files) el.appendChild(badge(node.deleted_files + " deleted", `__ICON_TRASH__`, true));
             if (node.shortcut) el.appendChild(badge("Shortcut", `__ICON_LINK__`, false));
 
             const gap = document.createElement("span"); gap.className = "slls-lhm-node-spacer";
-            el.append(gap, rowActions(node));
+            // Table maintenance isn't offered in a host tool (e.g. the semantic
+            // view editor); recovering deleted objects is.
+            el.append(gap, rowActions(node, !EMBEDDED));
 
             const bar = document.createElement("span"); bar.className = "slls-lhm-bar";
             const fill = document.createElement("span"); fill.className = "slls-lhm-bar-fill";
@@ -2145,12 +2874,18 @@ function render({ model, el }) {
         noteIcon.style.display = (error || status) ? "" : "none";
         note.classList.toggle("slls-lhm-show", Boolean(error || status));
         note.classList.toggle("slls-lhm-bad", Boolean(error));
+        renderPending();
     }
 
     openBtn.addEventListener("click", () => {
         if (!model.get("selected_lakehouse_id")) return;
-        pickerOpen = false; renderState();
-        act("open", { workspace: model.get("selected_workspace_id"), lakehouse: model.get("selected_lakehouse_id") });
+        const open = () => {
+            pickerOpen = false; renderState();
+            act("open", { workspace: model.get("selected_workspace_id"), lakehouse: model.get("selected_lakehouse_id") });
+        };
+        // The pending changes belong to the loaded lakehouse.
+        if (model.get("selected_lakehouse_id") === model.get("loaded_lakehouse_id")) open();
+        else whenDiscarded("Open another lakehouse", open);
     });
     closePicker.addEventListener("click", () => { pickerOpen = false; renderState(); });
     changeBtn.addEventListener("click", () => { pickerOpen = true; renderState(); });
@@ -2158,13 +2893,21 @@ function render({ model, el }) {
     backdrop.addEventListener("click", (event) => {
         if (event.target === backdrop && backdrop.classList.contains("slls-lhm-modal")) { pickerOpen = false; renderState(); }
     });
-    root.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape") return;
-        if (confirmOverlay.style.display !== "none") closeConfirm();
+    // Closes the topmost of the tool's dialogs; false when none was open.
+    function closeTopDialog() {
+        if (menuOpen()) closeMenu();
+        else if (confirmOverlay.style.display !== "none") closeConfirm();
+        else if (promptDialog.open()) promptDialog.hide();
+        else if (historyDialog.open()) historyDialog.hide();
         else if (colsOverlay.style.display !== "none") closeColumns();
         else if (clusterOverlay.style.display !== "none") closeClustering();
         else if (overlay.style.display !== "none") closeDialog();
         else if (backdrop.classList.contains("slls-lhm-modal")) { pickerOpen = false; renderState(); }
+        else return false;
+        return true;
+    }
+    root.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeTopDialog();
     });
     search.addEventListener("input", renderRows);
 
@@ -2205,15 +2948,19 @@ function render({ model, el }) {
     // A different lakehouse was loaded: selections made in the previous one
     // must never carry over to it.
     model.on("change:loaded_lakehouse_id", () => {
+        resetStaging();
         selected.clear(); tableSelected.clear();
         columnsTarget = null; colsOverlay.style.display = "none"; columnRequests.clear();
-        expanded.clear(); expanded.add("Tables"); expanded.add("Files");
+        expanded.clear(); for (const container of CONTAINERS) expanded.add("o:" + container);
         renderState(); renderRows();
     });
     model.on("change:action_done", () => {
+        saveFinished();
         renderClustering();
         pumpBatch();
         requestColumns();
+        // An open which found nothing no longer shows the lakehouse as being read.
+        if (!(model.get("objects") || []).length) renderRows();
         if (!clearTablesAfter || (model.get("action_done") || 0) < clearTablesAfter) return;
         // A batch's first request finishes with its first table.
         if (batchActive()) return;
@@ -2254,6 +3001,21 @@ function render({ model, el }) {
 
     renderState(); renderRows(); renderBatch();
     pumpBatch();
+
+    // A host opens a lakehouse of its choosing (e.g. the semantic view's) and
+    // lets Escape close the tool's own dialogs before its window.
+    function follow(workspaceId, lakehouseId, workspaceName) {
+        if (!workspaceId || !lakehouseId) return;
+        whenDiscarded("Open the semantic view's lakehouse", () => {
+            model.set("selected_workspace_id", workspaceId);
+            model.set("selected_lakehouse_id", lakehouseId);
+            pickerOpen = false;
+            act("follow", { workspace: workspaceId, lakehouse: lakehouseId, workspace_name: workspaceName || "" });
+            renderState(); renderRows();
+        });
+    }
+    const connectHost = EMBEDDED ? model.get("connect_host") : null;
+    if (typeof connectHost === "function") connectHost({ follow: follow, escape: closeTopDialog });
 }
 export default { render };
 """.replace("__ICON_LAKEHOUSE__", _UI_ICONS["warehouse"])
@@ -2275,6 +3037,9 @@ export default { render };
     .replace("__ICON_SORT_ASC__", _UI_ICONS["sort_asc"])
     .replace("__ICON_SORT_DESC__", _UI_ICONS["sort_desc"])
     .replace("__ICON_UNDO__", _UI_ICONS["undo"])
+    .replace("__ICON_REDO__", _UI_ICONS["redo"])
+    .replace("__ICON_SAVE__", _UI_ICONS["save"])
+    .replace("__ICON_HISTORY__", _UI_ICONS["history"])
     .replace("__ICON_WRENCH__", _UI_ICONS["wrench"])
     .replace("__ICON_STATS__", _UI_ICONS["bar_chart"])
     .replace("__ICON_AUTO_ON__", _UI_ICONS["collapse_diagonal"])
@@ -3094,125 +3859,468 @@ def _authorized_paths(paths: List[str], allowed: set) -> Tuple[List[str], List[s
     return accepted, rejected
 
 
-@log
-@silent_ui
-def lakehouse_manager(
-    lakehouse: Optional[str | UUID] = None,
-    workspace: Optional[str | UUID] = None,
-    dark_mode: bool = False,
-):
+def _tree_nodes(tree: List[dict]) -> Dict[str, dict]:
+    """The tree's nodes by path (without the "+N more" placeholders)."""
+
+    nodes: Dict[str, dict] = {}
+
+    def _walk(items: List[dict]):
+        for node in items:
+            if node.get("type") == "More":
+                continue
+            nodes[str(node.get("path") or "")] = {
+                "type": str(node.get("type") or ""),
+                "shortcut": bool(node.get("shortcut")),
+                "deleted": bool(node.get("deleted")),
+            }
+            _walk(node.get("children") or [])
+
+    _walk(tree)
+    return nodes
+
+
+# Characters a OneLake file, folder, table or schema name can't contain.
+_INVALID_NAME = re.compile(r'[\\/:*?"<>|#%\x00-\x1f]')
+
+
+def _name_error(name: Any) -> str:
+    """Why a new name for a lakehouse object is not valid ("" when it is)."""
+
+    if not isinstance(name, str) or not name.strip():
+        return "Enter a name."
+    if name != name.strip():
+        return "A name can't start or end with a space."
+    if name in (".", "..") or _INVALID_NAME.search(name):
+        return "A name can't contain \\ / : * ? \" < > | # %."
+    if len(name) > 255:
+        return "A name can't be longer than 255 characters."
+    return ""
+
+
+def _plan_changes(changes: Any, tree: List[dict], schema_enabled: bool) -> List[dict]:
+    """Check the staged changes against the loaded lakehouse and order them.
+
+    The changes describe the state the lakehouse should reach, relative to
+    its loaded contents (``tree``): ``moves`` (a saved object's new parent and
+    name: ``{"source", "parent", "name"}``), ``creates`` (new folders and files:
+    ``{"id", "parent", "name", "kind"}``) and ``deletes`` (saved paths). A
+    parent is ``"o:<saved path>"`` or ``"n:<id of a new folder>"``.
+
+    A table moves to another schema (schema-enabled lakehouses) and a schema
+    or table can be renamed; files and folders move and are created within
+    Files, Context and SystemContext. Nothing is overwritten, and nothing moves
+    into or out of a OneLake shortcut (a shortcut itself can move).
+
+    Returns
+    -------
+    list
+        The steps which make the changes, in an order which works: objects are
+        moved out of a folder before it is deleted, folders are created before
+        what goes into them, and an object which takes the name of another one
+        that moves away waits for it (or the other moves aside under a
+        temporary name first, e.g. when two names are swapped). Each step is
+        ``{"op": "move", "source", "destination", "shortcut", "temporary"}``,
+        ``{"op": "create", "path", "kind"}`` or ``{"op": "delete", "path"}``.
+
+    Raises
+    ------
+    ValueError
+        If a change is not valid; nothing is applied then.
     """
-    Displays an interactive manager for the contents of a lakehouse.
 
-    Browses the lakehouse's tables, folders and files, flags OneLake shortcuts
-    and `soft-deleted <https://learn.microsoft.com/fabric/onelake/onelake-disaster-recovery#soft-delete-for-onelake-files>`_
-    objects, recovers those deleted objects, runs table maintenance
-    (optimize, V-Order, vacuum) on one or more tables, collects table stats
-    (columns, rows, row groups, Z-Order, liquid clustering, auto-compaction and
-    V-Order), shows each table's columns with their data types and sizes in a
-    popup from the table view, turns auto-compaction on or off,
-    and changes a table's liquid clustering columns. Stats and columns are read
-    in both PySpark and Python notebooks. Changing auto-compaction or liquid
-    clustering runs Spark SQL, so it requires a PySpark notebook.
+    if not isinstance(changes, dict):
+        raise ValueError("There are no changes to save.")
+    raw_moves = changes.get("moves") or []
+    raw_creates = changes.get("creates") or []
+    raw_deletes = changes.get("deletes") or []
+    if not all(isinstance(x, list) for x in (raw_moves, raw_creates, raw_deletes)):
+        raise ValueError("The changes are not valid.")
+    if not (raw_moves or raw_creates or raw_deletes):
+        raise ValueError("There are no changes to save.")
+    nodes = _tree_nodes(tree)
 
-    Service Principal Authentication is supported (see `here <https://github.com/microsoft/semantic-link-labs/blob/main/notebooks/Service%20Principal.ipynb>`_ for examples).
+    def _parent_path(path: str) -> str:
+        return path.rpartition("/")[0]
 
-    Parameters
-    ----------
-    lakehouse : str | uuid.UUID, default=None
-        The Fabric lakehouse name or ID.
-        Defaults to None which resolves to the lakehouse attached to the notebook,
-        or opens the tool on its lakehouse picker.
-    workspace : str | uuid.UUID, default=None
-        The Fabric workspace name or ID used by the lakehouse.
-        Defaults to None which resolves to the workspace of the attached lakehouse
-        or if no lakehouse attached, resolves to the workspace of the notebook.
-    dark_mode : bool, default=False
-        If True, renders the widget with a dark color theme.
-    """
+    def _ancestors(path: str) -> List[str]:
+        parts = path.split("/")
+        return ["/".join(parts[:i]) for i in range(1, len(parts))]
 
-    try:
-        import anywidget
-        import traitlets
-    except ImportError as e:
-        raise ImportError(
-            "The Lakehouse Manager requires the 'anywidget' package. "
-            "Install it with: pip install anywidget"
-        ) from e
+    def _in_shortcut(path: str) -> bool:
+        return any(nodes.get(p, {}).get("shortcut") for p in _ancestors(path))
 
-    from sempy_labs._helper_functions import (
-        resolve_lakehouse_name_and_id,
-        resolve_workspace_name_and_id,
-    )
-
-    workspace_id = ""
-    workspace_name = ""
-    try:
-        workspace_name, resolved_workspace_id = resolve_workspace_name_and_id(workspace)
-        workspace_id = str(resolved_workspace_id)
-    except Exception:
-        pass
-
-    lakehouse_id = ""
-    if workspace_id:
-        try:
-            _, resolved_lakehouse_id = resolve_lakehouse_name_and_id(
-                lakehouse=lakehouse, workspace=workspace_id
+    moves: Dict[str, Tuple[str, str]] = {}
+    for move in raw_moves:
+        move = move if isinstance(move, dict) else {}
+        source = str(move.get("source") or "")
+        if source not in nodes or not _is_safe_object_path(source) or source in moves:
+            raise ValueError(
+                f"Could not move '{source}': not an object of the loaded lakehouse."
             )
-            lakehouse_id = str(resolved_lakehouse_id)
-        except Exception:
-            lakehouse_id = ""
+        moves[source] = (str(move.get("parent") or ""), move.get("name"))
+    creates: Dict[str, Tuple[str, Any, str]] = {}
+    for create in raw_creates:
+        create = create if isinstance(create, dict) else {}
+        cid, kind = str(create.get("id") or ""), create.get("kind")
+        if not cid or cid in creates or kind not in ("folder", "file"):
+            raise ValueError("A new folder or file is not valid.")
+        creates[cid] = (str(create.get("parent") or ""), create.get("name"), kind)
+    deletes = []
+    for path in raw_deletes:
+        path = str(path or "")
+        if (
+            path not in nodes
+            or nodes[path]["type"] == "Container"
+            or not _is_safe_object_path(path)
+        ):
+            raise ValueError(
+                f"Could not delete '{path}': not an object of the loaded lakehouse."
+            )
+        if path not in deletes:
+            deletes.append(path)
 
-    # Seeded as initial widget state: a picker list assigned after display()
-    # races the comm handshake and never reaches a Fabric PySpark notebook.
-    initial_workspaces = _ui_list_picker_workspaces(workspace_id, workspace_name)
-    initial_lakehouses = (
-        _ui_list_picker_lakehouses(workspace_id) if workspace_id else []
+    # The state to reach: each object's parent (by identity).
+    def _final_parent(ident: str) -> Optional[str]:
+        if ident.startswith("n:"):
+            return creates[ident[2:]][0]
+        path = ident[2:]
+        if path in moves:
+            return moves[path][0]
+        parent = _parent_path(path)
+        return "o:" + parent if parent else None
+
+    def _known(ident: str) -> bool:
+        if ident.startswith("o:"):
+            return ident[2:] in nodes
+        return ident.startswith("n:") and ident[2:] in creates
+
+    def _final_chain(ident: str) -> List[str]:
+        """The identities above an object once the changes are made."""
+
+        chain: List[str] = []
+        parent = _final_parent(ident)
+        while parent is not None:
+            if parent in chain or not _known(parent):
+                raise ValueError("The changes move an object into itself.")
+            chain.append(parent)
+            parent = _final_parent(parent)
+        return chain
+
+    deleted = set(deletes)
+
+    def _check_parent(what: str, ident: str, parent: str, file_area: bool):
+        """The parent an object goes to must hold it once the changes are made."""
+
+        if not _known(parent):
+            raise ValueError(f"Could not {what}: its folder is not in the lakehouse.")
+        chain = [parent] + _final_chain(parent)
+        if ident in chain:
+            raise ValueError(f"Could not {what}: it can't go into itself.")
+        if any(c.startswith("o:") and c[2:] in deleted for c in chain):
+            raise ValueError(f"Could not {what}: its folder is to be deleted.")
+        if any(c.startswith("o:") and nodes[c[2:]]["shortcut"] for c in chain):
+            raise ValueError(
+                f"Could not {what}: it would be inside a OneLake shortcut."
+            )
+        if file_area:
+            top = chain[-1]
+            kind = nodes[parent[2:]]["type"] if parent.startswith("o:") else "Folder"
+            if top[2:] not in _FILE_AREAS or kind not in ("Container", "Folder"):
+                raise ValueError(
+                    f"Could not {what}: files and folders go in a folder of Files, "
+                    "Context or SystemContext."
+                )
+            if parent.startswith("n:") and creates[parent[2:]][2] != "folder":
+                raise ValueError(f"Could not {what}: its parent is a file.")
+
+    for source, (parent, name) in moves.items():
+        node = nodes[source]
+        what = f"move '{source}'"
+        if _name_error(name):
+            raise ValueError(f"Could not rename '{source}': {_name_error(name)}")
+        if node["deleted"]:
+            raise ValueError(f"Could not {what}: it is deleted.")
+        if _in_shortcut(source):
+            raise ValueError(f"Could not {what}: it is inside a OneLake shortcut.")
+        if any(nodes[p]["shortcut"] for p in nodes if p.startswith(source + "/")):
+            raise ValueError(
+                f"Could not {what}: it holds OneLake shortcuts, which must be moved "
+                "on their own."
+            )
+        container = source.split("/")[0]
+        if node["type"] == "Schema":
+            if parent != "o:Tables":
+                raise ValueError(f"Could not {what}: a schema can only be renamed.")
+        elif node["type"] == "Table" and container == "Tables":
+            target = nodes.get(parent[2:], {}) if parent.startswith("o:") else {}
+            allowed = (
+                target.get("type") == "Schema"
+                if schema_enabled
+                else parent == "o:Tables"
+            )
+            if not allowed:
+                raise ValueError(
+                    f"Could not {what}: a table can only move to another schema."
+                )
+            _check_parent(what, "o:" + source, parent, False)
+        elif node["type"] in ("Folder", "File") and container in _FILE_AREAS:
+            _check_parent(what, "o:" + source, parent, True)
+        else:
+            raise ValueError(f"Could not {what}: it can't be moved or renamed.")
+    for cid, (parent, name, kind) in creates.items():
+        what = f"create '{name}'"
+        if _name_error(name):
+            raise ValueError(f"Could not {what}: {_name_error(name)}")
+        _check_parent(what, "n:" + cid, parent, True)
+
+    # Simulate the changes on the lakehouse's paths to order them.
+    where: Dict[str, str] = {"o:" + path: path for path in nodes}
+    held: Dict[str, str] = {path: "o:" + path for path in nodes}
+    steps: List[dict] = []
+    pending_moves = dict(moves)
+    pending_creates = dict(creates)
+    pending_deletes = list(deletes)
+
+    def _inside(path: str, folder: str) -> bool:
+        return path == folder or path.startswith(folder + "/")
+
+    def _rename(current: str, destination: str):
+        for path in [p for p in held if _inside(p, current)]:
+            ident = held.pop(path)
+            new_path = destination + path[len(current) :]
+            held[new_path] = ident
+            where[ident] = new_path
+
+    def _move_step(current: str, destination: str, shortcut: bool, temporary: bool):
+        steps.append(
+            {
+                "op": "move",
+                "source": current,
+                "destination": destination,
+                "shortcut": shortcut,
+                "temporary": temporary,
+            }
+        )
+        _rename(current, destination)
+
+    temporary = 0
+    while pending_moves or pending_creates or pending_deletes:
+        progressed = False
+        for path in list(pending_deletes):
+            current = where["o:" + path]
+            # What moves out of it, or is moved or created in it, goes first.
+            blocked = any(
+                (_inside(where["o:" + src], current) and where["o:" + src] != current)
+                or _inside(where.get(par) or "\0", current)
+                for src, (par, _) in pending_moves.items()
+            ) or any(
+                _inside(where.get(par) or "\0", current)
+                for par, _, _ in pending_creates.values()
+            )
+            if blocked:
+                continue
+            steps.append({"op": "delete", "path": current})
+            for gone in [p for p in held if _inside(p, current)]:
+                where.pop(held.pop(gone), None)
+            pending_deletes.remove(path)
+            progressed = True
+        for source, (parent, name) in list(pending_moves.items()):
+            parent_path = where.get(parent)
+            if parent_path is None or "o:" + source not in where:
+                continue
+            current = where["o:" + source]
+            destination = f"{parent_path}/{name}"
+            if destination != current:
+                if destination in held:
+                    continue
+                _move_step(current, destination, nodes[source]["shortcut"], False)
+            del pending_moves[source]
+            progressed = True
+        for cid, (parent, name, kind) in list(pending_creates.items()):
+            parent_path = where.get(parent)
+            if parent_path is None or f"{parent_path}/{name}" in held:
+                continue
+            path = f"{parent_path}/{name}"
+            steps.append({"op": "create", "path": path, "kind": kind})
+            held[path] = "n:" + cid
+            where["n:" + cid] = path
+            del pending_creates[cid]
+            progressed = True
+        if progressed:
+            continue
+        # Stuck on names: an object which moves away holds a name another
+        # change needs, so it moves aside under a temporary name first.
+        wanted = [
+            f"{where[par]}/{name}"
+            for par, name in list(pending_moves.values())
+            + [(p, n) for p, n, _ in pending_creates.values()]
+            if par in where
+        ]
+        holder = next(
+            (
+                held[path]
+                for path in wanted
+                if held.get(path, "").startswith("o:")
+                and held[path][2:] in pending_moves
+            ),
+            None,
+        )
+        if holder is None:
+            raise ValueError(
+                "The changes can't be made: "
+                + ", ".join(f"'{p}'" for p in wanted[:3] if p in held)
+                + " already exists."
+            )
+        current = where[holder]
+        temporary += 1
+        aside = f"{current}.__slls_moving_{temporary}"
+        while aside in held:
+            temporary += 1
+            aside = f"{current}.__slls_moving_{temporary}"
+        _move_step(current, aside, nodes[holder[2:]]["shortcut"], True)
+    return steps
+
+
+def _describe_step(step: dict) -> str:
+    """A saved change, as listed in the change history."""
+
+    if step["op"] == "delete":
+        return f"Deleted {step['path']}"
+    if step["op"] == "create":
+        return f"Created {step['kind']} {step['path']}"
+    source, destination = step["source"], step["destination"]
+    if source.rpartition("/")[0] == destination.rpartition("/")[0]:
+        return f"Renamed {source} to {destination.rpartition('/')[2]}"
+    return f"Moved {source} to {destination}"
+
+
+def _move_path(workspace_id: str, lakehouse_id: str, source: str, destination: str):
+    """Move a file or folder within the lakehouse (a OneLake rename)."""
+
+    from sempy_labs.semantic_model._explorer import _onelake_rename
+
+    _onelake_rename(workspace_id, lakehouse_id, source, destination)
+
+
+def _move_shortcut(workspace_id: str, lakehouse_id: str, source: str, destination: str):
+    """Move a OneLake shortcut: it is created anew at the destination, with the
+    same target, and only then removed from where it was."""
+
+    from urllib.parse import quote
+    from sempy_labs._helper_functions import _base_api
+
+    base = f"/v1/workspaces/{workspace_id}/items/{lakehouse_id}/shortcuts"
+    old_url = f"{base}/{quote(source)}"
+    shortcut = _base_api(request=old_url, client="fabric_sp").json()
+    parent, _, name = destination.rpartition("/")
+    payload = {
+        "path": parent,
+        "name": name,
+        # "type" names the kind of target; it is not part of a new shortcut.
+        "target": {
+            k: v for k, v in (shortcut.get("target") or {}).items() if k != "type"
+        },
+    }
+    if shortcut.get("transform"):
+        payload["transform"] = shortcut["transform"]
+    _base_api(
+        request=base,
+        method="post",
+        payload=payload,
+        status_codes=[200, 201],
+        client="fabric_sp",
     )
+    _base_api(request=old_url, method="delete", client="fabric_sp")
 
-    class LakehouseManagerWidget(anywidget.AnyWidget):
-        _esm = _LHM_JS
-        _css = _LHM_CSS
 
-        available_workspaces = traitlets.List([]).tag(sync=True)
-        available_lakehouses = traitlets.List([]).tag(sync=True)
-        selected_workspace_id = traitlets.Unicode("").tag(sync=True)
-        selected_lakehouse_id = traitlets.Unicode("").tag(sync=True)
+def _create_path(workspace_id: str, lakehouse_id: str, path: str, kind: str):
+    """Create an empty folder or file in the lakehouse (never replacing one)."""
+
+    from sempy_labs.semantic_model._explorer import _onelake_raise, _onelake_request
+
+    response = _onelake_request(
+        "PUT",
+        workspace_id,
+        f"{lakehouse_id}/{path}",
+        params={"resource": "directory" if kind == "folder" else "file"},
+        headers={"If-None-Match": "*"},
+    )
+    if response.status_code == 409:
+        raise ValueError(f"'{path}' already exists.")
+    if response.status_code not in (200, 201):
+        _onelake_raise(response, f"create '{path}'")
+
+
+def _delete_path(workspace_id: str, lakehouse_id: str, path: str):
+    """Delete a table, folder or file (with its contents) from the lakehouse."""
+
+    import notebookutils
+    from sempy_labs._helper_functions import create_abfss_path_from_path
+
+    removed = notebookutils.fs.rm(
+        create_abfss_path_from_path(lakehouse_id, workspace_id, path), True
+    )
+    # fs.rm reports some failures by returning False, not raising.
+    if removed is False:
+        raise RuntimeError("the object was not deleted")
+
+
+def _lakehouse_manager_traits(traitlets) -> dict:
+    """
+    The Lakehouse Manager's synced traits, except ``dark_mode`` (which a host
+    widget may share with it).
+    """
+
+    return {
+        "available_workspaces": traitlets.List([]).tag(sync=True),
+        "available_lakehouses": traitlets.List([]).tag(sync=True),
+        "selected_workspace_id": traitlets.Unicode("").tag(sync=True),
+        "selected_lakehouse_id": traitlets.Unicode("").tag(sync=True),
         # The lakehouse whose contents are shown (display only; see `loaded`).
-        loaded_workspace_id = traitlets.Unicode("").tag(sync=True)
-        loaded_lakehouse_id = traitlets.Unicode("").tag(sync=True)
-        objects = traitlets.List([]).tag(sync=True)
-        tree = traitlets.List([]).tag(sync=True)
-        summary = traitlets.Dict({}).tag(sync=True)
-        schema_enabled = traitlets.Bool(False).tag(sync=True)
-        picker_loading = traitlets.Bool(False).tag(sync=True)
-        loading = traitlets.Bool(False).tag(sync=True)
-        busy = traitlets.Bool(False).tag(sync=True)
-        status_message = traitlets.Unicode("").tag(sync=True)
-        error_message = traitlets.Unicode("").tag(sync=True)
-        dark_mode = traitlets.Bool(False).tag(sync=True)
-        pending_action = traitlets.Dict({}).tag(sync=True)
-        action_trigger = traitlets.Int(0).tag(sync=True)
+        "loaded_workspace_id": traitlets.Unicode("").tag(sync=True),
+        "loaded_lakehouse_id": traitlets.Unicode("").tag(sync=True),
+        "objects": traitlets.List([]).tag(sync=True),
+        "tree": traitlets.List([]).tag(sync=True),
+        "summary": traitlets.Dict({}).tag(sync=True),
+        "schema_enabled": traitlets.Bool(False).tag(sync=True),
+        "picker_loading": traitlets.Bool(False).tag(sync=True),
+        "loading": traitlets.Bool(False).tag(sync=True),
+        "busy": traitlets.Bool(False).tag(sync=True),
+        "status_message": traitlets.Unicode("").tag(sync=True),
+        "error_message": traitlets.Unicode("").tag(sync=True),
+        "pending_action": traitlets.Dict({}).tag(sync=True),
+        "action_trigger": traitlets.Int(0).tag(sync=True),
         # The action_trigger of the last action which finished.
-        action_done = traitlets.Int(0).tag(sync=True)
+        "action_done": traitlets.Int(0).tag(sync=True),
         # Stats collected per table path, and the tables still being read.
-        table_stats = traitlets.Dict({}).tag(sync=True)
-        stats_pending = traitlets.List([]).tag(sync=True)
+        "table_stats": traitlets.Dict({}).tag(sync=True),
+        "stats_pending": traitlets.List([]).tag(sync=True),
         # Whether Spark SQL can run, which changing a table's settings needs.
-        spark_available = traitlets.Bool(True).tag(sync=True)
+        "spark_available": traitlets.Bool(True).tag(sync=True),
         # The columns of the table whose liquid clustering is being changed.
-        cluster_info = traitlets.Dict({}).tag(sync=True)
+        "cluster_info": traitlets.Dict({}).tag(sync=True),
         # The running batch of table actions: title, total, done and current.
-        batch = traitlets.Dict({}).tag(sync=True)
+        "batch": traitlets.Dict({}).tag(sync=True),
+        # How the last save of staged changes went: applied, total and error.
+        "save_result": traitlets.Dict({}).tag(sync=True),
+    }
 
-    widget = LakehouseManagerWidget(
-        available_workspaces=initial_workspaces,
-        available_lakehouses=initial_lakehouses,
-        selected_workspace_id=workspace_id,
-        selected_lakehouse_id=lakehouse_id,
-        dark_mode=bool(dark_mode),
-        spark_available=_spark_available(),
-    )
+
+def _lakehouse_manager_attach(widget):
+    """
+    Runs the Lakehouse Manager's kernel side against ``widget``: its own
+    widget, or a host widget's prefixed copies of its traits (see
+    :func:`_lakehouse_manager_traits`). Sets the initial state, which must
+    happen before the widget is shown.
+
+    Returns
+    -------
+    Callable
+        The ``action_trigger`` trait observer which handles the frontend's
+        actions.
+    """
+
+    widget.spark_available = _spark_available()
 
     def _load_lakehouses(data: dict):
         widget.picker_loading = True
@@ -3236,6 +4344,8 @@ def lakehouse_manager(
         "paths": set(),
         "tables": {},
         "local_root": "",
+        "tree": [],
+        "schema_enabled": False,
     }
 
     def _read_lakehouse(workspace_id: str, lakehouse_id: str) -> bool:
@@ -3263,6 +4373,8 @@ def lakehouse_manager(
             lakehouse_id=lakehouse_id,
             paths=_actionable_paths(objects, tree),
             tables=_maintainable_tables(objects),
+            tree=tree,
+            schema_enabled=bool(schema_enabled),
         )
         widget.schema_enabled = schema_enabled
         widget.summary = _summarize_objects(objects)
@@ -3279,6 +4391,49 @@ def lakehouse_manager(
             return
         widget.error_message = ""
         widget.status_message = ""
+        _read_lakehouse(workspace_id, lakehouse_id)
+
+    def _follow(data: dict):
+        """Open a lakehouse chosen by a host tool, with the pickers set to it."""
+
+        workspace_id = str(data.get("workspace") or "")
+        lakehouse_id = str(data.get("lakehouse") or "")
+        if not (workspace_id and lakehouse_id):
+            return
+        widget.error_message = ""
+        widget.status_message = ""
+
+        def _listed_id(items: list, item_id: str) -> Optional[str]:
+            # The pickers' own spelling of the ID, so they show it as selected.
+            return next(
+                (
+                    str(item.get("id"))
+                    for item in items or []
+                    if str(item.get("id") or "").lower() == item_id.lower()
+                ),
+                None,
+            )
+
+        widget.picker_loading = True
+        try:
+            if _listed_id(widget.available_workspaces, workspace_id) is None:
+                widget.available_workspaces = _ui_list_picker_workspaces(
+                    workspace_id, str(data.get("workspace_name") or "") or None
+                )
+            workspace_id = (
+                _listed_id(widget.available_workspaces, workspace_id) or workspace_id
+            )
+            widget.selected_workspace_id = workspace_id
+            widget.available_lakehouses = _ui_list_picker_lakehouses(workspace_id)
+            lakehouse_id = (
+                _listed_id(widget.available_lakehouses, lakehouse_id) or lakehouse_id
+            )
+        except Exception as e:
+            widget.error_message = f"Could not list the lakehouses: {e}"
+        finally:
+            widget.picker_loading = False
+        widget.selected_workspace_id = workspace_id
+        widget.selected_lakehouse_id = lakehouse_id
         _read_lakehouse(workspace_id, lakehouse_id)
 
     def _reload(data: dict):
@@ -3389,6 +4544,90 @@ def lakehouse_manager(
                 if part
             )
         _refresh_after_action()
+
+    def _save(data: dict):
+        """Make the staged changes in the loaded lakehouse.
+
+        The changes are checked first (nothing is made if one is not valid),
+        then made in a working order until one fails. ``save_result`` lists
+        the changes made, for the browser's change history.
+        """
+
+        changes = data.get("changes")
+        # Echoed back, so the browser never takes an earlier save's result.
+        request = str(data.get("request") or "")
+        widget.error_message = ""
+        widget.status_message = ""
+        done: List[str] = []
+
+        def _result(total: int, error: str):
+            widget.save_result = {
+                "request": request,
+                "applied": len(done),
+                "total": total,
+                "done": list(done),
+                "error": error,
+            }
+
+        if not loaded["lakehouse_id"]:
+            _result(0, "No lakehouse is loaded.")
+            return
+        try:
+            plan = _plan_changes(changes, loaded["tree"], loaded["schema_enabled"])
+        except ValueError as e:
+            widget.error_message = str(e)
+            _result(0, str(e))
+            return
+        total = sum(1 for step in plan if not step.get("temporary"))
+        workspace_id, lakehouse_id = loaded["workspace_id"], loaded["lakehouse_id"]
+        error, made = "", 0
+        widget.busy = True
+        try:
+            for step in plan:
+                try:
+                    if step["op"] == "delete":
+                        _delete_path(workspace_id, lakehouse_id, step["path"])
+                    elif step["op"] == "create":
+                        _create_path(
+                            workspace_id, lakehouse_id, step["path"], step["kind"]
+                        )
+                    else:
+                        mover = _move_shortcut if step["shortcut"] else _move_path
+                        mover(
+                            workspace_id,
+                            lakehouse_id,
+                            step["source"],
+                            step["destination"],
+                        )
+                except BaseException as e:
+                    if _is_fatal(e):
+                        raise
+                    what = (
+                        f"move '{step['source']}' to '{step['destination']}'"
+                        if step["op"] == "move"
+                        else f"{step['op']} '{step['path']}'"
+                    )
+                    error = f"Could not {what}: {_error_text(e)}"
+                    break
+                made += 1
+                if not step.get("temporary"):
+                    done.append(_describe_step(step))
+        finally:
+            widget.busy = False
+        _result(total, error)
+        if error:
+            widget.error_message = (
+                f"Saved {len(done)} of {total} changes; the others were discarded. "
+                + error
+                if made
+                else error
+            )
+        else:
+            widget.status_message = (
+                f"Saved {total} change{'' if total == 1 else 's'} to the lakehouse."
+            )
+        if made:
+            _refresh_after_action()
 
     def _local_root() -> str:
         """The loaded lakehouse mounted on the notebook (mounted once)."""
@@ -3785,9 +5024,11 @@ def lakehouse_manager(
     handlers = {
         "workspace": _load_lakehouses,
         "open": _load_objects,
+        "follow": _follow,
         "reload": _reload,
         "recover": _recover,
         "delete": _delete,
+        "save": _save,
         "maintenance": _maintenance,
         "stats": _collect_stats,
         "auto_compaction": _auto_compaction,
@@ -3821,5 +5062,116 @@ def lakehouse_manager(
         finally:
             widget.action_done = change["new"]
 
-    widget.observe(_on_action, names="action_trigger")
+    return _on_action
+
+
+@log
+@silent_ui
+def lakehouse_manager(
+    lakehouse: Optional[str | UUID] = None,
+    workspace: Optional[str | UUID] = None,
+    dark_mode: bool = False,
+):
+    """
+    Displays an interactive manager for the contents of a lakehouse.
+
+    Browses the lakehouse's tables, folders and files (including its Context
+    and SystemContext folders), flags OneLake shortcuts
+    and `soft-deleted <https://learn.microsoft.com/fabric/onelake/onelake-disaster-recovery#soft-delete-for-onelake-files>`_
+    objects, recovers those deleted objects, runs table maintenance
+    (optimize, V-Order, vacuum) on one or more tables, collects table stats
+    (columns, rows, row groups, Z-Order, liquid clustering, auto-compaction and
+    V-Order), shows each table's columns with their data types and sizes in a
+    popup from the table view, turns auto-compaction on or off,
+    and changes a table's liquid clustering columns. Stats and columns are read
+    in both PySpark and Python notebooks. Changing auto-compaction or liquid
+    clustering runs Spark SQL, so it requires a PySpark notebook.
+
+    In the tree view, files and folders are moved by dragging them onto a
+    folder of Files, Context or SystemContext, and tables (in a schema-enabled
+    lakehouse) by dragging them onto another schema; dragging a selected
+    object moves all the selected objects. Right-click an object to rename it
+    (a schema, table, folder or file), to add a new folder or empty file
+    (within Files, Context and SystemContext) or to delete it. These changes
+    are staged and only made in the lakehouse on Save: each changed object is
+    marked with an orange dot (which goes away if the change is put back),
+    undo and redo step through them, and the change history lists them (each
+    can be reverted, or all discarded) along with what was saved in the
+    session. Nothing is overwritten (names swapped between objects move aside
+    under a temporary name first); a OneLake shortcut is moved or renamed by
+    re-creating it, and nothing moves into or out of a shortcut.
+
+    Service Principal Authentication is supported (see `here <https://github.com/microsoft/semantic-link-labs/blob/main/notebooks/Service%20Principal.ipynb>`_ for examples).
+
+    Parameters
+    ----------
+    lakehouse : str | uuid.UUID, default=None
+        The Fabric lakehouse name or ID.
+        Defaults to None which resolves to the lakehouse attached to the notebook,
+        or opens the tool on its lakehouse picker.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID used by the lakehouse.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+    dark_mode : bool, default=False
+        If True, renders the widget with a dark color theme.
+    """
+
+    try:
+        import anywidget
+        import traitlets
+    except ImportError as e:
+        raise ImportError(
+            "The Lakehouse Manager requires the 'anywidget' package. "
+            "Install it with: pip install anywidget"
+        ) from e
+
+    from sempy_labs._helper_functions import (
+        resolve_lakehouse_name_and_id,
+        resolve_workspace_name_and_id,
+    )
+
+    workspace_id = ""
+    workspace_name = ""
+    try:
+        workspace_name, resolved_workspace_id = resolve_workspace_name_and_id(workspace)
+        workspace_id = str(resolved_workspace_id)
+    except Exception:
+        pass
+
+    lakehouse_id = ""
+    if workspace_id:
+        try:
+            _, resolved_lakehouse_id = resolve_lakehouse_name_and_id(
+                lakehouse=lakehouse, workspace=workspace_id
+            )
+            lakehouse_id = str(resolved_lakehouse_id)
+        except Exception:
+            lakehouse_id = ""
+
+    # Seeded as initial widget state: a picker list assigned after display()
+    # races the comm handshake and never reaches a Fabric PySpark notebook.
+    initial_workspaces = _ui_list_picker_workspaces(workspace_id, workspace_name)
+    initial_lakehouses = (
+        _ui_list_picker_lakehouses(workspace_id) if workspace_id else []
+    )
+
+    LakehouseManagerWidget = type(
+        "LakehouseManagerWidget",
+        (anywidget.AnyWidget,),
+        {
+            "_esm": _LHM_JS,
+            "_css": _LHM_CSS,
+            "dark_mode": traitlets.Bool(False).tag(sync=True),
+            **_lakehouse_manager_traits(traitlets),
+        },
+    )
+    widget = LakehouseManagerWidget(
+        available_workspaces=initial_workspaces,
+        available_lakehouses=initial_lakehouses,
+        selected_workspace_id=workspace_id,
+        selected_lakehouse_id=lakehouse_id,
+        dark_mode=bool(dark_mode),
+    )
+    widget.observe(_lakehouse_manager_attach(widget), names="action_trigger")
     display_widget(widget)

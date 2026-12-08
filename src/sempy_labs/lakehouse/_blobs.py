@@ -196,6 +196,7 @@ def recover_lakehouse_object(
     ----------
     file_path : str
         The file path of the object to restore. For example: "Tables/my_delta_table".
+        Must start with "Tables", "Files", "Context" or "SystemContext".
     lakehouse : str | uuid.UUID, default=None
         The Fabric lakehouse name or ID.
         Defaults to None which resolves to the lakehouse attached to the notebook.
@@ -213,9 +214,9 @@ def recover_lakehouse_object(
     blob_name = f"{lakehouse_id}/{file_path}"
 
     container = file_path.split("/")[0]
-    if container not in ["Tables", "Files"]:
+    if container not in ["Tables", "Files", "Context", "SystemContext"]:
         raise ValueError(
-            f"{icons.red_dot} Invalid container '{container}' within the file_path parameter. Expected 'Tables' or 'Files'."
+            f"{icons.red_dot} Invalid container '{container}' within the file_path parameter. Expected 'Tables', 'Files', 'Context' or 'SystemContext'."
         )
 
     # Undelete the blob

@@ -678,6 +678,7 @@ function render({ model, el }) {
                     `${working() ? spinner() : ICON.refresh}</button>`
                 : "") +
             (EMBEDDED ? "" :
+                `<button class="sl-info-btn" data-act="info" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>` +
                 `<button class="sl-theme-btn" data-act="fullscreen" title="${isFullscreen() ? "Exit full screen" : "Full screen"}" aria-label="${isFullscreen() ? "Exit full screen" : "Full screen"}">${isFullscreen() ? ICON.fullscreen_exit : ICON.fullscreen}</button>` +
                 `<button class="sl-theme-btn" data-act="theme" title="Toggle theme">${dm ? ICON.sun : ICON.moon}</button>`);
 
@@ -685,6 +686,8 @@ function render({ model, el }) {
         if (rf) rf.onclick = () => dispatch({ action: "refresh" });
         const fsb = h.querySelector('[data-act="fullscreen"]');
         if (fsb) fsb.onclick = () => toggleFullscreen();
+        const inf = h.querySelector('[data-act="info"]');
+        if (inf) inf.onclick = () => sllsShowToolInfo(root, SLLS_TOOL_INFO);
         const thb = h.querySelector('[data-act="theme"]');
         if (thb) thb.onclick = () => {
             model.set("dark_mode", !(model.get("dark_mode") === true));
@@ -2537,6 +2540,7 @@ from sempy_labs._ui_components import (  # noqa: E402
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS += """
@@ -2553,6 +2557,7 @@ _WIDGET_CSS += _ui_scoped_attribution_css(".slls-lv")
 _WIDGET_JS = _WIDGET_JS.replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
 
 _WIDGET_JS = _UI_SEARCH_SELECT_JS + "\n" + _WIDGET_JS
+_WIDGET_JS = _ui_tool_info_js("lineage_view") + _WIDGET_JS
 
 _WIDGET_JS = (
     _WIDGET_JS.replace("__ICON_DATABASE__", _UI_ICONS["database"])

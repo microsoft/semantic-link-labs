@@ -15,6 +15,7 @@ from sempy_labs._ui_components import (
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 # The maximum number of models a single bulk scan may target. Keeps the run time
@@ -1325,6 +1326,7 @@ function render({ model, el }) {
         else if (fsMode) setFullscreen(false);
     }
     renderFullscreenBtn();
+    headPin.insertBefore(sllsToolInfoButton(root, SLLS_TOOL_INFO), headPin.firstChild);
     headPin.appendChild(fullscreenBtn);
 
     if (EMBEDDED) {
@@ -4063,6 +4065,7 @@ _WIDGET_JS = (
     .replace("__SLLS_ICON_FULLSCREEN__", _UI_ICONS["fullscreen"])
     .replace("__SLLS_ICON_FULLSCREEN_EXIT__", _UI_ICONS["fullscreen_exit"])
 )
+_WIDGET_JS = _ui_tool_info_js("bpa") + _WIDGET_JS
 
 
 def _language_options(current: Optional[str] = None) -> list[dict]:

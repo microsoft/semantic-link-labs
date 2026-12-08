@@ -16,6 +16,7 @@ from sempy_labs._ui_components import (
     render_attribution_html as _ui_render_attribution_html,
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 # Every tool the launcher can open. ``module`` / ``function`` are imported
@@ -45,6 +46,10 @@ _TOOLS: tuple = (
             "Open or create a lakehouse semantic view, browse and edit its "
             "datasets, relationships and metrics, and view the YAML and "
             "published TMDL behind it.",
+            "Open analysis and management tools from the Tools menu - best "
+            "practice analyzer, Vertipaq analyzer, refresh, security, "
+            "translations, lineage, backup and more - on the open model or view.",
+            "Create a new, empty semantic model from the model picker.",
         ),
         "when": (
             "Get oriented in an unfamiliar model and see how objects depend "
@@ -70,7 +75,11 @@ _TOOLS: tuple = (
             "Use natural language to generate a DAX query.",
             "View top slowest queries via querying Workspace Monitoring.",
             "Identify and address performance bottlenecks in your DAX queries.",
-            "Shows semantic model object lineage in a tree view or node graph.",
+            "Show semantic model object lineage in a tree view or node graph.",
+            "Review earlier traces and download the captured trace history.",
+            "Test queries in the context of a security role or a user (impersonation).",
+            "Inspect the model's memory, cardinality and storage details with "
+            "VertiPaq Analyzer.",
         ),
         "when": (
             "Find out why a visual or a query is slow.",
@@ -92,6 +101,10 @@ _TOOLS: tuple = (
             "Group the violations by category, severity and object so the "
             "important ones surface first.",
             "Edit, disable or add rules, and re-run with your own rule set.",
+            "Scan up to 10 semantic models across workspaces in one run.",
+            "Preview and apply the automatic fix of the rules which support one.",
+            "Import and export rule sets as .json files, and show the rules in "
+            "another language.",
         ),
         "when": (
             "Review a model before handing it over to report authors.",
@@ -113,6 +126,8 @@ _TOOLS: tuple = (
             "Show cardinality, encoding, compression and dictionary size for "
             "every column.",
             "Export the results, including as a .vpax file.",
+            "For Direct Lake models over a lakehouse, merge in the Delta "
+            "Analyzer statistics of the source tables.",
         ),
         "when": (
             "Find the columns which are driving the model's size.",
@@ -133,6 +148,8 @@ _TOOLS: tuple = (
             "Pick the refresh type (full, automatic, calculate, data only and "
             "more).",
             "Follow the refresh live and review per-object results and " "errors.",
+            "View the model's refresh history, each refresh's execution details "
+            "and its scheduled refresh settings.",
         ),
         "when": (
             "Reprocess one large table without refreshing the whole model.",
@@ -214,6 +231,12 @@ _TOOLS: tuple = (
         "does": (
             "Converts an import or DirectQuery model into a Direct Lake model.",
             "Identifies and summarizes unsupported objects which will not be migrated.",
+            "Creates the Direct Lake model in a chosen workspace, from a lakehouse "
+            "or warehouse, or converts the model in place (keeping a .bim backup).",
+            "Previews the migration plan, then rebinds the original model's "
+            "reports to the new model.",
+            "Migrates calculated columns (as Direct Lake calculated columns) and "
+            "calculated tables.",
         ),
         "when": (
             "Convert an existing import or DirectQuery model into a Direct Lake model.",
@@ -235,6 +258,9 @@ _TOOLS: tuple = (
             "dependencies it needs.",
             "Cloned model is reduced by removing unneeded tables, columns, and measures.",
             "Cloned models in Direct Lake can also be shrunk using filters.",
+            "Manages an existing mini model: flags objects missing from its master "
+            "model and updates them from it.",
+            "Deploys the mini model to a target workspace.",
         ),
         "when": (
             "Give a team a focused slice of a large enterprise model.",
@@ -288,11 +314,19 @@ _TOOLS: tuple = (
         "module": "sempy_labs.lakehouse._lakehouse_manager",
         "function": "lakehouse_manager",
         "does": (
-            "Browse a lakehouse's tables, folders and files with their size, "
+            "Browse a lakehouse's tables, folders and files - including its "
+            "Context and SystemContext folders - with their size, "
             "file count and last modified time.",
             "Flag OneLake shortcuts and soft-deleted objects.",
+            "Move (drag and drop), rename, add and delete files, folders, "
+            "tables and schemas, staged with undo, redo and a change history "
+            "until you save.",
             "Recover an object which was deleted within the last 7 days.",
             "Run table maintenance - optimize, V-Order and vacuum - on a " "table.",
+            "Collect table stats (rows, row groups, Z-Order, liquid clustering, "
+            "V-Order) and view each table's columns with their types and sizes.",
+            "Turn auto-compaction on or off and change a table's liquid "
+            "clustering columns (in a PySpark notebook).",
         ),
         "when": (
             "Restore a table, folder or file someone deleted by accident.",
@@ -1098,6 +1132,16 @@ function render({ model, el }) {
     linksBtn.innerHTML = `__SLLS_ICON_BOOK__<span>Getting started</span>`;
     actions.appendChild(linksBtn);
 
+    // About the app; shown over the shell (the launcher and any open tool).
+    const infoBtn = document.createElement("button");
+    infoBtn.type = "button";
+    infoBtn.className = "slls-app-btn slls-app-btn-icon";
+    infoBtn.title = "About this tool";
+    infoBtn.setAttribute("aria-label", "About this tool");
+    infoBtn.innerHTML = SLLS_INFO_ICON;
+    infoBtn.addEventListener("click", () => sllsShowToolInfo(shell(), SLLS_TOOL_INFO));
+    actions.appendChild(infoBtn);
+
     const fsBtn = document.createElement("button");
     fsBtn.type = "button";
     fsBtn.className = "slls-app-btn slls-app-btn-icon";
@@ -1761,7 +1805,7 @@ for _fs_shell in (".slls-app-shell.slls-app-fs", ".slls-app-shell:fullscreen"):
         f"\n{_fs_shell} .slls-app-tool > * {{ {_TOOL_FILL_CSS} }}"
     )
 
-_WIDGET_JS = _ui_fullscreen_setup_js() + _WIDGET_JS
+_WIDGET_JS = _ui_tool_info_js("app") + _ui_fullscreen_setup_js() + _WIDGET_JS
 _WIDGET_JS = (
     _WIDGET_JS.replace("__SLLS_ICON_SUN__", _UI_ICONS["sun"])
     .replace("__SLLS_ICON_MOON__", _UI_ICONS["moon"])

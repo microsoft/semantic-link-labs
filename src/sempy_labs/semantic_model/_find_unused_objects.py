@@ -1474,6 +1474,10 @@ function render({ model, el }) {
         const d = model.get("dark_mode") === true;
         return `<button class="sl-theme-btn" data-r="theme" type="button" title="${d ? 'Switch to light mode' : 'Switch to dark mode'}">${d ? SUN : MOON}</button>`;
     }
+    function infoBtnHtml() {
+        if (EMBEDDED) return "";
+        return `<button class="sl-info-btn" data-r="info" type="button" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>`;
+    }
     function fsBtnHtml() {
         if (EMBEDDED) return "";
         return `<button class="sl-theme-btn" data-r="fs" type="button" title="${fsMode ? 'Exit full screen' : 'Toggle full screen'}">${fsMode ? FSX : FS}</button>`;
@@ -1498,6 +1502,8 @@ function render({ model, el }) {
         });
         const fb = root.querySelector('[data-r="fs"]');
         if (fb) fb.addEventListener("click", () => setFs(!fsMode));
+        const ib = root.querySelector('[data-r="info"]');
+        if (ib) ib.addEventListener("click", () => sllsShowToolInfo(root, SLLS_TOOL_INFO));
         const sw = root.querySelector('[data-r="swap"]');
         if (sw) sw.addEventListener("click", () => openPicker());
     }
@@ -1641,7 +1647,7 @@ function render({ model, el }) {
                         <div class="fuo-title">Find unused objects</div>
                         <div class="fuo-desc">Choose the workspace and semantic model to analyze.</div>
                     </div>
-                    <div class="fuo-hdr-ctrls">${reloadBtnHtml()}${fsBtnHtml()}${themeBtnHtml()}</div>
+                    <div class="fuo-hdr-ctrls">${reloadBtnHtml()}${infoBtnHtml()}${fsBtnHtml()}${themeBtnHtml()}</div>
                 </div>
                 <div class="fuo-pick-grid">
                     <div class="fuo-field">
@@ -1785,7 +1791,7 @@ function render({ model, el }) {
                         </div>
                         <div class="fuo-desc">${desc}</div>
                     </div>
-                    <div class="fuo-hdr-ctrls">${fsBtnHtml()}${themeBtnHtml()}</div>
+                    <div class="fuo-hdr-ctrls">${infoBtnHtml()}${fsBtnHtml()}${themeBtnHtml()}</div>
                 </div>
                 <div class="fuo-section-label">Analyze by</div>
                 <div class="fuo-seg" data-r="method">
@@ -1893,7 +1899,7 @@ function render({ model, el }) {
                         </div>
                         <div class="fuo-res-sub" data-r="subtitle"></div>
                     </div>
-                    <div class="fuo-hdr-ctrls">${rerunBtnHtml()}${fsBtnHtml()}${themeBtnHtml()}</div>
+                    <div class="fuo-hdr-ctrls">${rerunBtnHtml()}${infoBtnHtml()}${fsBtnHtml()}${themeBtnHtml()}</div>
                 </div>
                 <div class="fuo-res-toolbar">
                     <div class="fuo-toggle-wrap" data-r="toggle"></div>
@@ -2108,6 +2114,7 @@ from sempy_labs._ui_components import (  # noqa: E402
     scoped_header_css as _ui_scoped_header_css,
     SEARCH_SELECT_CSS as _UI_SEARCH_SELECT_CSS,
     SEARCH_SELECT_JS as _UI_SEARCH_SELECT_JS,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS = (
@@ -2140,7 +2147,7 @@ _WIDGET_CSS += _ui_scoped_header_css(".fuo")
 _WIDGET_CSS += _ui_scoped_button_press_css(".fuo")
 _WIDGET_CSS += _ui_scoped_attribution_css(".fuo")
 
-_WIDGET_JS = (
+_WIDGET_JS = _ui_tool_info_js("find_unused_objects") + (
     _WIDGET_JS.replace("__SEARCH_SELECT_JS__", _UI_SEARCH_SELECT_JS)
     .replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
     .replace("__IC_SCAN__", _UI_ICONS["scan_search"])

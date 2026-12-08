@@ -942,6 +942,7 @@ function render({ model, el }) {
         else if (e.key === "Escape" && fsMode) setFullscreen(false);
     });
     renderFsBtn();
+    header.appendChild(sllsToolInfoButton(root, SLLS_TOOL_INFO, "slls-mmm-btn slls-mmm-btn-icon"));
     header.appendChild(fsBtn);
 
     const themeBtn = document.createElement("button");
@@ -2157,10 +2158,13 @@ from sempy_labs._ui_components import (  # noqa: E402
     list_picker_workspaces as _list_picker_workspaces,
     render_attribution_html as _ui_render_attribution_html,
     scoped_attribution_css as _ui_scoped_attribution_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-mmm")
-_WIDGET_JS = _WIDGET_JS.replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
+_WIDGET_JS = _ui_tool_info_js("mini_model_manager") + _WIDGET_JS.replace(
+    "__SLLS_ATTRIBUTION__", _ui_render_attribution_html()
+)
 
 _WIDGET_JS = (
     _WIDGET_JS.replace("__SLLS_ICON_COLUMN__", _UI_ICONS["column"])

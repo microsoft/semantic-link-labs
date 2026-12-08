@@ -41,7 +41,7 @@ TOOLS = {
     "semantic_model/_convert.py": ("sl-theme-btn", "sl-reload-btn"),
 }
 
-CONTROL_CLASSES = ("sl-theme-btn", "sl-change-btn", "sl-reload-btn")
+CONTROL_CLASSES = ("sl-theme-btn", "sl-change-btn", "sl-reload-btn", "sl-info-btn")
 
 
 def _read(relative_path):
@@ -54,6 +54,7 @@ def test_ui_components_defines_the_standard_controls():
     assert ".sl-theme-btn {" in source
     assert ".sl-change-btn {" in source
     assert ".sl-reload-btn {" in source
+    assert ".sl-info-btn {" in source
     # Same footprint for every control, matching the DAX Perf Optimizer.
     assert source.count("    width: 32px;\n    height: 32px;") >= 3
     assert ".sl-theme-btn svg { display: block; width: 18px; height: 18px; }" in source

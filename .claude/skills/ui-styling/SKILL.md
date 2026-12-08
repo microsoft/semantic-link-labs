@@ -48,6 +48,7 @@ Semantic Link Labs has exactly two supported patterns for interactive UI tools. 
 | `fullscreen_css(root_selector, fullscreen_class, container_selector=None, bg_var)` | Returns the CSS for a widget's full-screen state (covers both the native `:fullscreen` pseudo-class and the `fullscreen_class` CSS-overlay fallback). Pass `container_selector` when an inner element carries the card styling; pass `bg_var` to match the widget's background token. |
 | `fullscreen_toggle_script(btn_id, root_selector, fullscreen_class)` | Returns a `<script>` block that wires a full-screen toggle button for **static-HTML** widgets. Pair with `render_header_html(..., fullscreen_btn_id=...)` and `fullscreen_css`. |
 | `fullscreen_setup_js(func_name="sllsSetupFullscreen")` | Returns a JS function definition that wires a full-screen toggle button for **anywidget** widgets. Embed once at the top of the ESM module, then call `func_name(root, btn, fullscreenClass, enterSvg, exitSvg)` after creating the button. |
+| `TOOL_INFO_JS`, `tool_info(key)`, `tool_info_js(key)`, `tool_info_script(btn_id, root_selector, key)`, `subtool_info_json(prefix)` | **Mandatory for every tool and subtool:** the info ("About this tool") button and popup describing the tool's purpose, features and use cases. See [Tool Info](#tool-info-mandatory). Guarded by `tests/test_ui_tool_info.py`. |
 | `display_widget(widget)`, `silent_ui`, `silence_output()` | **Mandatory for every anywidget tool.** Show the widget with `display_widget(widget)` (never `display(widget)`): its callbacks then run silently and the kernel's "No such comm" warnings are dropped. Decorate the tool's entry function with `@silent_ui` (below `@log`), or wrap its UI-only part in `with silence_output():` when the function also has printing non-UI modes. Anything else printed lands in the cell, around the UI, and is saved with the notebook (bloating it). Guarded by `tests/test_ui_silence.py`. |
 | `display_html_widget(html, fallback=True)` | Renders a self-contained HTML string (styles + markup + inline `<script>`) via a lightweight anywidget so it lives in the notebook **webview's light DOM** instead of the sandboxed `srcdoc` iframe used for raw `display(HTML)`. Use this for static-HTML widgets so the full-screen toggle gets the native Fullscreen API (matching the anywidget tools). Falls back to `display(HTML(html))` when `anywidget` is unavailable. |
 | `TABLE_COLUMN_RESIZE_JS`, `scoped_table_column_resize_css(root_selector)` | Resizable table columns. Embed the JS in the widget's ESM module and call `sllsInstallColumnResizers(table, { widths, key })` after the table is in the DOM (drag a header border to resize, double-click to fit; pass a persistent `widths` Map so widths survive re-renders). Inject the scoped CSS for the default handle classes. Reference: `lakehouse._lakehouse_manager`. |
@@ -62,7 +63,7 @@ Add a new export to `_ui_components.py` whenever the same visual element appears
 
 ## Standard Header Controls (mandatory)
 
-Four controls recur in nearly every tool. They must look and behave identically
+Five controls recur in every tool. They must look and behave identically
 everywhere, so both their icon and their chrome come from `_ui_components` — a
 tool never defines its own size, radius, border or icon for them. The
 `sempy_labs.semantic_model.test` (DAX Perf Optimizer) widget is the reference
@@ -74,12 +75,13 @@ implementation.
 | Full screen | `sl-theme-btn` | `ICONS["fullscreen"]` / `ICONS["fullscreen_exit"]` | 32×32 circle, 18px icon |
 | Change model / workspace | `sl-change-btn` | `ICONS["swap"]` | 32×32, 8px radius, 18px icon |
 | Reload (workspaces, models, lists) | `sl-reload-btn` | `ICONS["refresh"]` | 32×32 circle, 14px icon |
+| Info (about this tool) — **every tool** | `sl-info-btn` | `ICONS["info"]` | 32×32 circle, 18px icon; placed before full screen and theme |
 
 Rules:
 
 - Inject `scoped_header_css(root_selector)` into the widget stylesheet, and use
   the class names above. Do **not** re-declare `.sl-theme-btn`,
-  `.sl-change-btn` or `.sl-reload-btn` in a tool — `tests/test_ui_header_controls.py`
+  `.sl-change-btn`, `.sl-reload-btn` or `.sl-info-btn` in a tool — `tests/test_ui_header_controls.py`
   fails if a tool restyles them.
 - While a reload is in flight, add `sl-spinning` to the reload button; the
   shared CSS animates the icon.
@@ -88,10 +90,10 @@ Rules:
   `--ui-border-strong`, `--ui-text`, `--ui-text-secondary`,
   `--ui-text-tertiary`, `--ui-accent`, `--ui-accent-soft`.
 - Tools rendering their header with `render_header_html` get these for free via
-  `theme_btn_id`, `fullscreen_btn_id` and `picker_btn_id`. For an extra button
+  `theme_btn_id`, `fullscreen_btn_id`, `picker_btn_id` and `info_btn_id`. For an extra button
   that changes the model/workspace, pass `"base": "sl-change-btn"` in
   `extra_buttons`.
-- Buttons that are *not* one of these four (e.g. expand/collapse, delete,
+- Buttons that are *not* one of these five (e.g. expand/collapse, delete,
   tool-specific actions) keep their own tool-scoped classes.
 
 ### Workspace / semantic model pickers
@@ -100,6 +102,55 @@ Always resolve the workspace with `resolve_workspace_name_and_id(workspace)`
 **even when the caller passed nothing**, and seed the picker with the result, so
 the workspace dropdown opens pre-selected on the current workspace. Passing
 `None` resolves to the attached lakehouse's workspace, or the notebook's.
+
+---
+
+## Tool Info (mandatory)
+
+Every interactive tool **and subtool** (e.g. each entry of the Semantic
+Explorer's Tools menus) has an info button which opens a popup describing it:
+its purpose (`description`), what it does (`does`) and when to use it
+(`when`). Build it from `_ui_components` — never hand-write the popup.
+
+### Where the content lives (one source)
+
+| Tool | Content |
+|------|---------|
+| In the app launcher | Its `sempy_labs._app._TOOLS` entry (`name`, `description`, `does`, `when`) — the launcher cards show the same text. |
+| Not in the launcher, and subtools | `sempy_labs._tool_info.TOOL_INFO`, same shape. Subtools are keyed `"<tool key>.<context>.<window title>"`, e.g. `"semantic_explorer.model.Vertipaq analyzer"` / `"semantic_explorer.view.Lakehouse manager"`. |
+
+`tool_info(key)` reads either. Write each `does` / `when` item as a full,
+concise sentence ending with a period.
+
+> **Keep it current.** Whenever a tool's or subtool's features are added,
+> changed or removed (including what an embedded subtool offers), update its
+> `description` / `does` / `when` **in the same change**. When adding a new
+> tool or subtool, add its entry first. `tests/test_ui_tool_info.py` fails for
+> any interactive module without the info button, any entry without content,
+> and any Semantic Explorer Tools-menu entry without info.
+
+### Wiring it
+
+- **anywidget tools:** prefix the module's ESM with `tool_info_js("<key>")`
+  (defines `SLLS_TOOL_INFO`, `SLLS_INFO_ICON`, `sllsShowToolInfo(root, info)`
+  and `sllsToolInfoButton(root, info, className?)`), then add
+  `sllsToolInfoButton(root, SLLS_TOOL_INFO)` to the header before the
+  full-screen and theme buttons. A tool rendering its header from a template
+  adds `<button class="sl-info-btn" …>${SLLS_INFO_ICON}</button>` and calls
+  `sllsShowToolInfo(root, SLLS_TOOL_INFO)` on click; a tool with its own button
+  classes passes them as `className`.
+- **Static-HTML tools:** `render_header_html(..., info_btn_id=...)` plus
+  `tool_info_script(info_btn_id, root_selector, "<key>")` in the scripts.
+- **Embedded in a host** (the `embedded` model key): hide the tool's own info
+  button — the host's window shows the subtool's info instead. The Semantic
+  Explorer adds an info button to every dialog, window and sidebar whose title
+  has a `semantic_explorer.<model|view>.<title>` entry, so a new Tools-menu
+  subtool only needs that entry (and a window titled with its menu label).
+
+The popup is self-contained: it injects its own styles and takes its colors
+from the tool's `--ui-*` tokens (or a light/dark palette matching the tool's
+background), closes on Escape, the close button or a backdrop click, and is
+shown inside the tool's root so it also works in full screen.
 
 ---
 
@@ -127,6 +178,7 @@ All interactive UIs share one visual language. Stick to these tokens — do not 
 | `--ui-on-accent` | Text/icon color placed on top of an `--ui-accent` (or `--ui-danger`) fill — i.e. "white" |
 | `--ui-danger`, `--ui-danger-hover` | Destructive button fill + hover (e.g. a Stop button) |
 | `--ui-danger-bg`, `--ui-danger-border`, `--ui-danger-text` | Inline error/alert box background, border, and text (themed for light + dark) |
+| `--ui-warning` | Pending / unsaved-change accent (e.g. the orange dot on a staged change and its pending-count pill) |
 | `--ui-shadow-sm`, `--ui-shadow-md`, `--ui-shadow-lg` | Elevation |
 
 Never hard-code `#fff`, red error colors, or any other literal — always go through a token. If a destructive action, error banner, or white-on-accent label is needed, use the danger / on-accent tokens above rather than inlining hex values.
@@ -587,6 +639,7 @@ All interactive UI functions follow the same Python signature conventions as the
 - [ ] Standard header rendered via `render_header_html` (static) or built in JS using the same layout/tokens (anywidget).
 - [ ] Standard "Powered by Semantic Link Labs" attribution rendered at the bottom.
 - [ ] Theme toggle wired via `theme_toggle_script` (static) or via a synced `dark_mode` traitlet (anywidget).
+- [ ] Info button in the header (`sllsToolInfoButton` / `tool_info_script`) with up-to-date content in `_app._TOOLS` or `_tool_info.TOOL_INFO` — and for every subtool it opens.
 - [ ] Full-screen toggle wired via `render_header_html(..., fullscreen_btn_id=...)` + `fullscreen_css` + `fullscreen_toggle_script` (static) or `fullscreen_setup_js` + `fullscreen_css` (anywidget).
 - [ ] CSS is scoped under a per-instance `uid` (static) or under a stable namespace class (anywidget) so multiple instances on one page do not collide and notebook host styles do not bleed in.
 - [ ] Apple-inspired font stack and antialiasing are applied to the root.

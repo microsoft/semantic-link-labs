@@ -35,6 +35,10 @@ from sempy_labs.semantic_model._lineage_view import (
     _WIDGET_CSS as _LINEAGE_VIEW_CSS,
     _WIDGET_JS as _LINEAGE_VIEW_JS,
 )
+from sempy_labs.lakehouse._lakehouse_manager import (
+    _LHM_CSS as _LAKEHOUSE_MANAGER_CSS,
+    _LHM_JS as _LAKEHOUSE_MANAGER_JS,
+)
 
 _WIDGET_CSS = """
 .slls-sx {
@@ -520,6 +524,8 @@ pre.slls-sx-dialect {
 .slls-sx-modal.slls-sx-fuo-dialog { width: min(560px, 100%); }
 /* Scrolls as a whole (the shared tool body clips its content). */
 .slls-sx-modal .slls-sx-tool-body.slls-sx-dlmig-body { display: block; padding: 0; overflow: auto; }
+/* Embedded Lakehouse manager (window of the semantic view editor). */
+.slls-sx-lhm-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .slls-sx-fuo-dialog > .slls-sx-modal-head { display: none; }
 .slls-sx-fuo-dialog > .slls-sx-modal-body { padding: 0; }
 .slls-sx-rm-label svg { width: 13px; height: 13px; }
@@ -3200,6 +3206,7 @@ function render({ model, el }) {
     // ------------------------------------------------------------------
     // Header
     // ------------------------------------------------------------------
+    const infoBtn = sllsToolInfoButton(root, SLLS_TOOL_INFO);
     const fsBtn = h("button", "sl-theme-btn");
     fsBtn.type = "button";
     sllsSetupFullscreen(root, fsBtn, "slls-sx-fs", ICON.fullscreen, ICON.fullscreen_exit);
@@ -3255,7 +3262,7 @@ function render({ model, el }) {
         if (viewOpen()) {
             if (!pickerOpen) renderViewHeaderControls();
             header.appendChild(h("div", "slls-sx-head-spacer"));
-            header.append(keepAliveSwitch(), fsBtn, themeBtn);
+            header.append(keepAliveSwitch(), infoBtn, fsBtn, themeBtn);
             return;
         }
         const busy = model.get("busy") || "";
@@ -3307,7 +3314,7 @@ function render({ model, el }) {
             header.appendChild(errBtn);
         }
         header.appendChild(h("div", "slls-sx-head-spacer"));
-        header.append(keepAliveSwitch(), fsBtn, themeBtn);
+        header.append(keepAliveSwitch(), infoBtn, fsBtn, themeBtn);
     }
 
     // ------------------------------------------------------------------
@@ -7653,6 +7660,8 @@ function render({ model, el }) {
             const label = h("span", "slls-sx-pane-label slls-sx-rm-label");
             label.append(iconEl("refresh", ""), document.createTextNode("Refresh manager"));
             const tools = h("div", "slls-sx-pane-tools");
+            const rmInfo = subtoolInfo("Refresh manager");
+            if (rmInfo) tools.appendChild(button("slls-sx-iconbtn", "", "info", () => sllsShowToolInfo(root, rmInfo), "About this tool"));
             tools.append(rmToolbar,
                 button("slls-sx-iconbtn slls-sx-flip", "", "panel_collapse", () => { rmCollapsed = true; renderRefreshPane(); }, "Collapse refresh manager"),
                 button("slls-sx-iconbtn", "", "close", close, "Close refresh manager"));
@@ -7766,6 +7775,8 @@ function render({ model, el }) {
                 label.append(iconEl(o.icon, ""), h("span", "slls-sx-sidebar-label-text", o.title));
                 const tools = h("div", "slls-sx-pane-tools");
                 if (o.toolbar) tools.appendChild(o.toolbar);
+                const info = subtoolInfo(o.title);
+                if (info) tools.appendChild(button("slls-sx-iconbtn", "", "info", () => sllsShowToolInfo(root, info), "About this tool"));
                 tools.append(
                     button("slls-sx-iconbtn slls-sx-flip", "", "panel_collapse", () => { sb.collapsed = true; sb.render(); }, `Collapse ${o.title}`),
                     button("slls-sx-iconbtn", "", "close", sb.close, `Close ${o.title}`));
@@ -9105,6 +9116,10 @@ function render({ model, el }) {
     // ------------------------------------------------------------------
     // Modals: TMDL, dependencies, history, errors
     // ------------------------------------------------------------------
+    // The info of the subtool a window or sidebar shows, by the editor it is
+    // opened from (semantic model or view) and its title (see _tool_info).
+    const SUBTOOL_INFO = __SLLS_SUBTOOL_INFO__;
+    function subtoolInfo(title) { return SUBTOOL_INFO[(kind() || "model") + "." + title] || null; }
     function modal(title, icon, opts) {
         const o = opts || {};
         const overlay = h("div", "slls-sx-overlay");
@@ -9116,20 +9131,26 @@ function render({ model, el }) {
         head.appendChild(h("div", "slls-sx-modal-title", title));
         const actions = h("div", "slls-sx-card-actions");
         head.appendChild(actions);
-        const result = { overlay, box, body: null, actions, onClose: null, close: null };
+        const result = { overlay, box, body: null, actions, onClose: null, onEscape: null, close: null };
+        const info = subtoolInfo(title);
         const close = () => {
             overlay.remove();
             document.removeEventListener("keydown", onKey, true);
             if (result.onClose) result.onClose();
         };
-        // Escape closes only the topmost dialog (one can open over another).
+        // Escape closes only the topmost dialog (one can open over another),
+        // unless its embedded tool closes a dialog of its own (onEscape).
         const onKey = (ev) => {
             if (ev.key !== "Escape") return;
             const open = root.querySelectorAll(".slls-sx-overlay");
             if (open[open.length - 1] !== overlay) return;
+            // An info popup over the dialog closes first (it handles Escape).
+            if (root.querySelector(".sl-info-overlay")) return;
             ev.stopPropagation();
+            if (result.onEscape && result.onEscape()) return;
             close();
         };
+        if (info) head.appendChild(button("slls-sx-iconbtn", "", "info", () => sllsShowToolInfo(root, info), "About this tool"));
         head.appendChild(button("slls-sx-iconbtn", "", "close", close, "Close"));
         box.appendChild(head);
         if (o.tabs) box.appendChild(o.tabs);
@@ -14015,7 +14036,34 @@ function render({ model, el }) {
         { label: "Relationship diagram", icon: "network", open: () => openViewRelationshipDiagram() },
         { label: "Semantic view eligibility", icon: "scan", open: () => openViewEligibility() },
         { label: "Add from semantic model", icon: "semantic_model", open: () => openAddFromModel() },
+        { label: "Lakehouse manager", icon: "warehouse", open: () => openLakehouseManager() },
     ];
+    // ---- Lakehouse manager (window) ----
+    // sempy_labs.lakehouse.lakehouse_manager (its tree view) on the view's
+    // lakehouse. It is rendered once and kept, so its state survives closing
+    // the window; it opens the view's lakehouse again only once another view
+    // (in another lakehouse) is open, so a lakehouse chosen in it is kept.
+    let lhmHost = null, lhmApi = null, lhmFollowed = "";
+    function openLakehouseManager() {
+        if (!viewOpen()) return;
+        const v = sveView();
+        const m = toolWindow("Lakehouse manager", "warehouse", "slls-sx-lhm-body");
+        if (!lhmHost) {
+            lhmHost = h("div", "slls-sx-lhm-host");
+            m.body.appendChild(lhmHost);
+            sllsLakehouseManager.render({
+                model: embeddedModel("lhm_", { embedded: true, connect_host: (api) => { lhmApi = api; } }),
+                el: lhmHost,
+            });
+        }
+        m.body.appendChild(lhmHost);
+        m.onEscape = () => !!(lhmApi && lhmApi.escape());
+        const target = [v.workspace_id || "", v.lakehouse_id || ""].join("|").toLowerCase();
+        if (lhmApi && v.workspace_id && v.lakehouse_id && target !== lhmFollowed) {
+            lhmFollowed = target;
+            lhmApi.follow(v.workspace_id, v.lakehouse_id, v.workspace_name || "");
+        }
+    }
     // Header actions of a view tool: in edit mode the pending count, undo and
     // save, then the view's read-only / edit switch.
     function viewToolActions(m, extras) {
@@ -16912,7 +16960,7 @@ function render({ model, el }) {
     // Backup / copy / restore (.abf files in the workspaces' storage account)
     // ------------------------------------------------------------------
     function openBackupRestore() {
-        const m = toolWindow("Backup / Copy / Restore", "database_backup");
+        const m = toolWindow("Backup, copy, restore", "database_backup");
         const curWs = model.get("active_workspace_id") || "", curDs = model.get("active_dataset_id") || "";
         const curName = model.get("dataset_name") || "";
         let tab = "backup", busy = "", notice = null;
@@ -17601,6 +17649,8 @@ from sempy_labs._ui_components import (  # noqa: E402
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
     scoped_table_column_resize_css as _ui_scoped_table_column_resize_css,
+    subtool_info_json as _ui_subtool_info_json,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _EXPLORER_ICON_NAMES = (
@@ -17656,10 +17706,13 @@ _WIDGET_CSS = (
     + _FUO_CSS
     + "\n"
     + _DL_MIGRATION_CSS
+    + "\n"
+    + _LAKEHOUSE_MANAGER_CSS
 )
 
 _WIDGET_JS = (
-    _ui_fullscreen_setup_js()
+    _ui_tool_info_js("semantic_explorer")
+    + _ui_fullscreen_setup_js()
     + "\n"
     + _UI_SEARCH_SELECT_JS
     + "\n"
@@ -17674,6 +17727,8 @@ _WIDGET_JS = (
             }
         ),
     ).replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
+    # The info of the Tools menus' subtools (see sempy_labs._tool_info).
+    .replace("__SLLS_SUBTOOL_INFO__", _ui_subtool_info_json("semantic_explorer."))
     # The refresh manager (shown in the sidebar) in a scope of its own.
     + "\nconst sllsRefreshManager = (() => {\n"
     + _REFRESH_MANAGER_JS.replace("export default { render };", "return { render };")
@@ -17693,6 +17748,10 @@ _WIDGET_JS = (
     # The Direct Lake migration wizard (shown in a window).
     + "\nconst sllsDirectLakeMigration = (() => {\n"
     + _DL_MIGRATION_JS.replace("export default { render };", "return { render };")
+    + "\n})();\n"
+    # The Lakehouse manager of a semantic view's lakehouse (shown in a window).
+    + "\nconst sllsLakehouseManager = (() => {\n"
+    + _LAKEHOUSE_MANAGER_JS.replace("export default { render };", "return { render };")
     + "\n})();\n"
 )
 
@@ -24830,7 +24889,17 @@ def semantic_explorer(
     or metric lists the relationships and metrics which depend on it, and
     deletes them too once confirmed. The view's Tools menu opens a relationship
     diagram of its datasets and relationships, colour-coded by the YAML file
-    which defines them. Its Semantic view eligibility scans the semantic models
+    which defines them. Its Lakehouse manager opens in a window on the view's
+    lakehouse (another lakehouse can be chosen in it): the lakehouse's tables,
+    folders and files (including Context and SystemContext) in a tree with
+    their sizes, with OneLake shortcuts and soft-deleted objects flagged;
+    deleted objects can be recovered, files and folders (between Files,
+    Context and SystemContext) and tables (between schemas) are moved by drag
+    and drop, and right-clicking renames a schema, table, folder or file or
+    adds a new folder or file. These changes are staged, marked with an orange
+    dot, can be undone, redone and reviewed (and reverted) in the tool's
+    change history, and are only made in the lakehouse on the tool's Save.
+    Its Semantic view eligibility scans the semantic models
     chosen (up to 20) from a tree of the workspaces you have access to, one
     model at a time (the scan shows its progress and can be
     stopped and continued), and highlights those which use
@@ -24905,6 +24974,10 @@ def semantic_explorer(
     from sempy_labs.semantic_model._lineage_view import (
         _lineage_view_attach,
         _lineage_view_traits,
+    )
+    from sempy_labs.lakehouse._lakehouse_manager import (
+        _lakehouse_manager_attach,
+        _lakehouse_manager_traits,
     )
 
     if dataset is not None:
@@ -25002,6 +25075,8 @@ def semantic_explorer(
             **{f"lv_{n}": t for n, t in _lineage_view_traits(traitlets).items()},
             **{f"fuo_{n}": t for n, t in _fuo_traits(traitlets).items()},
             **{f"dlm_{n}": t for n, t in _dl_migration_traits(traitlets).items()},
+            # The semantic view editor's Lakehouse manager, prefixed "lhm_".
+            **{f"lhm_{n}": t for n, t in _lakehouse_manager_traits(traitlets).items()},
         },
     )
 
@@ -25094,6 +25169,12 @@ def semantic_explorer(
         load=False,
     )
     widget.observe(dlm_on_run, names=["dlm_run"])
+    # The Lakehouse manager reads nothing until the view editor opens it on
+    # its lakehouse.
+    widget.observe(
+        _lakehouse_manager_attach(_PrefixedTraits(widget, "lhm_", ("dark_mode",))),
+        names=["lhm_action_trigger"],
+    )
 
     def _follow_model_in_tools() -> None:
         for follow in (lv_follow_model, fuo_follow_model, dlm_follow_model):

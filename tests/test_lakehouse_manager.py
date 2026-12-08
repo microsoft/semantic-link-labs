@@ -196,7 +196,7 @@ def test_the_contents_can_be_shown_as_a_tree_or_a_table():
     assert "function renderTree()" in js
     assert "function renderTable()" in js
     # A search opens the branches which matched inside.
-    assert "(term && childMatch) || expanded.has(node.path)" in js
+    assert "(term && childMatch) || expanded.has(node.id)" in js
 
 
 def test_the_table_view_lists_only_tables_with_a_schema_column():
@@ -288,10 +288,18 @@ def test_tree_objects_can_be_selected_and_acted_on_in_bulk():
     assert 'if (node.type === "Container" || node.type === "More") return false;' in js
     assert 'if (parent.type === "Table") return false;' in js
     assert 'act("recover", { paths: paths })' in js
-    assert 'act("delete", { paths: paths })' in js
-    # Deleting is confirmed first.
+    # Deleting is staged, and saving staged deletes is confirmed first.
+    assert (
+        'deleteSelected.addEventListener("click", () => stageDelete(selectedNodes()));'
+        in js
+    )
+    assert (
+        "else if (!next.deletes.includes(node.orig)) next.deletes.push(node.orig);"
+        in js
+    )
+    assert 'act("save", { changes: changes, request: saveRequest })' in js
     assert 'confirmOverlay.style.display = "flex";' in js
-    assert '"delete": _delete' in _source()
+    assert '"save": _save' in _source()
 
 
 def test_selecting_a_folder_selects_its_contents_and_partial_folders_show_it():
@@ -421,7 +429,7 @@ def test_the_table_view_selects_tables_for_bulk_maintenance():
         in js
     )
     assert "actionsCell.appendChild(rowActions(row, false));" in js
-    assert "paths: maintenanceTargets.map((row) => row.path)," in js
+    assert "paths: maintenanceTargets.map((row) => row.orig || row.path)," in js
     # The list scrolls itself, so its sticky headers stay in view.
     assert "max-height: min(640px, calc(100vh - 160px));" in css
     assert ".slls-lhm:fullscreen .slls-lhm-listframe { max-height: none; }" in css
@@ -568,6 +576,333 @@ def test_a_failed_refresh_keeps_the_action_error(manager):
 
     assert "Could not delete Files/a-only.csv" in widget.error_message
     assert "Could not read the lakehouse: listing failed" in widget.error_message
+
+
+def test_a_host_widget_opens_its_lakehouse_with_the_pickers_set_to_it(monkeypatch):
+    import anywidget
+    import traitlets
+    from sempy_labs.semantic_model._explorer import _PrefixedTraits
+
+    listed = []
+    monkeypatch.setattr(
+        lhm,
+        "_ui_list_picker_workspaces",
+        lambda *a: listed.append(a) or [{"id": "ws-1", "name": "WS"}],
+    )
+    monkeypatch.setattr(
+        lhm, "_ui_list_picker_lakehouses", lambda ws: [{"id": "lh-b", "name": "B"}]
+    )
+    blobs = [_blob("Files/data.csv")]
+    monkeypatch.setattr(
+        lhm,
+        "_lakehouse_objects",
+        lambda ws, lh: (
+            lhm._summarize_blobs(blobs, lh),
+            lhm._build_tree(blobs, lh),
+            False,
+        ),
+    )
+    Host = type(
+        "Host",
+        (anywidget.AnyWidget,),
+        {
+            "dark_mode": traitlets.Bool(False).tag(sync=True),
+            **{
+                f"lhm_{n}": t
+                for n, t in lhm._lakehouse_manager_traits(traitlets).items()
+            },
+        },
+    )
+    host = Host()
+    host.observe(
+        lhm._lakehouse_manager_attach(_PrefixedTraits(host, "lhm_", ("dark_mode",))),
+        names=["lhm_action_trigger"],
+    )
+
+    def follow():
+        host.lhm_pending_action = {
+            "action": "follow",
+            "workspace": "WS-1",
+            "lakehouse": "LH-B",
+            "workspace_name": "WS",
+        }
+        host.lhm_action_trigger += 1
+
+    follow()
+    follow()
+
+    # The pickers' own IDs are selected, and the workspaces are listed once.
+    assert (host.lhm_selected_workspace_id, host.lhm_selected_lakehouse_id) == (
+        "ws-1",
+        "lh-b",
+    )
+    assert listed == [("WS-1", "WS")]
+    assert host.lhm_loaded_lakehouse_id == "lh-b"
+    assert [row["path"] for row in host.lhm_objects] == ["Files/data.csv"]
+    assert host.lhm_action_done == 2
+
+
+def _dir(name):
+    return {**_blob(name, size=0), "Resource Type": "directory"}
+
+
+def test_context_and_system_context_are_part_of_the_contents():
+    blobs = [
+        _blob("Files/a.csv"),
+        _blob("SystemContext/model.tmdl"),
+        _blob("Context/Semantic Views/sales/sales.yaml"),
+        _blob("TableMaintenance/log.json"),
+        _blob("Tables/sales/part-0.parquet"),
+        _dir("Files/empty"),
+    ]
+
+    tree = lhm._build_tree(blobs, LAKEHOUSE_ID)
+
+    assert [node["name"] for node in tree] == [
+        "Tables",
+        "Files",
+        "Context",
+        "SystemContext",
+    ]
+    # An empty folder can take files moved into it.
+    files = {node["name"]: node["type"] for node in tree[1]["children"]}
+    assert files == {"empty": "Folder", "a.csv": "File"}
+
+
+def _tree(*blobs, schema_enabled=True):
+    return lhm._build_tree(list(blobs), LAKEHOUSE_ID, schema_enabled=schema_enabled)
+
+
+def _move(source, parent, name):
+    return {"source": source, "parent": parent, "name": name}
+
+
+def test_staged_changes_are_ordered_so_each_step_works():
+    tree = _tree(
+        _blob("Files/raw/a.csv"),
+        _blob("Files/old/keep.csv"),
+        _blob("Files/old/out.csv"),
+        _dir("Files/archive"),
+        _dir("Context/Semantic Views"),
+    )
+    changes = {
+        # A new folder, a file in it and a file moved into it.
+        "creates": [
+            {"id": "c2", "parent": "n:c1", "name": "notes.txt", "kind": "file"},
+            {"id": "c1", "parent": "o:Files/archive", "name": "2026", "kind": "folder"},
+        ],
+        "moves": [
+            _move("Files/raw/a.csv", "n:c1", "a.csv"),
+            # Moved out of a folder which is deleted.
+            _move("Files/old/out.csv", "o:Context/Semantic Views", "out.csv"),
+        ],
+        "deletes": ["Files/old"],
+    }
+
+    steps = [lhm._describe_step(s) for s in lhm._plan_changes(changes, tree, False)]
+
+    assert steps.index("Created folder Files/archive/2026") < steps.index(
+        "Moved Files/raw/a.csv to Files/archive/2026/a.csv"
+    )
+    assert steps.index("Moved Files/old/out.csv to Context/Semantic Views/out.csv") < (
+        steps.index("Deleted Files/old")
+    )
+    assert "Created file Files/archive/2026/notes.txt" in steps
+
+
+def test_swapped_names_move_aside_first():
+    tree = _tree(_dir("Files/a"), _dir("Files/b"))
+    changes = {
+        "moves": [_move("Files/a", "o:Files", "b"), _move("Files/b", "o:Files", "a")]
+    }
+
+    steps = lhm._plan_changes(changes, tree, False)
+
+    assert [s["temporary"] for s in steps] == [True, False, False]
+    assert [lhm._describe_step(s) for s in steps if not s["temporary"]] == [
+        "Renamed Files/a to b",
+        f"Renamed {steps[0]['destination']} to a",
+    ]
+
+
+def test_tables_and_schemas_are_renamed_and_tables_move_between_schemas():
+    tree = _tree(_blob("Tables/dbo/sales/part-0.parquet"), _dir("Tables/mart"))
+    changes = {
+        "moves": [
+            _move("Tables/dbo/sales", "o:Tables/mart", "fact_sales"),
+            _move("Tables/mart", "o:Tables", "gold"),
+        ]
+    }
+
+    steps = [lhm._describe_step(s) for s in lhm._plan_changes(changes, tree, True)]
+
+    assert steps == [
+        "Moved Tables/dbo/sales to Tables/mart/fact_sales",
+        "Renamed Tables/mart to gold",
+    ]
+    flat = _tree(_blob("Tables/sales/part-0.parquet"), schema_enabled=False)
+    rename = {"moves": [_move("Tables/sales", "o:Tables", "fact")]}
+    assert lhm._plan_changes(rename, flat, False)[0]["destination"] == "Tables/fact"
+
+
+@pytest.mark.parametrize(
+    "changes, error",
+    [
+        ({"moves": [_move("Tables/dbo/sales", "o:Files", "sales")]}, "another schema"),
+        ({"moves": [_move("Files/a", "o:Files", "a/b")]}, "can't contain"),
+        ({"moves": [_move("Files/a", "o:Files", "keep")]}, "already exists"),
+        (
+            {
+                "moves": [
+                    _move("Files/a", "o:Files/b", "a"),
+                    _move("Files/b", "o:Files/a", "b"),
+                ]
+            },
+            "into itself",
+        ),
+        (
+            {"moves": [_move("Files/a", "o:Files/b", "a")], "deletes": ["Files/b"]},
+            "deleted",
+        ),
+        (
+            {
+                "creates": [
+                    {"id": "c", "parent": "o:Tables/dbo", "name": "x", "kind": "file"}
+                ]
+            },
+            "Files",
+        ),
+        ({"moves": [_move("Files/../x", "o:Files", "x")]}, "not an object"),
+    ],
+)
+def test_invalid_changes_are_refused(changes, error):
+    tree = _tree(
+        _dir("Files/a"),
+        _dir("Files/b"),
+        _blob("Files/keep"),
+        _blob("Tables/dbo/sales/part-0.parquet"),
+    )
+
+    with pytest.raises(ValueError, match=error):
+        lhm._plan_changes(changes, tree, True)
+
+
+@pytest.fixture
+def saver(monkeypatch):
+    """A Lakehouse Manager widget with recorded moves, creates and deletes."""
+
+    import anywidget
+    import traitlets
+
+    blobs = [
+        _blob("Files/raw/a.csv"),
+        _blob("Files/old/b.csv"),
+        _dir("Context/Semantic Views"),
+        _blob("Tables/dbo/sales/part-0.parquet"),
+        _blob("Tables/dbo/linked/part-0.parquet"),
+        _dir("Tables/mart"),
+    ]
+    reads, calls, fail = [], [], {"on": None}
+
+    def fake_objects(ws, lh):
+        reads.append(lh)
+        shortcuts = {"Tables/dbo/linked"}
+        return (
+            lhm._summarize_blobs(blobs, lh, True, shortcuts),
+            lhm._build_tree(blobs, lh, True, shortcuts),
+            True,
+        )
+
+    def record(kind):
+        def _call(ws, lh, *args):
+            if fail["on"] == args[0]:
+                raise RuntimeError("denied")
+            calls.append((kind, ws, lh) + args)
+
+        return _call
+
+    monkeypatch.setattr(lhm, "_lakehouse_objects", fake_objects)
+    monkeypatch.setattr(lhm, "_move_path", record("move"))
+    monkeypatch.setattr(lhm, "_move_shortcut", record("move_shortcut"))
+    monkeypatch.setattr(lhm, "_delete_path", record("delete"))
+    monkeypatch.setattr(lhm, "_create_path", record("create"))
+    Widget = type(
+        "Widget",
+        (anywidget.AnyWidget,),
+        {
+            "dark_mode": traitlets.Bool(False).tag(sync=True),
+            **lhm._lakehouse_manager_traits(traitlets),
+        },
+    )
+    widget = Widget()
+    widget.observe(lhm._lakehouse_manager_attach(widget), names="action_trigger")
+
+    def act(action, **data):
+        widget.pending_action = dict(action=action, **data)
+        widget.action_trigger += 1
+
+    act("open", workspace="ws-1", lakehouse="lh-a")
+    return widget, act, calls, reads, fail
+
+
+_CHANGES = {
+    "moves": [
+        _move("Files/raw/a.csv", "o:Context/Semantic Views", "a.csv"),
+        _move("Tables/dbo/linked", "o:Tables/mart", "linked"),
+    ],
+    "creates": [{"id": "c1", "parent": "o:Files/raw", "name": "new", "kind": "folder"}],
+    "deletes": ["Files/old"],
+}
+
+
+def test_staged_changes_are_saved(saver):
+    widget, act, calls, reads, _ = saver
+
+    act("save", changes=_CHANGES, request="r1")
+
+    assert sorted(calls) == sorted(
+        [
+            ("delete", "ws-1", "lh-a", "Files/old"),
+            ("move", "ws-1", "lh-a", "Files/raw/a.csv", "Context/Semantic Views/a.csv"),
+            # A shortcut is moved through the shortcuts API, not renamed.
+            (
+                "move_shortcut",
+                "ws-1",
+                "lh-a",
+                "Tables/dbo/linked",
+                "Tables/mart/linked",
+            ),
+            ("create", "ws-1", "lh-a", "Files/raw/new", "folder"),
+        ]
+    )
+    result = widget.save_result
+    assert (result["request"], result["applied"], result["total"]) == ("r1", 4, 4)
+    assert "Created folder Files/raw/new" in result["done"]
+    assert widget.status_message == "Saved 4 changes to the lakehouse."
+    assert reads == ["lh-a", "lh-a"]
+
+
+def test_a_failed_change_stops_the_save(saver):
+    widget, act, calls, _, fail = saver
+    fail["on"] = "Tables/dbo/linked"
+
+    act("save", changes=_CHANGES, request="r2")
+
+    assert ("move_shortcut",) not in [call[:1] for call in calls]
+    assert widget.save_result["applied"] == len(calls) < 4
+    assert "Could not move 'Tables/dbo/linked'" in widget.error_message
+
+
+def test_invalid_changes_are_never_applied(saver):
+    widget, act, calls, reads, _ = saver
+    invalid = {**_CHANGES, "deletes": ["Files/old", "Files/../x"]}
+
+    act("save", changes=invalid, request="r3")
+
+    assert calls == []
+    assert widget.save_result["applied"] == 0
+    assert "not an object of the loaded lakehouse" in widget.error_message
+    assert reads == ["lh-a"]
 
 
 def test_maintenance_runs_on_each_selected_table(manager, monkeypatch):

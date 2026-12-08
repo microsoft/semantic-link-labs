@@ -701,6 +701,7 @@ function render({ model, el }) {
     header.appendChild(createRow);
 
     // Fullscreen then theme, so the theme toggle is always the rightmost button.
+    header.appendChild(sllsToolInfoButton(root, SLLS_TOOL_INFO));
     header.appendChild(fsBtn);
     header.appendChild(themeBtn);
 
@@ -1437,6 +1438,7 @@ from sempy_labs._ui_components import (  # noqa: E402
     scoped_header_css as _ui_scoped_header_css,
     render_attribution_html as _ui_render_attribution_html,
     scoped_attribution_css as _ui_scoped_attribution_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-pe")
@@ -1447,6 +1449,7 @@ _WIDGET_CSS += _ui_scoped_header_css(".slls-pe")
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-pe")
 
 _WIDGET_JS = _UI_SEARCH_SELECT_JS + "\n" + _WIDGET_JS
+_WIDGET_JS = _ui_tool_info_js("perspective_editor") + _WIDGET_JS
 
 _WIDGET_JS = (
     _WIDGET_JS.replace("__SLLS_ICON_COLUMN__", _UI_ICONS["column"])

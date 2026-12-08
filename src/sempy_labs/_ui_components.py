@@ -11,6 +11,11 @@ This module centralizes:
   subtitle, and a light/dark theme toggle button) and the small bit of
   JavaScript that powers the theme toggle for static-HTML widgets.
 - Immediate, consistent press feedback for buttons in every interactive tool.
+- The tool info button and popup (purpose, features and use cases) which every
+  interactive tool and subtool shows: :data:`TOOL_INFO_JS`, :func:`tool_info`
+  and :func:`tool_info_script`. Its content lives in ``_app._TOOLS`` (launcher
+  tools) or ``sempy_labs._tool_info.TOOL_INFO`` (everything else) and must be
+  updated whenever a tool's features are added or changed.
 
 The components here are intentionally framework-agnostic: they return plain
 strings (HTML / CSS / JS) so they can be embedded in ``IPython.display.HTML``
@@ -1492,6 +1497,7 @@ LIGHT_THEME_VARS: str = """\
 --ui-danger-text: #b91c1c;
 --ui-warning-bg: #fef3c7;
 --ui-warning-text: #92400e;
+--ui-warning: #d97706;
 --ui-shadow-sm: 0 1px 3px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.06);
 --ui-shadow-md: 0 4px 14px rgba(0,0,0,0.08), 0 2px 6px rgba(0,0,0,0.04);
 --ui-shadow-lg: 0 12px 40px rgba(0,0,0,0.12), 0 4px 12px rgba(0,0,0,0.06);
@@ -1521,6 +1527,7 @@ DARK_THEME_VARS: str = """\
 --ui-danger-text: #fca5a5;
 --ui-warning-bg: rgba(250, 204, 21, 0.22);
 --ui-warning-text: #fde047;
+--ui-warning: #f59e0b;
 --ui-shadow-sm: 0 1px 3px rgba(0,0,0,0.3), 0 1px 2px rgba(0,0,0,0.4);
 --ui-shadow-md: 0 4px 14px rgba(0,0,0,0.4), 0 2px 6px rgba(0,0,0,0.3);
 --ui-shadow-lg: 0 12px 40px rgba(0,0,0,0.5), 0 4px 12px rgba(0,0,0,0.3);
@@ -2462,6 +2469,28 @@ HEADER_CSS: str = """\
 /* Add sl-spinning while a reload is in flight. */
 .sl-reload-btn.sl-spinning svg { animation: sl-spin 0.8s linear infinite; }
 @keyframes sl-spin { to { transform: rotate(360deg); } }
+.sl-info-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: 50%;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font: inherit;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease,
+        color 120ms ease, transform 80ms ease;
+}
+.sl-info-btn svg { display: block; width: 18px; height: 18px; }
+.sl-info-btn:hover { border-color: var(--ui-accent); color: var(--ui-accent); }
+.sl-info-btn:active { transform: scale(0.95); }
 """
 
 
@@ -2567,6 +2596,7 @@ def render_header_html(
     picker_btn_id: Optional[str] = None,
     title_icon: Optional[str] = None,
     extra_buttons: Optional[List[Dict[str, str]]] = None,
+    info_btn_id: Optional[str] = None,
 ) -> str:
     """Render the standard widget header as HTML.
 
@@ -2603,6 +2633,11 @@ def render_header_html(
         optional ``cls`` appended to the button's classes and an optional
         ``base`` class (defaults to ``"sl-theme-btn"``; use
         ``"sl-change-btn"`` for a change model/workspace control).
+    info_btn_id : str, default=None
+        If provided, includes the tool's info button (see :func:`tool_info`)
+        with this DOM id, placed before the full-screen and theme buttons.
+        Pair with :func:`tool_info_script` to wire up behavior. Every tool
+        must have one.
 
     Returns
     -------
@@ -2646,8 +2681,15 @@ def render_header_html(
             f'title="{label}" aria-label="{label}">{btn.get("icon", "")}</button>'
         )
 
-    # Pushes the full-screen / theme buttons to the right edge.
+    # Pushes the info / full-screen / theme buttons to the right edge.
     parts.append('<div class="sl-head-spacer"></div>')
+
+    if info_btn_id:
+        parts.append(
+            f'<button type="button" class="sl-info-btn" id="{info_btn_id}" '
+            f'title="About this tool" aria-label="About this tool">'
+            f'{ICONS["info"]}</button>'
+        )
 
     if fullscreen_btn_id:
         fs_icon = ICONS["fullscreen"]
@@ -3205,6 +3247,282 @@ def render_attribution_html(
             )
     body = " &bull; ".join(parts)
     return f'<div class="sl-attribution">{body}</div>'
+
+
+# ---------------------------------------------------------------------------
+# Tool info (the "About this tool" button and popup)
+# ---------------------------------------------------------------------------
+# Every interactive tool and subtool has an info button (ICONS["info"], the
+# ``sl-info-btn`` header control) which opens a popup describing it: its
+# purpose, what it does and when to use it. The content has one source:
+#
+# - Tools in the app launcher: their ``_app._TOOLS`` entry ("name",
+#   "description", "does", "when"), which the launcher's cards also show.
+# - Everything else (subtools, e.g. the Semantic Explorer's Tools menu, and
+#   tools not in the launcher): ``sempy_labs._tool_info.TOOL_INFO``, in the
+#   same shape.
+#
+# Adding or changing a tool's features means updating that content in the
+# same change; tests/test_ui_tool_info.py checks every tool shows the button
+# and every subtool has content.
+TOOL_INFO_CSS: str = """\
+.sl-info-overlay {
+    position: absolute; inset: 0; z-index: 2147483000; display: flex;
+    align-items: center; justify-content: center; padding: 24px; box-sizing: border-box;
+    background: color-mix(in srgb, var(--sl-info-bg) 72%, transparent); backdrop-filter: blur(8px);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+        "Helvetica Neue", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+.sl-info-overlay .sl-info-dialog {
+    box-sizing: border-box; width: min(600px, 100%); max-height: 100%; overflow: auto;
+    margin: 0; padding: 20px 22px 22px; border: 1px solid var(--sl-info-border);
+    border-radius: 12px; background: var(--sl-info-bg); color: var(--sl-info-text);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18); text-align: left;
+}
+.sl-info-overlay .sl-info-dialog:focus { outline: none; }
+.sl-info-overlay .sl-info-head { display: flex; align-items: flex-start; gap: 12px; }
+.sl-info-overlay .sl-info-badge {
+    display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 8px;
+    background: color-mix(in srgb, var(--sl-info-accent) 14%, transparent); color: var(--sl-info-accent);
+}
+.sl-info-overlay .sl-info-badge svg { display: block; width: 17px; height: 17px; }
+.sl-info-overlay .sl-info-name {
+    flex: 1 1 auto; min-width: 0; margin: 4px 0 0; padding: 0; border: none;
+    color: var(--sl-info-text); font-size: 16px; font-weight: 600; line-height: 1.3;
+}
+.sl-info-overlay .sl-info-close {
+    display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+    width: 30px; height: 30px; margin: 0; padding: 0; border: 1px solid var(--sl-info-border);
+    border-radius: 50%; background: transparent; color: var(--sl-info-text); cursor: pointer;
+}
+.sl-info-overlay .sl-info-close svg { display: block; width: 15px; height: 15px; }
+.sl-info-overlay .sl-info-close:hover { border-color: var(--sl-info-accent); color: var(--sl-info-accent); }
+.sl-info-overlay .sl-info-summary {
+    margin: 12px 0 0; padding: 0; color: var(--sl-info-text-secondary); font-size: 13.5px; line-height: 1.5;
+}
+.sl-info-overlay .sl-info-section {
+    margin: 18px 0 6px; color: var(--sl-info-text-tertiary); font-size: 11px; font-weight: 600;
+    letter-spacing: 0.05em; text-transform: uppercase;
+}
+.sl-info-overlay .sl-info-list {
+    margin: 0; padding: 0 0 0 18px; color: var(--sl-info-text); font-size: 13px; line-height: 1.5;
+    list-style: disc;
+}
+.sl-info-overlay .sl-info-list li { margin: 4px 0; padding: 0; }
+.sl-info-overlay .sl-info-list li::marker { color: var(--sl-info-accent); }
+"""
+
+TOOL_INFO_JS: str = (
+    r"""
+const SLLS_INFO_ICON = `__SLLS_INFO_ICON__`;
+// The popup's colors: the tool's --ui-* theme tokens where it defines them,
+// else a light or dark palette matching the tool's background.
+function sllsInfoPalette(root) {
+    const style = getComputedStyle(root);
+    const token = (name) => style.getPropertyValue(name).trim();
+    let background = "";
+    for (let node = root; node && node.nodeType === 1; node = node.parentElement) {
+        const color = getComputedStyle(node).backgroundColor;
+        if (color && color !== "transparent" && !/^rgba\([^)]*,\s*0\)$/.test(color)) { background = color; break; }
+    }
+    const rgb = (background.match(/[\d.]+/g) || []).map(Number);
+    const dark = rgb.length >= 3 && (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 < 0.5;
+    const fallback = dark
+        ? { bg: "#1c1c1f", text: "#f5f5f7", secondary: "#b8b8bf", tertiary: "#8e8e94", border: "rgba(255, 255, 255, 0.16)", accent: "#0A84FF" }
+        : { bg: "#ffffff", text: "#1d1d1f", secondary: "#6e6e73", tertiary: "#86868b", border: "rgba(0, 0, 0, 0.14)", accent: "#0071e3" };
+    return {
+        "--sl-info-bg": token("--ui-bg-solid") || token("--ui-bg") || background || fallback.bg,
+        "--sl-info-text": token("--ui-text") || fallback.text,
+        "--sl-info-text-secondary": token("--ui-text-secondary") || fallback.secondary,
+        "--sl-info-text-tertiary": token("--ui-text-tertiary") || fallback.tertiary,
+        "--sl-info-border": token("--ui-border-strong") || fallback.border,
+        "--sl-info-accent": token("--ui-accent") || fallback.accent,
+    };
+}
+// The tool's "About" popup inside `root`: { name, description, does, when }.
+function sllsShowToolInfo(root, info) {
+    if (!info) return null;
+    for (const old of root.querySelectorAll(":scope > .sl-info-overlay")) old.remove();
+    if (getComputedStyle(root).position === "static") root.style.position = "relative";
+    const el = (tag, cls, text) => {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    };
+    const overlay = el("div", "sl-info-overlay");
+    for (const [name, value] of Object.entries(sllsInfoPalette(root))) overlay.style.setProperty(name, value);
+    // Shown whatever a tool's own rules hide (e.g. "everything but the picker").
+    overlay.style.setProperty("display", "flex", "important");
+    const css = el("style");
+    css.textContent = `__SLLS_TOOL_INFO_CSS__`;
+    const dialog = el("div", "sl-info-dialog");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-label", "About " + (info.name || "this tool"));
+    dialog.tabIndex = -1;
+    const head = el("div", "sl-info-head");
+    const badge = el("span", "sl-info-badge");
+    badge.innerHTML = SLLS_INFO_ICON;
+    const close = el("button", "sl-info-close");
+    close.type = "button";
+    close.title = "Close";
+    close.setAttribute("aria-label", "Close");
+    close.innerHTML = `__SLLS_CLOSE_ICON__`;
+    head.append(badge, el("h2", "sl-info-name", info.name || ""), close);
+    dialog.appendChild(head);
+    if (info.description) dialog.appendChild(el("p", "sl-info-summary", info.description));
+    for (const [title, items] of [["What it does", info.does], ["When to use it", info.when]]) {
+        if (!items || !items.length) continue;
+        dialog.appendChild(el("div", "sl-info-section", title));
+        const list = el("ul", "sl-info-list");
+        for (const item of items) list.appendChild(el("li", "", item));
+        dialog.appendChild(list);
+    }
+    overlay.append(css, dialog);
+    const onKey = (event) => {
+        if (event.key !== "Escape" || !overlay.isConnected) return;
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        hide();
+    };
+    const hide = () => {
+        overlay.remove();
+        document.removeEventListener("keydown", onKey, true);
+    };
+    close.addEventListener("click", hide);
+    overlay.addEventListener("click", (event) => { if (event.target === overlay) hide(); });
+    // Clicks stay in the widget (notebooks otherwise scroll to the cell).
+    for (const type of ["mousedown", "pointerdown", "focusin"]) overlay.addEventListener(type, (event) => event.stopPropagation());
+    document.addEventListener("keydown", onKey, true);
+    root.appendChild(overlay);
+    dialog.focus({ preventScroll: true });
+    return { close: hide };
+}
+// The standard info header button (class sl-info-btn, styled by HEADER_CSS;
+// pass a tool's own button classes as `className` instead) opening that popup.
+function sllsToolInfoButton(root, info, className) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className || "sl-info-btn";
+    button.title = "About this tool";
+    button.setAttribute("aria-label", "About this tool");
+    button.innerHTML = SLLS_INFO_ICON;
+    button.addEventListener("click", () => sllsShowToolInfo(root, info));
+    return button;
+}
+""".replace("__SLLS_INFO_ICON__", ICONS["info"])
+    .replace("__SLLS_CLOSE_ICON__", ICONS["close"])
+    .replace("__SLLS_TOOL_INFO_CSS__", TOOL_INFO_CSS)
+)
+
+
+def tool_info(key: str) -> Dict[str, object]:
+    """The content of a tool's or subtool's info popup.
+
+    Parameters
+    ----------
+    key : str
+        The tool's key in the app launcher (``_app._TOOLS``, e.g. ``"bpa"``) or
+        in ``sempy_labs._tool_info.TOOL_INFO`` (e.g. ``"direct_lake_manager"``
+        or ``"semantic_explorer.model.Vertipaq analyzer"`` for a subtool).
+
+    Returns
+    -------
+    dict
+        ``name``, ``description`` (its purpose), ``does`` (its features) and
+        ``when`` (its use cases); the lists as lists.
+    """
+
+    from sempy_labs._app import _TOOLS_BY_KEY
+    from sempy_labs._tool_info import TOOL_INFO
+
+    entry = _TOOLS_BY_KEY.get(key) or TOOL_INFO.get(key)
+    if entry is None:
+        raise KeyError(f"No tool info for {key!r}: add it to sempy_labs._tool_info.")
+    return {
+        "name": str(entry.get("name") or ""),
+        "description": str(entry.get("description") or ""),
+        "does": [str(item) for item in entry.get("does") or ()],
+        "when": [str(item) for item in entry.get("when") or ()],
+    }
+
+
+def tool_info_json(key: str) -> str:
+    """:func:`tool_info` as JSON, for substituting into a widget's JS module
+    (e.g. ``const TOOL_INFO = __SLLS_TOOL_INFO__;``)."""
+
+    import json
+
+    return json.dumps(tool_info(key), ensure_ascii=False)
+
+
+def subtool_info_json(prefix: str) -> str:
+    """The info of a tool's subtools as a JSON object keyed by what follows
+    ``prefix`` in their keys (e.g. ``"model.Vertipaq analyzer"`` for prefix
+    ``"semantic_explorer."``)."""
+
+    import json
+    from sempy_labs._tool_info import TOOL_INFO
+
+    return json.dumps(
+        {
+            key[len(prefix) :]: tool_info(key)
+            for key in TOOL_INFO
+            if key.startswith(prefix)
+        },
+        ensure_ascii=False,
+    )
+
+
+def tool_info_js(key: str) -> str:
+    """The JS a tool's module is prefixed with to show its info button:
+    :data:`TOOL_INFO_JS` and ``const SLLS_TOOL_INFO`` (its :func:`tool_info`).
+
+    In the module, add ``sllsToolInfoButton(root, SLLS_TOOL_INFO)`` to the
+    header, before the full-screen and theme buttons (or call
+    ``sllsShowToolInfo(root, SLLS_TOOL_INFO)`` from a header button the tool
+    renders itself with the ``sl-info-btn`` class).
+    """
+
+    return TOOL_INFO_JS + f"\nconst SLLS_TOOL_INFO = {tool_info_json(key)};\n"
+
+
+def tool_info_script(btn_id: str, root_selector: str, key: str) -> str:
+    """Return a ``<script>`` block wiring a static-HTML tool's info button.
+
+    Pair with ``render_header_html(..., info_btn_id=btn_id)``. The popup is
+    shown inside the element matched by ``root_selector``.
+
+    Parameters
+    ----------
+    btn_id : str
+        The DOM id of the info button.
+    root_selector : str
+        A CSS selector for the widget's root element (e.g. ``".vpx-abc123"``).
+    key : str
+        The tool's key (see :func:`tool_info`).
+
+    Returns
+    -------
+    str
+        A ``<script>`` block ready to be inserted into the rendered HTML.
+    """
+
+    import json
+
+    return (
+        "\n<script>\n(function() {\n"
+        + TOOL_INFO_JS
+        + f"\nvar btn = document.getElementById({json.dumps(btn_id)});"
+        + f"\nvar root = document.querySelector({json.dumps(root_selector)});"
+        + "\nif (!btn || !root) return;"
+        + f"\nvar info = {tool_info_json(key)};"
+        + "\nbtn.addEventListener('click', function() { sllsShowToolInfo(root, info); });"
+        + "\n})();\n</script>\n"
+    )
 
 
 # ---------------------------------------------------------------------------

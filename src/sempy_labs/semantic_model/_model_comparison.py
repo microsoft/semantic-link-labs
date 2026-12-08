@@ -410,6 +410,7 @@ function render({ model, el }) {
                     `title="Reload both models' metadata" aria-label="Reload both models' metadata" ` +
                     `${working() ? "disabled" : ""}>${ICON.refresh}</button>`
                 : "") +
+            `<button class="sl-info-btn" data-act="info" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>` +
             `<button class="sl-theme-btn" data-act="fullscreen" title="${isFullscreen() ? "Exit full screen" : "Full screen"}" aria-label="${isFullscreen() ? "Exit full screen" : "Full screen"}">${isFullscreen() ? ICON.fullscreen_exit : ICON.fullscreen}</button>` +
             `<button class="sl-theme-btn" data-act="theme" title="Toggle theme">${dm ? ICON.sun : ICON.moon}</button>`;
 
@@ -424,6 +425,7 @@ function render({ model, el }) {
             renderAll();
         };
         h.querySelector('[data-act="fullscreen"]').onclick = () => setFullscreen(!fsMode);
+        h.querySelector('[data-act="info"]').onclick = () => sllsShowToolInfo(root, SLLS_TOOL_INFO);
         h.querySelector('[data-act="theme"]').onclick = () => {
             model.set("dark_mode", !(model.get("dark_mode") === true));
             model.save_changes();
@@ -760,6 +762,7 @@ from sempy_labs._ui_components import (  # noqa: E402
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS += "\n" + _UI_SEARCH_SELECT_CSS
@@ -769,6 +772,7 @@ _WIDGET_CSS += _ui_scoped_attribution_css(".slls-mc")
 _WIDGET_JS = _WIDGET_JS.replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
 
 _WIDGET_JS = _UI_SEARCH_SELECT_JS + "\n" + _WIDGET_JS
+_WIDGET_JS = _ui_tool_info_js("model_comparison") + _WIDGET_JS
 
 _WIDGET_JS = (
     _WIDGET_JS.replace("__ICON_COMPARE__", _UI_ICONS["git_compare"])

@@ -427,6 +427,7 @@ function render({ model, el }) {
     });
     model.on("change:dark_mode", renderThemeBtn);
     renderThemeBtn();
+    header.appendChild(sllsToolInfoButton(root, SLLS_TOOL_INFO, "slls-dle-btn slls-dle-btn-icon"));
     header.appendChild(themeBtn);
 
     // Full-screen toggle button (expands the manager to fill the screen).
@@ -4100,19 +4101,27 @@ export default { render };
 # ``sempy_labs._ui_components.ICONS``).
 from sempy_labs._ui_components import (  # noqa: E402
     ICONS as _UI_ICONS,
+    fullscreen_setup_js as _ui_fullscreen_setup_js,
     list_picker_datasets as _list_picker_datasets,
     list_picker_workspaces as _list_picker_workspaces,
     render_attribution_html as _ui_render_attribution_html,
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-dle")
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-dle")
-_WIDGET_JS = _WIDGET_JS.replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
+_WIDGET_JS = (
+    _ui_tool_info_js("direct_lake_manager")
+    + _ui_fullscreen_setup_js()
+    + _WIDGET_JS.replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
+)
 
 _WIDGET_JS = (
     _WIDGET_JS.replace("__SLLS_ICON_PLUS__", _UI_ICONS["plus"])
+    .replace("__SLLS_ICON_FULLSCREEN_EXIT__", _UI_ICONS["fullscreen_exit"])
+    .replace("__SLLS_ICON_FULLSCREEN__", _UI_ICONS["fullscreen"])
     .replace("__SLLS_ICON_BACK__", _UI_ICONS["back"])
     .replace("__SLLS_ICON_REFRESH__", _UI_ICONS["refresh"])
     .replace("__SLLS_ICON_SUN__", _UI_ICONS["sun"])
