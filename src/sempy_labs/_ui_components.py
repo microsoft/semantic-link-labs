@@ -1193,17 +1193,28 @@ ICONS: dict[str, str] = {
         'A3.47 3.47 0 0 1 4.24 8.79A3.47 3.47 0 0 1 8.79 4.24A3.47 3.47 0 0 1 15.21 4.24Z"/>'
         '<path d="m8.6 12.2 2.4 2.4 4.6-4.9"/></svg>'
     ),
-    # Connected nodes in a frame: the datasets, relationships and metrics a
-    # semantic view defines.
+    # A small neural network (two inputs, three hidden nodes, two outputs, fully
+    # connected): the semantic layer a semantic view defines over the lakehouse.
     "semantic_view": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-        'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
+        'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" '
         'aria-hidden="true">'
-        '<rect x="3" y="3" width="18" height="18" rx="3.5"/>'
-        '<circle cx="8.2" cy="8.6" r="1.7"/>'
-        '<circle cx="15.8" cy="8.6" r="1.7"/>'
-        '<circle cx="12" cy="15.6" r="1.7"/>'
-        '<path d="M9.9 8.6h4.2M9 10.1l2.2 4M15 10.1l-2.2 4"/></svg>'
+        '<path stroke-width="1.3" d="'
+        "M3.50 7.50L12.00 3.50M3.50 7.50L12.00 12.00"
+        "M3.50 7.50L12.00 20.50M3.50 16.50L12.00 3.50"
+        "M3.50 16.50L12.00 12.00M3.50 16.50L12.00 20.50"
+        "M12.00 3.50L20.50 7.50M12.00 3.50L20.50 16.50"
+        "M12.00 12.00L20.50 7.50M12.00 12.00L20.50 16.50"
+        "M12.00 20.50L20.50 7.50M12.00 20.50L20.50 16.50"
+        '"/>'
+        '<circle cx="3.5" cy="7.5" r="2.3" fill="currentColor" stroke="none"/>'
+        '<circle cx="3.5" cy="16.5" r="2.3" fill="currentColor" stroke="none"/>'
+        '<circle cx="12" cy="3.5" r="2.3" fill="currentColor" stroke="none"/>'
+        '<circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/>'
+        '<circle cx="12" cy="20.5" r="2.3" fill="currentColor" stroke="none"/>'
+        '<circle cx="20.5" cy="7.5" r="2.3" fill="currentColor" stroke="none"/>'
+        '<circle cx="20.5" cy="16.5" r="2.3" fill="currentColor" stroke="none"/>'
+        "</svg>"
     ),
     "waves": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
