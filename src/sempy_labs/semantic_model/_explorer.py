@@ -14107,7 +14107,7 @@ function render({ model, el }) {
         { label: "Relationship diagram", icon: "network", open: () => openViewRelationshipDiagram() },
         { label: "Semantic view eligibility", icon: "scan", open: () => openViewEligibility() },
         { label: "Add from semantic model", icon: "semantic_model", open: () => openAddFromModel() },
-        { label: "Lakehouse manager", icon: "warehouse", open: () => openLakehouseManager() },
+        { label: "Lakehouse manager", icon: "lakehouse", open: () => openLakehouseManager() },
     ];
     // ---- Lakehouse manager (window) ----
     // sempy_labs.lakehouse.lakehouse_manager (its tree view) on the view's
@@ -14118,7 +14118,7 @@ function render({ model, el }) {
     function openLakehouseManager() {
         if (!viewOpen()) return;
         const v = sveView();
-        const m = toolWindow("Lakehouse manager", "warehouse", "slls-sx-lhm-body");
+        const m = toolWindow("Lakehouse manager", "lakehouse", "slls-sx-lhm-body");
         if (!lhmHost) {
             lhmHost = h("div", "slls-sx-lhm-host");
             m.body.appendChild(lhmHost);
@@ -17738,7 +17738,7 @@ _EXPLORER_ICON_NAMES = (
     "snowflake", "languages", "unlink", "arrow_left_right", "cable", "layers", "waves", "git_branch",
     "semantic_model", "semantic_view", "best_practice_analyzer", "scan_search",
     "link", "reset", "user", "sparkles", "flame", "server", "file_box", "chevron_right",
-    "warehouse", "upload", "vertipaq", "book", "database_zap", "delta_stats", "database_backup",
+    "warehouse", "lakehouse", "upload", "vertipaq", "book", "database_zap", "delta_stats", "database_backup",
     "hard_drive_upload", "hard_drive_download", "folder_sync", "archive_restore",
     "incremental_refresh", "scan", "stop", "play",
 )  # fmt: skip

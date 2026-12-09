@@ -313,7 +313,7 @@ _TOOLS: tuple = (
         "name": "Lakehouse Manager",
         "description": "Browse a lakehouse and recover soft-deleted tables, folders or files.",
         "tags": ("Lakehouse", "Direct Lake"),
-        "icon": "warehouse",
+        "icon": "lakehouse",
         "module": "sempy_labs.lakehouse._lakehouse_manager",
         "function": "lakehouse_manager",
         "does": (
@@ -323,7 +323,7 @@ _TOOLS: tuple = (
             "Flag OneLake shortcuts and soft-deleted objects.",
             "Move (drag and drop or right-click > Move to), rename, add and delete files, folders, "
             "tables and schemas, staged with undo, redo and a change history "
-            "until you save.",
+            "until you save. Folders holding OneLake shortcuts move with them.",
             "Recover objects which were deleted within the last 7 days - "
             "one, several selected, or by right-clicking.",
             "Run table maintenance - optimize, V-Order and vacuum - on a " "table.",

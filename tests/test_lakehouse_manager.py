@@ -773,6 +773,119 @@ def test_files_and_folders_move_within_context():
     ]
 
 
+def test_folders_and_schemas_holding_shortcuts_can_move():
+    tree = lhm._build_tree(
+        [
+            _blob("Files/views/combo/other/x.yaml"),
+            _blob("Files/archive/keep.csv"),
+            _blob("Tables/dbo/linked/part-0.parquet"),
+        ],
+        LAKEHOUSE_ID,
+        schema_enabled=True,
+        shortcut_paths={"Files/views/combo/other", "Tables/dbo/linked"},
+    )
+    changes = {
+        "moves": [
+            _move("Files/views", "o:Files/archive", "views"),
+            _move("Tables/dbo", "o:Tables", "main"),
+        ]
+    }
+
+    steps = lhm._plan_changes(changes, tree, True)
+
+    assert sorted((s["source"], s["destination"], s["folder"]) for s in steps) == [
+        ("Files/views", "Files/archive/views", True),
+        ("Tables/dbo", "Tables/main", True),
+    ]
+
+
+class _FakeOneLake:
+    """Shortcuts by path, and a folder rename which moves them along
+    ("native"), leaves them where they were ("leave") or is refused while the
+    folder holds any ("refuse")."""
+
+    def __init__(self, monkeypatch, rename):
+        self.shortcuts = {
+            "Files/views/combo/other": {
+                "target": {"oneLake": {"path": "Files/x"}, "type": "OneLake"}
+            }
+        }
+        self.calls = []
+
+        def _move_path(ws, lh, source, destination):
+            self.calls.append(("rename", source, destination))
+            inside = [p for p in self.shortcuts if p.startswith(source + "/")]
+            if rename == "fail" or (rename == "refuse" and inside):
+                raise RuntimeError("the folder holds shortcuts")
+            if rename != "leave":
+                for path in inside:
+                    self.shortcuts[destination + path.removeprefix(source)] = (
+                        self.shortcuts.pop(path)
+                    )
+
+        def _create(ws, lh, path, shortcut):
+            self.calls.append(("create", path, shortcut["target"]["oneLake"]["path"]))
+            self.shortcuts[path] = shortcut
+
+        def _delete(ws, lh, path):
+            self.calls.append(("delete", path))
+            del self.shortcuts[path]
+
+        monkeypatch.setattr(lhm, "_shortcut_paths", lambda lh, ws: set(self.shortcuts))
+        monkeypatch.setattr(
+            lhm, "_get_shortcut", lambda ws, lh, path: self.shortcuts.get(path)
+        )
+        monkeypatch.setattr(lhm, "_move_path", _move_path)
+        monkeypatch.setattr(lhm, "_create_shortcut", _create)
+        monkeypatch.setattr(lhm, "_delete_shortcut", _delete)
+        monkeypatch.setattr(lhm, "_create_path", lambda *a: None)
+
+
+@pytest.mark.parametrize(
+    "rename, calls",
+    [
+        # OneLake moves the shortcut with the folder.
+        ("native", [("rename", "Files/views", "Files/archive/views")]),
+        # The rename leaves it behind: it is moved after.
+        (
+            "leave",
+            [
+                ("rename", "Files/views", "Files/archive/views"),
+                ("create", "Files/archive/views/combo/other", "Files/x"),
+                ("delete", "Files/views/combo/other"),
+            ],
+        ),
+        # The rename is refused: it is taken out and created again.
+        (
+            "refuse",
+            [
+                ("rename", "Files/views", "Files/archive/views"),
+                ("delete", "Files/views/combo/other"),
+                ("rename", "Files/views", "Files/archive/views"),
+                ("create", "Files/archive/views/combo/other", "Files/x"),
+            ],
+        ),
+    ],
+)
+def test_a_folder_moves_with_its_shortcuts(monkeypatch, rename, calls):
+    onelake = _FakeOneLake(monkeypatch, rename)
+
+    lhm._move_folder("ws", "lh", "Files/views", "Files/archive/views")
+
+    assert onelake.calls == calls
+    assert list(onelake.shortcuts) == ["Files/archive/views/combo/other"]
+
+
+def test_a_folder_which_cant_move_keeps_its_shortcuts(monkeypatch):
+    onelake = _FakeOneLake(monkeypatch, "fail")
+
+    with pytest.raises(RuntimeError):
+        lhm._move_folder("ws", "lh", "Files/views", "Files/archive/views")
+
+    assert list(onelake.shortcuts) == ["Files/views/combo/other"]
+    assert onelake.calls[-1] == ("create", "Files/views/combo/other", "Files/x")
+
+
 def test_swapped_names_move_aside_first():
     tree = _tree(_dir("Files/a"), _dir("Files/b"))
     changes = {

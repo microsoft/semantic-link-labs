@@ -1477,7 +1477,6 @@ function render({ model, el }) {
         } else if (!FILE_AREAS.includes(containerOf(node))) {
             return "Only files and folders of Files, Context and SystemContext can be moved or renamed.";
         }
-        if (node.hasShortcutInside) return "It holds OneLake shortcuts, which must be moved on their own.";
         return "";
     }
     function canDrag(node) {
@@ -3122,7 +3121,7 @@ function render({ model, el }) {
     if (typeof connectHost === "function") connectHost({ follow: follow, escape: closeTopDialog });
 }
 export default { render };
-""".replace("__ICON_LAKEHOUSE__", _UI_ICONS["warehouse"])
+""".replace("__ICON_LAKEHOUSE__", _UI_ICONS["lakehouse"])
     .replace("__ICON_SWAP__", _UI_ICONS["swap"])
     .replace("__ICON_REFRESH__", _UI_ICONS["refresh"])
     .replace("__ICON_SUN__", _UI_ICONS["sun"])
@@ -4147,11 +4146,6 @@ def _plan_changes(changes: Any, tree: List[dict], schema_enabled: bool) -> List[
             raise ValueError(f"Could not {what}: it is deleted.")
         if _in_shortcut(source):
             raise ValueError(f"Could not {what}: it is inside a OneLake shortcut.")
-        if any(nodes[p]["shortcut"] for p in nodes if p.startswith(source + "/")):
-            raise ValueError(
-                f"Could not {what}: it holds OneLake shortcuts, which must be moved "
-                "on their own."
-            )
         container = source.split("/")[0]
         if node["type"] == "Schema":
             if parent != "o:Tables":
@@ -4196,13 +4190,17 @@ def _plan_changes(changes: Any, tree: List[dict], schema_enabled: bool) -> List[
             held[new_path] = ident
             where[ident] = new_path
 
-    def _move_step(current: str, destination: str, shortcut: bool, temporary: bool):
+    def _move_step(current: str, destination: str, node: dict, temporary: bool):
         steps.append(
             {
                 "op": "move",
                 "source": current,
                 "destination": destination,
-                "shortcut": shortcut,
+                "shortcut": bool(node["shortcut"]),
+                # A folder (or schema) may hold OneLake shortcuts, which move
+                # with it (see _move_folder).
+                "folder": not node["shortcut"]
+                and node["type"] in ("Folder", "Schema", "Container"),
                 "temporary": temporary,
             }
         )
@@ -4238,7 +4236,7 @@ def _plan_changes(changes: Any, tree: List[dict], schema_enabled: bool) -> List[
             if destination != current:
                 if destination in held:
                     continue
-                _move_step(current, destination, nodes[source]["shortcut"], False)
+                _move_step(current, destination, nodes[source], False)
             del pending_moves[source]
             progressed = True
         for cid, (parent, name, kind) in list(pending_creates.items()):
@@ -4282,7 +4280,7 @@ def _plan_changes(changes: Any, tree: List[dict], schema_enabled: bool) -> List[
         while aside in held:
             temporary += 1
             aside = f"{current}.__slls_moving_{temporary}"
-        _move_step(current, aside, nodes[holder[2:]]["shortcut"], True)
+        _move_step(current, aside, nodes[holder[2:]], True)
     return steps
 
 
@@ -4307,17 +4305,39 @@ def _move_path(workspace_id: str, lakehouse_id: str, source: str, destination: s
     _onelake_rename(workspace_id, lakehouse_id, source, destination)
 
 
-def _move_shortcut(workspace_id: str, lakehouse_id: str, source: str, destination: str):
-    """Move a OneLake shortcut: it is created anew at the destination, with the
-    same target, and only then removed from where it was."""
-
+def _shortcuts_url(workspace_id: str, lakehouse_id: str, path: str = "") -> str:
     from urllib.parse import quote
-    from sempy_labs._helper_functions import _base_api
 
     base = f"/v1/workspaces/{workspace_id}/items/{lakehouse_id}/shortcuts"
-    old_url = f"{base}/{quote(source)}"
-    shortcut = _base_api(request=old_url, client="fabric_sp").json()
-    parent, _, name = destination.rpartition("/")
+    return f"{base}/{quote(path)}" if path else base
+
+
+def _get_shortcut(workspace_id: str, lakehouse_id: str, path: str) -> Optional[dict]:
+    """The OneLake shortcut at ``path`` (``Files/folder/name``), or None."""
+
+    from sempy.fabric.exceptions import FabricHTTPException
+    from sempy_labs._helper_functions import _base_api
+
+    try:
+        return _base_api(
+            request=_shortcuts_url(workspace_id, lakehouse_id, path),
+            client="fabric_sp",
+        ).json()
+    except FabricHTTPException as e:
+        if e.status_code == 404:
+            return None
+        raise
+
+
+def _create_shortcut(
+    workspace_id: str, lakehouse_id: str, path: str, shortcut: dict
+) -> None:
+    """Create a OneLake shortcut at ``path`` with the target (and transform) of
+    ``shortcut``, a shortcut's definition."""
+
+    from sempy_labs._helper_functions import _base_api
+
+    parent, _, name = path.rpartition("/")
     payload = {
         "path": parent,
         "name": name,
@@ -4329,13 +4349,105 @@ def _move_shortcut(workspace_id: str, lakehouse_id: str, source: str, destinatio
     if shortcut.get("transform"):
         payload["transform"] = shortcut["transform"]
     _base_api(
-        request=base,
+        request=_shortcuts_url(workspace_id, lakehouse_id),
         method="post",
         payload=payload,
         status_codes=[200, 201],
         client="fabric_sp",
     )
-    _base_api(request=old_url, method="delete", client="fabric_sp")
+
+
+def _delete_shortcut(workspace_id: str, lakehouse_id: str, path: str) -> None:
+    from sempy_labs._helper_functions import _base_api
+
+    _base_api(
+        request=_shortcuts_url(workspace_id, lakehouse_id, path),
+        method="delete",
+        client="fabric_sp",
+    )
+
+
+def _move_shortcut(workspace_id: str, lakehouse_id: str, source: str, destination: str):
+    """Move a OneLake shortcut: it is created anew at the destination, with the
+    same target, and only then removed from where it was."""
+
+    shortcut = _get_shortcut(workspace_id, lakehouse_id, source)
+    if shortcut is None:
+        raise ValueError(f"The '{source}' shortcut was not found.")
+    _create_shortcut(workspace_id, lakehouse_id, destination, shortcut)
+    _delete_shortcut(workspace_id, lakehouse_id, source)
+
+
+def _move_folder(workspace_id: str, lakehouse_id: str, source: str, destination: str):
+    """Move a folder (or schema), with the OneLake shortcuts in it.
+
+    The folder is moved with a OneLake rename. Each shortcut in it is then
+    checked at its new path: one the rename left where it was is moved, and
+    one which is missing is created again from its definition. If the rename
+    is refused because of the shortcuts, they are taken out first and created
+    again in the moved folder (or, if it still can't move, where they were).
+    """
+
+    inner = sorted(
+        path.removeprefix(source + "/")
+        for path in _shortcut_paths(lakehouse_id, workspace_id)
+        if path.startswith(source + "/")
+    )
+    if not inner:
+        _move_path(workspace_id, lakehouse_id, source, destination)
+        return
+    saved = {
+        rel: _get_shortcut(workspace_id, lakehouse_id, f"{source}/{rel}")
+        for rel in inner
+    }
+    saved = {rel: shortcut for rel, shortcut in saved.items() if shortcut}
+    try:
+        _move_path(workspace_id, lakehouse_id, source, destination)
+    except Exception:
+        for rel in saved:
+            _delete_shortcut(workspace_id, lakehouse_id, f"{source}/{rel}")
+        try:
+            _move_path(workspace_id, lakehouse_id, source, destination)
+        except Exception:
+            _place_shortcuts(workspace_id, lakehouse_id, source, saved)
+            raise
+    _place_shortcuts(workspace_id, lakehouse_id, destination, saved, source)
+
+
+def _place_shortcuts(
+    workspace_id: str,
+    lakehouse_id: str,
+    root: str,
+    shortcuts: Dict[str, dict],
+    old_root: Optional[str] = None,
+) -> None:
+    """Make sure each shortcut (by its path relative to ``root``) is in
+    ``root``: created again from its definition where it is missing, and
+    removed from ``old_root`` if it is still there."""
+
+    failures = []
+    for rel, shortcut in shortcuts.items():
+        path = f"{root}/{rel}"
+        try:
+            if _get_shortcut(workspace_id, lakehouse_id, path) is not None:
+                continue
+            parent = path.rpartition("/")[0]
+            try:
+                _create_path(workspace_id, lakehouse_id, parent, "folder")
+            except ValueError:
+                pass  # It exists.
+            _create_shortcut(workspace_id, lakehouse_id, path, shortcut)
+            if old_root and _get_shortcut(
+                workspace_id, lakehouse_id, f"{old_root}/{rel}"
+            ):
+                _delete_shortcut(workspace_id, lakehouse_id, f"{old_root}/{rel}")
+        except Exception as e:
+            target = json.dumps(shortcut.get("target") or {})
+            failures.append(f"{path} (target {target}): {_error_text(e)}")
+    if failures:
+        raise RuntimeError(
+            "Could not create these OneLake shortcuts again: " + "; ".join(failures)
+        )
 
 
 def _create_path(workspace_id: str, lakehouse_id: str, path: str, kind: str):
@@ -4699,7 +4811,11 @@ def _lakehouse_manager_attach(widget):
                             workspace_id, lakehouse_id, step["path"], step["kind"]
                         )
                     else:
-                        mover = _move_shortcut if step["shortcut"] else _move_path
+                        mover = (
+                            _move_shortcut
+                            if step["shortcut"]
+                            else _move_folder if step.get("folder") else _move_path
+                        )
                         mover(
                             workspace_id,
                             lakehouse_id,

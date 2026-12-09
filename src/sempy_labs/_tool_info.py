@@ -496,8 +496,8 @@ TOOL_INFO: dict = {
             "with their sizes.",
             "Flag OneLake shortcuts and soft-deleted objects, and recover deleted tables, folders "
             "and files - one, several selected, or by right-clicking.",
-            "Move files and folders (including within Context), or tables between schemas, by drag "
-            "and drop or right-click > Move to.",
+            "Move files and folders (including within Context, and folders holding OneLake "
+            "shortcuts), or tables between schemas, by drag and drop or right-click > Move to.",
             "Right-click to move or rename an object, add a folder or file, recover it or delete it.",
             "Stage changes with orange dots, undo, redo and a change history, and apply them on "
             "Save.",
