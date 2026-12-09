@@ -1193,27 +1193,23 @@ ICONS: dict[str, str] = {
         'A3.47 3.47 0 0 1 4.24 8.79A3.47 3.47 0 0 1 8.79 4.24A3.47 3.47 0 0 1 15.21 4.24Z"/>'
         '<path d="m8.6 12.2 2.4 2.4 4.6-4.9"/></svg>'
     ),
-    # A small neural network (two inputs, three hidden nodes, two outputs, fully
-    # connected): the semantic layer a semantic view defines over the lakehouse.
+    # An asymmetric network: an off-centre hub node linked to smaller nodes of
+    # varied sizes: the semantic layer a semantic view defines over the lakehouse.
     "semantic_view": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-        'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" '
+        'stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" '
         'aria-hidden="true">'
-        '<path stroke-width="1.3" d="'
-        "M3.50 7.50L12.00 3.50M3.50 7.50L12.00 12.00"
-        "M3.50 7.50L12.00 20.50M3.50 16.50L12.00 3.50"
-        "M3.50 16.50L12.00 12.00M3.50 16.50L12.00 20.50"
-        "M12.00 3.50L20.50 7.50M12.00 3.50L20.50 16.50"
-        "M12.00 12.00L20.50 7.50M12.00 12.00L20.50 16.50"
-        "M12.00 20.50L20.50 7.50M12.00 20.50L20.50 16.50"
+        '<path d="'
+        "M11 12.5L3.5 5.5M11 12.5L4 18M11 12.5L16 3.5"
+        "M11 12.5L20.5 11M11 12.5L16.5 20.5M3.5 5.5L16 3.5"
+        "M16 3.5L20.5 11M20.5 11L16.5 20.5M4 18L16.5 20.5"
         '"/>'
-        '<circle cx="3.5" cy="7.5" r="2.3" fill="currentColor" stroke="none"/>'
-        '<circle cx="3.5" cy="16.5" r="2.3" fill="currentColor" stroke="none"/>'
-        '<circle cx="12" cy="3.5" r="2.3" fill="currentColor" stroke="none"/>'
-        '<circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/>'
-        '<circle cx="12" cy="20.5" r="2.3" fill="currentColor" stroke="none"/>'
-        '<circle cx="20.5" cy="7.5" r="2.3" fill="currentColor" stroke="none"/>'
-        '<circle cx="20.5" cy="16.5" r="2.3" fill="currentColor" stroke="none"/>'
+        '<circle cx="11" cy="12.5" r="3.1" fill="currentColor" stroke="none"/>'
+        '<circle cx="3.5" cy="5.5" r="1.9" fill="currentColor" stroke="none"/>'
+        '<circle cx="4" cy="18" r="2.2" fill="currentColor" stroke="none"/>'
+        '<circle cx="16" cy="3.5" r="1.7" fill="currentColor" stroke="none"/>'
+        '<circle cx="20.5" cy="11" r="2.4" fill="currentColor" stroke="none"/>'
+        '<circle cx="16.5" cy="20.5" r="1.8" fill="currentColor" stroke="none"/>'
         "</svg>"
     ),
     "waves": (
