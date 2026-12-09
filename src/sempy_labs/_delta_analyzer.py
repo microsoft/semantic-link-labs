@@ -23,6 +23,7 @@ from sempy_labs._helper_functions import (
     _get_delta_table,
 )
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 from sempy_labs.lakehouse._get_lakehouse_tables import get_lakehouse_tables
 from sempy_labs.lakehouse._lakehouse import (
     lakehouse_attached,
@@ -41,6 +42,9 @@ from sempy_labs._ui_components import (
     render_header_html as _ui_render_header_html,
     render_attribution_html as _ui_render_attribution_html,
     theme_toggle_script as _ui_theme_toggle_script,
+    tool_info_js as _ui_tool_info_js,
+    tool_info_script as _ui_tool_info_script,
+    scale_font_sizes as _ui_scale_font_sizes,
     fullscreen_css as _ui_fullscreen_css,
     ProgressBar as _ProgressBar,
     SEARCH_SELECT_CSS as _UI_SEARCH_SELECT_CSS,
@@ -515,6 +519,7 @@ def _build_delta_analyzer_html(
     root_selector = f".da-{uid}-root"
     theme_btn_id = f"da-theme-{uid}"
     fullscreen_btn_id = f"da-fullscreen-{uid}"
+    info_btn_id = f"da-info-{uid}"
     fullscreen_class = "da-fullscreen"
 
     _skip_cols = {
@@ -751,6 +756,7 @@ def _build_delta_analyzer_html(
         theme_btn_id=theme_btn_id,
         dark_mode=dark_mode,
         fullscreen_btn_id=fullscreen_btn_id,
+        info_btn_id=info_btn_id,
         picker_btn_id=(f"da-picker-{uid}" if show_picker_button else None),
         title_icon=_UI_ICONS["delta_stats"],
     )
@@ -1276,7 +1282,13 @@ def _build_delta_analyzer_html(
         dark_class="da-dark",
     )
 
-    return full_html + theme_script
+    info_script = _ui_tool_info_script(info_btn_id, root_selector, "delta_analyzer")
+
+    # Shown through the content_html trait rather than display_widget; only the
+    # styles are scaled, not the table data.
+    style_end = full_html.find("</style>")
+    full_html = _ui_scale_font_sizes(full_html[:style_end]) + full_html[style_end:]
+    return full_html + theme_script + info_script
 
 
 def _list_delta_picker_workspaces(
@@ -1410,7 +1422,8 @@ __SEARCH_CSS__
 
 
 _DA_PICKER_JS = (
-    _UI_SEARCH_SELECT_JS
+    _ui_tool_info_js("delta_analyzer")
+    + _UI_SEARCH_SELECT_JS
     + "\n"
     + _ui_fullscreen_setup_js("sllsDaSetupFullscreen")
     + r"""
@@ -1427,7 +1440,7 @@ function render({ model, el }) {
     const spacer = document.createElement("div"); spacer.className = "sl-head-spacer";
     const fullscreenBtn = document.createElement("button"); fullscreenBtn.type = "button"; fullscreenBtn.className = "sl-theme-btn";
     const themeBtn = document.createElement("button"); themeBtn.type = "button"; themeBtn.className = "sl-theme-btn";
-    header.append(titleIcon, titleWrap, spacer, fullscreenBtn, themeBtn); shellHeader.appendChild(header);
+    header.append(titleIcon, titleWrap, spacer, sllsFontSizeButton(root), sllsToolInfoButton(root, SLLS_TOOL_INFO), fullscreenBtn, themeBtn); shellHeader.appendChild(header);
     function renderTheme() {
         const dark = root.classList.contains("slls-da-dark");
         themeBtn.innerHTML = dark ? `__SUN_ICON__` : `__MOON_ICON__`;
@@ -1537,6 +1550,7 @@ export default { render };
 )
 
 
+@silent_ui
 def _visualize_delta_analyzer(
     initial_dataframes: Optional[Dict[str, pd.DataFrame]],
     table_name: Optional[str],
@@ -1565,8 +1579,6 @@ def _visualize_delta_analyzer(
             "The Delta Analyzer visualization requires 'anywidget'. "
             "Install it with: pip install anywidget"
         ) from exc
-
-    from IPython.display import display
 
     initial_workspace_id = ""
     initial_lakehouse_id = ""
@@ -1696,7 +1708,7 @@ def _visualize_delta_analyzer(
     widget.observe(_on_workspace, names="select_workspace_trigger")
     widget.observe(_on_lakehouse, names="select_lakehouse_trigger")
     widget.observe(_on_run, names="run_analysis_trigger")
-    display(widget)
+    display_widget(widget)
 
 
 @log

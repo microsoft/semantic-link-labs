@@ -19,6 +19,7 @@ from sempy_labs._helper_functions import (
 from sempy_labs.lakehouse._get_lakehouse_tables import get_lakehouse_tables
 from typing import Optional, Literal
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 import sempy_labs._icons as icons
 from pathlib import Path
 from uuid import UUID
@@ -37,6 +38,8 @@ from sempy_labs._ui_components import (
     theme_toggle_script as _ui_theme_toggle_script,
     fullscreen_css as _ui_fullscreen_css,
     fullscreen_toggle_script as _ui_fullscreen_toggle_script,
+    tool_info_script as _ui_tool_info_script,
+    scale_font_sizes as _ui_scale_font_sizes,
     list_picker_datasets as _list_picker_datasets,
     list_picker_workspaces as _list_picker_workspaces,
     SEARCH_SELECT_CSS as _UI_SEARCH_SELECT_CSS,
@@ -2022,6 +2025,7 @@ def _show_vertipaq_picker(
     )
 
 
+@silent_ui
 def visualize_vertipaq(
     dataframes,
     dataset_name,
@@ -2078,6 +2082,7 @@ def visualize_vertipaq(
     root_selector = f".vpx-{uid}"
     theme_btn_id = f"vpx-theme-{uid}"
     fullscreen_btn_id = f"vpx-fs-{uid}"
+    info_btn_id = f"vpx-info-{uid}"
     picker_btn_id = f"vpx-picker-{uid}"
     # The workspace / semantic model picker re-runs the analysis in Python, so
     # it is only available on the interactive (anywidget) render, which in turn
@@ -3139,6 +3144,7 @@ def visualize_vertipaq(
         theme_btn_id=theme_btn_id,
         dark_mode=dark_mode,
         fullscreen_btn_id=fullscreen_btn_id,
+        info_btn_id=info_btn_id,
         title_icon=_UI_ICONS["vertipaq"],
         # The picker calls back into Python to re-run the analysis, so it is
         # only offered on the interactive (anywidget) render. It sits directly
@@ -3763,15 +3769,18 @@ def visualize_vertipaq(
         fullscreen_class="vpx-fs",
     )
 
-    static_html = styles + "\n".join(html_parts)
-    static_scripts = script + theme_script + fullscreen_script
+    # Re-rendered through the html_content trait rather than display_widget.
+    static_html = _ui_scale_font_sizes(styles) + "\n".join(html_parts)
+    info_script = _ui_tool_info_script(info_btn_id, root_selector, "vertipaq_analyzer")
+
+    static_scripts = script + theme_script + fullscreen_script + info_script
 
     # Raw JS (without the <script> wrappers) so the frontend can execute it via
     # a dynamically created <script> element (innerHTML-injected scripts do not
     # run).
     raw_static_js = "\n".join(
         s.replace("<script>", "").replace("</script>", "")
-        for s in (script, theme_script, fullscreen_script)
+        for s in (script, theme_script, fullscreen_script, info_script)
     )
 
     # Re-render in place (the workspace / semantic model picker switched the
@@ -4115,7 +4124,7 @@ def visualize_vertipaq(
     # Keep a reference on the widget so the Python-side observer is not garbage
     # collected after this function returns. We intentionally do NOT return the
     # widget to avoid Jupyter auto-displaying it a second time after display().
-    display(widget)
+    display_widget(widget)
 
 
 @log

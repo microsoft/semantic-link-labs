@@ -11,6 +11,11 @@ This module centralizes:
   subtitle, and a light/dark theme toggle button) and the small bit of
   JavaScript that powers the theme toggle for static-HTML widgets.
 - Immediate, consistent press feedback for buttons in every interactive tool.
+- The tool info button and popup (purpose, features and use cases) which every
+  interactive tool and subtool shows: :data:`TOOL_INFO_JS`, :func:`tool_info`
+  and :func:`tool_info_script`. Its content lives in ``_app._TOOLS`` (launcher
+  tools) or ``sempy_labs._tool_info.TOOL_INFO`` (everything else) and must be
+  updated whenever a tool's features are added or changed.
 
 The components here are intentionally framework-agnostic: they return plain
 strings (HTML / CSS / JS) so they can be embedded in ``IPython.display.HTML``
@@ -18,7 +23,15 @@ output, an ``anywidget`` widget, or any other surface that renders raw HTML.
 """
 
 from typing import Dict, List, Optional, Sequence, Tuple
+import contextlib
+import functools
+import io
+import logging
+import os
+import re
+import sys
 import uuid
+import warnings
 
 # ---------------------------------------------------------------------------
 # Icons (monochrome SVGs that use currentColor)
@@ -254,6 +267,16 @@ ICONS: dict[str, str] = {
         '<path d="M2 4.25c0-.7.55-1.25 1.25-1.25h3l1.5 1.75h4.75c.7 0 '
         "1.25.55 1.25 1.25v6c0 .7-.55 1.25-1.25 1.25H3.25C2.55 13.25 2 "
         '12.7 2 12V4.25z"/></svg>'
+    ),
+    # A folder with an arrow going into it: move to a folder.
+    "folder_move": (
+        '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" '
+        'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" '
+        'stroke-linejoin="round" aria-hidden="true">'
+        '<path d="M2 4.25c0-.7.55-1.25 1.25-1.25h3l1.5 1.75h4.75c.7 0 '
+        "1.25.55 1.25 1.25v6c0 .7-.55 1.25-1.25 1.25H3.25C2.55 13.25 2 "
+        '12.7 2 12V4.25z"/>'
+        '<path d="M5.5 9h5M8.75 7.25 10.5 9l-1.75 1.75"/></svg>'
     ),
     "level": (
         '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" '
@@ -620,6 +643,13 @@ ICONS: dict[str, str] = {
         '<path d="M10.2 10.2L13.5 13.5"/>'
         '<path d="M5.4 7h3.2"/></svg>'
     ),
+    "text_size": (
+        '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" '
+        'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
+        'stroke-linejoin="round" aria-hidden="true">'
+        '<path d="M1.5 13L5.5 3l4 10M2.9 9.5h5.2"/>'
+        '<path d="M10.5 13l2.25-5.5L15 13M11.3 11h2.9"/></svg>'
+    ),
     "close": (
         '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" '
         'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
@@ -982,6 +1012,16 @@ ICONS: dict[str, str] = {
         '<path d="M6 13h12"/>'
         '<path d="M6 17h12"/></svg>'
     ),
+    # The warehouse's house with water (waves) inside: a lakehouse.
+    "lakehouse": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 '
+        '1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8z"/>'
+        '<path d="M5.5 12c1.1 1 2.4 1 3.5 0s2.4-1 3.5 0 2.4 1 3.5 0 2.4-1 3 0"/>'
+        '<path d="M5.5 16.5c1.1 1 2.4 1 3.5 0s2.4-1 3.5 0 2.4 1 3.5 0 2.4-1 3 0"/></svg>'
+    ),
     "file": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
         'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
@@ -1054,6 +1094,16 @@ ICONS: dict[str, str] = {
         'aria-hidden="true">'
         '<path d="M8 2v4"/><path d="M16 2v4"/>'
         '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>'
+    ),
+    # Incremental refresh: partitions growing over time, the newest one
+    # refreshed.
+    "incremental_refresh": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M3 21h11"/><path d="M5 21v-5"/><path d="M9 21v-8"/>'
+        '<path d="M13 21v-4"/>'
+        '<path d="M21 9a4.5 4.5 0 1 1-1.32-3.18"/><path d="M21 3v3h-3"/></svg>'
     ),
     "network": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
@@ -1139,6 +1189,48 @@ ICONS: dict[str, str] = {
         'a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>'
         '<path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>'
         '<path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>'
+    ),
+    # A cube drawn as a small network: three related nodes on its outline,
+    # joined to a central hub.
+    "semantic_model": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M19.62 9.85L19.62 15.8L14.47 18.78M9.53 18.78L4.38 15.8L4.38 9.85M6.85 5.57L12 2.6L17.15 5.58"/>'
+        '<path d="M9.36 9.88L6.85 8.42M14.64 9.88L17.15 8.43M12 14.45L12 17.35"/>'
+        '<circle cx="19.62" cy="7" r="2.1"/>'
+        '<circle cx="12" cy="20.2" r="2.1"/>'
+        '<circle cx="4.38" cy="7" r="2.1"/>'
+        '<circle cx="12" cy="11.4" r="2.3" fill="currentColor" stroke="none"/></svg>'
+    ),
+    # A scalloped seal with a check mark: the Best Practice Analyzer.
+    "best_practice_analyzer": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M15.21 4.24A3.47 3.47 0 0 1 19.76 8.79A3.47 3.47 0 0 1 19.76 15.21'
+        "A3.47 3.47 0 0 1 15.21 19.76A3.47 3.47 0 0 1 8.79 19.76A3.47 3.47 0 0 1 4.24 15.21"
+        'A3.47 3.47 0 0 1 4.24 8.79A3.47 3.47 0 0 1 8.79 4.24A3.47 3.47 0 0 1 15.21 4.24Z"/>'
+        '<path d="m8.6 12.2 2.4 2.4 4.6-4.9"/></svg>'
+    ),
+    # An asymmetric network: an off-centre hub node linked to smaller nodes of
+    # varied sizes: the semantic layer a semantic view defines over the lakehouse.
+    "semantic_view": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="'
+        "M11 12.5L3.5 5.5M11 12.5L4 18M11 12.5L16 3.5"
+        "M11 12.5L20.5 11M11 12.5L16.5 20.5M3.5 5.5L16 3.5"
+        "M16 3.5L20.5 11M20.5 11L16.5 20.5M4 18L16.5 20.5"
+        '"/>'
+        '<circle cx="11" cy="12.5" r="3.1" fill="currentColor" stroke="none"/>'
+        '<circle cx="3.5" cy="5.5" r="1.9" fill="currentColor" stroke="none"/>'
+        '<circle cx="4" cy="18" r="2.2" fill="currentColor" stroke="none"/>'
+        '<circle cx="16" cy="3.5" r="1.7" fill="currentColor" stroke="none"/>'
+        '<circle cx="20.5" cy="11" r="2.4" fill="currentColor" stroke="none"/>'
+        '<circle cx="16.5" cy="20.5" r="1.8" fill="currentColor" stroke="none"/>'
+        "</svg>"
     ),
     "waves": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
@@ -1440,6 +1532,7 @@ LIGHT_THEME_VARS: str = """\
 --ui-danger-text: #b91c1c;
 --ui-warning-bg: #fef3c7;
 --ui-warning-text: #92400e;
+--ui-warning: #d97706;
 --ui-shadow-sm: 0 1px 3px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.06);
 --ui-shadow-md: 0 4px 14px rgba(0,0,0,0.08), 0 2px 6px rgba(0,0,0,0.04);
 --ui-shadow-lg: 0 12px 40px rgba(0,0,0,0.12), 0 4px 12px rgba(0,0,0,0.06);
@@ -1469,6 +1562,7 @@ DARK_THEME_VARS: str = """\
 --ui-danger-text: #fca5a5;
 --ui-warning-bg: rgba(250, 204, 21, 0.22);
 --ui-warning-text: #fde047;
+--ui-warning: #f59e0b;
 --ui-shadow-sm: 0 1px 3px rgba(0,0,0,0.3), 0 1px 2px rgba(0,0,0,0.4);
 --ui-shadow-md: 0 4px 14px rgba(0,0,0,0.4), 0 2px 6px rgba(0,0,0,0.3);
 --ui-shadow-lg: 0 12px 40px rgba(0,0,0,0.5), 0 4px 12px rgba(0,0,0,0.3);
@@ -1542,6 +1636,12 @@ SEARCH_SELECT_CSS: str = """\
 .slls-ss-opt:hover, .slls-ss-opt.slls-ss-active { background: var(--ui-surface-2); }
 .slls-ss-opt.slls-ss-selected { color: var(--ui-accent); font-weight: 500; }
 .slls-ss-branch { color: var(--ui-text-tertiary); margin-right: 6px; font-weight: 400; }
+.slls-ss-opticon { display: inline-flex; flex-shrink: 0; margin-left: 6px; vertical-align: -2px; color: var(--ui-text-tertiary); }
+.slls-ss-opticon:empty { display: none; }
+.slls-ss-opticon svg { display: block; width: 13px; height: 13px; }
+.slls-ss-btn > .slls-ss-opticon { margin-left: -2px; vertical-align: 0; }
+.slls-ss-btn.slls-ss-has-icon .slls-ss-value { flex: 0 1 auto; }
+.slls-ss-btn.slls-ss-has-icon .slls-ss-caret { margin-left: auto; }
 .slls-ss-empty { padding: 9px 10px; font-size: 12.5px; color: var(--ui-text-tertiary); }
 """
 
@@ -1553,7 +1653,9 @@ SEARCH_SELECT_CSS: str = """\
 # ``setEmptyLabel(text)`` and ``setDisabled(flag)``. Items are
 # ``{value, label}``; for a hierarchy, an item's ``depth`` (> 0) indents it
 # under the item before it, showing its ``short`` label (the full ``label`` is
-# shown when filtering and on the button).
+# shown when filtering and on the button). An item's optional ``icon`` (SVG
+# markup, e.g. ``ICONS["link"]`` for a shortcut) follows its label, with
+# ``iconTitle`` as its tooltip.
 SEARCH_SELECT_JS: str = """\
 const __sllsSsOpen = new Set();
 document.addEventListener("click", () => { for (const close of __sllsSsOpen) close(); });
@@ -1576,6 +1678,9 @@ function createSearchSelect(config) {
     const valueLabel = document.createElement("span");
     valueLabel.className = "slls-ss-value";
     btn.appendChild(valueLabel);
+    const valueIcon = document.createElement("span");
+    valueIcon.className = "slls-ss-opticon";
+    btn.appendChild(valueIcon);
     const caret = document.createElement("span");
     caret.className = "slls-ss-caret";
     caret.innerHTML = `__SLLS_SS_CARET__`;
@@ -1634,11 +1739,17 @@ function createSearchSelect(config) {
     __sllsSsOpen.add(close);
 
     function selectedOption() { return options.find((o) => o.value === value) || null; }
+    function setIcon(node, option) {
+        node.innerHTML = option && option.icon ? option.icon : "";
+        node.title = option && option.icon ? (option.iconTitle || "") : "";
+    }
     function renderValue() {
         const option = selectedOption();
         valueLabel.textContent = option ? option.label : (options.length === 0 ? emptyLabel : placeholder);
         valueLabel.classList.toggle("slls-ss-placeholder", !option);
         valueLabel.title = option ? option.label : "";
+        setIcon(valueIcon, option);
+        btn.classList.toggle("slls-ss-has-icon", !!(option && option.icon));
         btn.disabled = disabled || options.length === 0;
     }
     function setActive(index) {
@@ -1684,7 +1795,13 @@ function createSearchSelect(config) {
                 branch.textContent = "\\u2514";
                 row.append(branch, document.createTextNode(option.short || option.label));
             } else row.textContent = option.label;
-            row.title = option.label;
+            if (option.icon) {
+                const icon = document.createElement("span");
+                icon.className = "slls-ss-opticon";
+                setIcon(icon, option);
+                row.appendChild(icon);
+            }
+            row.title = option.label + (option.icon && option.iconTitle ? ` (${option.iconTitle})` : "");
             row.addEventListener("click", () => commit(option));
             list.appendChild(row);
         }
@@ -1776,6 +1893,283 @@ def run_widget_task(target, args: Sequence = ()):
 
     target(*args)
     return None
+
+
+# ---------------------------------------------------------------------------
+# Keeping the notebook output clean
+# ---------------------------------------------------------------------------
+# Anything a widget's Python side prints (prints, warnings, log records, native
+# output) is appended to the notebook cell: it shows above or below the UI and,
+# since it is saved with the notebook, grows the notebook towards its size limit.
+_logger = logging.getLogger(__name__)
+
+
+class _Discard(io.TextIOBase):
+    def writable(self) -> bool:
+        return True
+
+    def write(self, s) -> int:
+        return len(s)
+
+
+class _MuteFilter(logging.Filter):
+    def filter(self, record) -> bool:
+        return False
+
+
+class _CommNoiseFilter(logging.Filter):
+    def filter(self, record) -> bool:
+        return not str(getattr(record, "msg", "")).startswith("No such comm")
+
+
+_MUTE_FILTER = _MuteFilter()
+_COMM_NOISE_FILTER = _CommNoiseFilter()
+_silence_depth = 0
+
+
+def silence_comm_warnings() -> None:
+    """Stops the kernel's "No such comm: ..." warnings from reaching the notebook.
+
+    The kernel logs one whenever the browser messages a widget the kernel no
+    longer knows (e.g. an old output after the cell ran again or the session
+    restarted). The warnings are harmless, but they are printed into the cell.
+    """
+
+    loggers = [logging.getLogger("Comm")]
+    try:
+        from IPython import get_ipython
+
+        kernel = getattr(get_ipython(), "kernel", None)
+        # Older ipykernel versions log them on the kernel's own logger.
+        for owner in (kernel, getattr(kernel, "comm_manager", None)):
+            log = getattr(owner, "log", None)
+            log = getattr(log, "logger", log)
+            if isinstance(log, logging.Logger):
+                loggers.append(log)
+    except Exception:
+        pass
+    for logger in loggers:
+        logger.addFilter(_COMM_NOISE_FILTER)
+
+
+def _notebook_log_handlers(streams) -> List[logging.Handler]:
+    """Returns the logging handlers which write into the notebook output."""
+
+    loggers = [logging.getLogger()] + [
+        logger
+        for logger in list(logging.Logger.manager.loggerDict.values())
+        if isinstance(logger, logging.Logger)
+    ]
+    found: Dict[int, logging.Handler] = {}
+    for logger in loggers:
+        for handler in list(logger.handlers):
+            stream = getattr(handler, "stream", None)
+            if isinstance(handler, logging.StreamHandler) and (
+                any(stream is s for s in streams)
+                or type(stream).__name__ == "OutStream"
+            ):
+                found[id(handler)] = handler
+    return list(found.values())
+
+
+@contextlib.contextmanager
+def _muted_native_output():
+    """Points file descriptors 1 and 2 at the null device (e.g. .NET output)."""
+
+    saved = []
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        yield
+        return
+    try:
+        for fd in (1, 2):
+            try:
+                copy = os.dup(fd)
+            except OSError:
+                continue
+            saved.append((fd, copy))
+            try:
+                os.dup2(devnull, fd)
+            except OSError:
+                pass
+        yield
+    finally:
+        for fd, copy in saved:
+            try:
+                os.dup2(copy, fd)
+            except OSError:
+                pass
+            os.close(copy)
+        os.close(devnull)
+
+
+@contextlib.contextmanager
+def silence_output():
+    """Discards everything that would be printed into the notebook output.
+
+    Covers ``print`` / ``sys.stdout`` / ``sys.stderr``, warnings, log records
+    written to the notebook, and native (file descriptor level) output. Rich
+    output (``IPython.display.display``) is not affected, so a widget can still
+    be displayed inside. Nested uses are free.
+    """
+
+    global _silence_depth
+    _silence_depth += 1
+    try:
+        if _silence_depth > 1:
+            yield
+            return
+        streams = tuple(
+            s
+            for s in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__)
+            if s is not None
+        )
+        handlers = _notebook_log_handlers(streams)
+        for handler in handlers:
+            handler.addFilter(_MUTE_FILTER)
+        try:
+            for stream in streams:
+                try:
+                    stream.flush()
+                except Exception:
+                    pass
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(contextlib.redirect_stdout(_Discard()))
+                stack.enter_context(contextlib.redirect_stderr(_Discard()))
+                stack.enter_context(warnings.catch_warnings())
+                warnings.simplefilter("ignore")
+                stack.enter_context(_muted_native_output())
+                yield
+        finally:
+            for handler in handlers:
+                handler.removeFilter(_MUTE_FILTER)
+    finally:
+        _silence_depth -= 1
+
+
+def silent_ui(func):
+    """Decorator for a function which displays an interactive UI.
+
+    The function runs inside :func:`silence_output`, so the UI is the only
+    thing it adds to the notebook output.
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        silence_comm_warnings()
+        with silence_output():
+            return func(*args, **kwargs)
+
+    return wrapper
+
+
+def _silence_widget_messages(widget) -> None:
+    """Runs the widget's (and its children's) message handling silently."""
+
+    for child in getattr(widget, "children", None) or ():
+        _silence_widget_messages(child)
+    comm = getattr(widget, "comm", None)
+    handle = getattr(widget, "_handle_msg", None)
+    if comm is None or handle is None or not hasattr(comm, "on_msg"):
+        return
+
+    def _on_msg(msg):
+        with silence_output():
+            try:
+                handle(msg)
+            except Exception:
+                # The kernel would print the traceback into the cell.
+                _logger.debug("Unhandled error in a widget callback.", exc_info=True)
+
+    comm.on_msg(_on_msg)
+
+
+def _scale_widget_font_sizes(widget) -> None:
+    """Applies :func:`scale_font_sizes` to an anywidget's CSS and JS, and to
+    those of any widgets it contains."""
+
+    has_trait = getattr(widget, "has_trait", None)
+    for name in ("_css", "_esm"):
+        value = getattr(widget, name, None)
+        if isinstance(value, str) and has_trait is not None and has_trait(name):
+            scaled = scale_font_sizes(value)
+            if scaled != value:
+                setattr(widget, name, scaled)
+    for child in getattr(widget, "children", None) or ():
+        _scale_widget_font_sizes(child)
+
+
+def display_widget(widget) -> None:
+    """Displays an interactive UI widget without any other notebook output.
+
+    Everything the widget's callbacks print (see :func:`silence_output`) is
+    discarded, as are the kernel's "No such comm" warnings, which would
+    otherwise be appended to the cell for as long as the session runs. The
+    font sizes in its CSS and JS follow the text-size setting (see
+    :func:`scale_font_sizes`).
+
+    Parameters
+    ----------
+    widget : ipywidgets.Widget
+        The widget to display.
+    """
+    from IPython.display import display
+
+    silence_comm_warnings()
+    _silence_widget_messages(widget)
+    _scale_widget_font_sizes(widget)
+    display(widget)
+
+
+# Fabric times a notebook session out from the Livy endpoint on the session's
+# own host: the Livy server (PySpark) or the Jupyter proxy's Livy-compatible API
+# (Python notebooks). Only statements submitted through it and its reset-timeout
+# call count as activity; kernel/widget traffic doesn't. The native API of the
+# Python notebook proxy is the fallback.
+_FABRIC_SESSION_APIS = (
+    ("http://127.0.0.1:8998", "/sessions"),
+    ("http://127.0.0.1:8000", "/api/sessions"),
+)
+
+
+def reset_fabric_session_timeout() -> int:
+    """Resets the idle timeout of the notebook's Fabric session(s).
+
+    Work started from a widget does not count as notebook activity, so a long
+    widget action must call this periodically to keep the session alive.
+
+    Returns
+    -------
+    int
+        The number of sessions reset (0 outside a Fabric notebook).
+    """
+
+    import json
+    import urllib.request
+
+    def _call(method: str, url: str) -> bytes:
+        req = urllib.request.Request(url, method=method)
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.read()
+
+    for base, path in _FABRIC_SESSION_APIS:
+        try:
+            sessions = json.loads(_call("GET", base + path) or b"{}")
+        except Exception:
+            continue
+        reset = 0
+        for session in (sessions or {}).get("sessions") or []:
+            if not isinstance(session, dict) or session.get("id") is None:
+                continue
+            try:
+                _call("PUT", f"{base}{path}/{session['id']}/reset-timeout")
+                reset += 1
+            except Exception:
+                pass
+        if reset:
+            return reset
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -2151,6 +2545,50 @@ HEADER_CSS: str = """\
 /* Add sl-spinning while a reload is in flight. */
 .sl-reload-btn.sl-spinning svg { animation: sl-spin 0.8s linear infinite; }
 @keyframes sl-spin { to { transform: rotate(360deg); } }
+.sl-info-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: 50%;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font: inherit;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease,
+        color 120ms ease, transform 80ms ease;
+}
+.sl-info-btn svg { display: block; width: 18px; height: 18px; }
+.sl-info-btn:hover { border-color: var(--ui-accent); color: var(--ui-accent); }
+.sl-info-btn:active { transform: scale(0.95); }
+.sl-font-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: 50%;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font: inherit;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease,
+        color 120ms ease, transform 80ms ease;
+}
+.sl-font-btn svg { display: block; width: 18px; height: 18px; }
+.sl-font-btn:hover { border-color: var(--ui-accent); color: var(--ui-accent); }
+.sl-font-btn:active { transform: scale(0.95); }
 """
 
 
@@ -2256,6 +2694,7 @@ def render_header_html(
     picker_btn_id: Optional[str] = None,
     title_icon: Optional[str] = None,
     extra_buttons: Optional[List[Dict[str, str]]] = None,
+    info_btn_id: Optional[str] = None,
 ) -> str:
     """Render the standard widget header as HTML.
 
@@ -2292,6 +2731,13 @@ def render_header_html(
         optional ``cls`` appended to the button's classes and an optional
         ``base`` class (defaults to ``"sl-theme-btn"``; use
         ``"sl-change-btn"`` for a change model/workspace control).
+    info_btn_id : str, default=None
+        If provided, includes the tool's info button (see :func:`tool_info`)
+        with this DOM id, placed before the full-screen and theme buttons.
+        Pair with :func:`tool_info_script` to wire up behavior. Every tool
+        must have one. The text-size button (see :data:`FONT_SIZE_JS`) is
+        rendered alongside it, immediately before it, and is wired by the same
+        script.
 
     Returns
     -------
@@ -2335,8 +2781,16 @@ def render_header_html(
             f'title="{label}" aria-label="{label}">{btn.get("icon", "")}</button>'
         )
 
-    # Pushes the full-screen / theme buttons to the right edge.
+    # Pushes the info / full-screen / theme buttons to the right edge.
     parts.append('<div class="sl-head-spacer"></div>')
+
+    if info_btn_id:
+        parts.append(font_size_button_html())
+        parts.append(
+            f'<button type="button" class="sl-info-btn" id="{info_btn_id}" '
+            f'title="About this tool" aria-label="About this tool">'
+            f'{ICONS["info"]}</button>'
+        )
 
     if fullscreen_btn_id:
         fs_icon = ICONS["fullscreen"]
@@ -2801,6 +3255,7 @@ def display_html_widget(html: str, fallback: bool = True) -> None:
     """
     from IPython.display import display
 
+    html = scale_font_sizes(html)
     try:
         import anywidget
         import traitlets
@@ -2816,7 +3271,7 @@ def display_html_widget(html: str, fallback: bool = True) -> None:
         _esm = _HTML_WIDGET_ESM
         html = traitlets.Unicode("").tag(sync=True)
 
-    display(_HtmlWidget(html=html))
+    display_widget(_HtmlWidget(html=html))
 
 
 # ---------------------------------------------------------------------------
@@ -2894,6 +3349,449 @@ def render_attribution_html(
             )
     body = " &bull; ".join(parts)
     return f'<div class="sl-attribution">{body}</div>'
+
+
+# ---------------------------------------------------------------------------
+# Text size (regular / larger)
+# ---------------------------------------------------------------------------
+# Every interactive tool has a text-size header button (ICONS["text_size"], the
+# ``sl-font-btn`` header control) switching between the regular text size and
+# a slightly larger one. The choice is shared by every tool on the page and
+# kept across sessions (localStorage).
+#
+# The larger size sets ``--ui-font-scale`` on the tool's root, and every
+# ``font-size: <n>px`` (and ``font: ... <n>px``) in a tool's CSS and JS is
+# rewritten to ``calc(<n>px * var(--ui-font-scale, 1))`` by
+# :func:`scale_font_sizes`. :func:`display_widget` and
+# :func:`display_html_widget` apply it, so tools declare plain px sizes.
+FONT_SCALE_LARGE: float = 1.125
+
+_FONT_SIZE_RE = re.compile(r"(font-size\s*:\s*)(\d*\.?\d+)px")
+_FONT_SHORTHAND_RE = re.compile(
+    r"(\bfont\s*:\s*(?:(?:normal|italic|oblique|small-caps|bold|bolder|lighter|\d{3})\s+)*)"
+    r"(\d*\.?\d+)px"
+)
+
+
+def scale_font_sizes(text: str) -> str:
+    """Make the px font sizes in a tool's CSS (or JS) follow the text-size setting.
+
+    Every ``font-size: <n>px`` and ``font: ... <n>px`` declaration becomes
+    ``calc(<n>px * var(--ui-font-scale, 1))``, so the sizes stay as they are
+    until the larger text size sets ``--ui-font-scale`` on the tool's root.
+    Applying it again changes nothing.
+
+    Parameters
+    ----------
+    text : str
+        CSS, HTML with ``<style>`` blocks, or a JS module containing CSS.
+
+    Returns
+    -------
+    str
+        The text with its px font sizes scalable.
+    """
+
+    if not text or "font" not in text:
+        return text
+
+    def _scaled(match: "re.Match[str]") -> str:
+        return f"{match.group(1)}calc({match.group(2)}px * var(--ui-font-scale, 1))"
+
+    return _FONT_SHORTHAND_RE.sub(_scaled, _FONT_SIZE_RE.sub(_scaled, text))
+
+
+FONT_SIZE_JS: str = r"""
+const SLLS_FONT_ICON = `__SLLS_FONT_ICON__`;
+const SLLS_FONT_SCALE = __SLLS_FONT_SCALE__;
+// The larger-text preference: shared by every tool, kept across sessions.
+function sllsFontLarge() {
+    try {
+        const stored = window.localStorage.getItem("slls-font-size");
+        if (stored) return stored === "large";
+    } catch (e) {}
+    return window.__sllsFontLarge === true;
+}
+function sllsSetFontLarge(large) {
+    window.__sllsFontLarge = !!large;
+    try { window.localStorage.setItem("slls-font-size", large ? "large" : "regular"); } catch (e) {}
+    window.dispatchEvent(new CustomEvent("slls-font-size"));
+}
+function sllsFontLabel(large) { return large ? "Use regular text size" : "Use larger text"; }
+// The scale applied to `root`'s px font sizes (1 or SLLS_FONT_SCALE), e.g. for
+// sizing a diagram from measured text.
+function sllsFontScale(root) {
+    return parseFloat(getComputedStyle(root).getPropertyValue("--ui-font-scale")) || 1;
+}
+// The pressed look of every text-size button (whatever the tool's own button
+// classes), added to the document once.
+function sllsFontButtonStyle() {
+    if (document.querySelector("style[data-sl-font-style]")) return;
+    const style = document.createElement("style");
+    style.setAttribute("data-sl-font-style", "");
+    style.textContent = `[data-sl-font-toggle][aria-pressed="true"] {
+        border-color: var(--ui-accent, #0071e3) !important;
+        background: var(--ui-accent-soft, rgba(0, 113, 227, 0.12)) !important;
+        color: var(--ui-accent, #0071e3) !important;
+    }`;
+    (document.head || document.documentElement).appendChild(style);
+}
+function sllsSyncFontSize(root) {
+    const large = sllsFontLarge(), label = sllsFontLabel(large);
+    if (large) root.style.setProperty("--ui-font-scale", String(SLLS_FONT_SCALE));
+    else root.style.removeProperty("--ui-font-scale");
+    root.classList.toggle("sl-font-large", large);
+    for (const button of root.querySelectorAll("[data-sl-font-toggle]")) {
+        button.setAttribute("aria-pressed", String(large));
+        button.title = label;
+        button.setAttribute("aria-label", label);
+    }
+}
+// Applies the text size to `root` and keeps it in sync. Every element with a
+// data-sl-font-toggle attribute inside it toggles the size, including ones a
+// tool re-renders from templates. Listen for the window's "slls-font-size"
+// event to re-measure text after a change.
+function sllsApplyFontSize(root) {
+    if (!root) return;
+    sllsFontButtonStyle();
+    sllsSyncFontSize(root);
+    if (root.__sllsFontSize) return;
+    root.__sllsFontSize = true;
+    root.addEventListener("click", (event) => {
+        const button = event.target && event.target.closest ? event.target.closest("[data-sl-font-toggle]") : null;
+        if (!button || event.__sllsFontHandled) return;
+        event.__sllsFontHandled = true;
+        sllsSetFontLarge(!sllsFontLarge());
+    }, true);
+    window.addEventListener("slls-font-size", () => sllsSyncFontSize(root));
+    window.addEventListener("storage", (event) => { if (event.key === "slls-font-size") sllsSyncFontSize(root); });
+}
+// The standard text-size header button as markup (class sl-font-btn, styled by
+// HEADER_CSS; pass a tool's own button classes as `className` instead). Call
+// sllsApplyFontSize(root) once for the tool's root.
+function sllsFontSizeButtonHtml(className) {
+    const large = sllsFontLarge(), label = sllsFontLabel(large);
+    return `<button type="button" class="${className || "sl-font-btn"}" data-sl-font-toggle aria-pressed="${large}" title="${label}" aria-label="${label}">${SLLS_FONT_ICON}</button>`;
+}
+// The standard text-size header button as an element; applies the text size
+// to `root`.
+function sllsFontSizeButton(root, className) {
+    const holder = document.createElement("div");
+    holder.innerHTML = sllsFontSizeButtonHtml(className);
+    sllsApplyFontSize(root);
+    return holder.firstElementChild;
+}
+""".replace("__SLLS_FONT_ICON__", ICONS["text_size"]).replace(
+    "__SLLS_FONT_SCALE__", repr(FONT_SCALE_LARGE)
+)
+
+
+def font_size_button_html(class_name: str = "sl-font-btn") -> str:
+    """The text-size header button's markup for a static-HTML tool.
+
+    :func:`render_header_html` adds it next to the info button, and
+    :func:`tool_info_script` wires it.
+
+    Parameters
+    ----------
+    class_name : str, default="sl-font-btn"
+        The button's classes.
+
+    Returns
+    -------
+    str
+        The button's HTML.
+    """
+
+    label = "Use larger text"
+    return (
+        f'<button type="button" class="{class_name}" data-sl-font-toggle '
+        f'aria-pressed="false" title="{label}" aria-label="{label}">'
+        f'{ICONS["text_size"]}</button>'
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tool info (the "About this tool" button and popup)
+# ---------------------------------------------------------------------------
+# Every interactive tool and subtool has an info button (ICONS["info"], the
+# ``sl-info-btn`` header control) which opens a popup describing it: its
+# purpose, what it does and when to use it. The content has one source:
+#
+# - Tools in the app launcher: their ``_app._TOOLS`` entry ("name",
+#   "description", "does", "when"), which the launcher's cards also show.
+# - Everything else (subtools, e.g. the Semantic Explorer's Tools menu, and
+#   tools not in the launcher): ``sempy_labs._tool_info.TOOL_INFO``, in the
+#   same shape.
+#
+# Adding or changing a tool's features means updating that content in the
+# same change; tests/test_ui_tool_info.py checks every tool shows the button
+# and every subtool has content.
+TOOL_INFO_CSS: str = """\
+.sl-info-overlay {
+    position: absolute; inset: 0; z-index: 2147483000; display: flex;
+    align-items: center; justify-content: center; padding: 24px; box-sizing: border-box;
+    background: color-mix(in srgb, var(--sl-info-bg) 72%, transparent); backdrop-filter: blur(8px);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+        "Helvetica Neue", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+.sl-info-overlay .sl-info-dialog {
+    box-sizing: border-box; width: min(600px, 100%); max-height: 100%; overflow: auto;
+    margin: 0; padding: 20px 22px 22px; border: 1px solid var(--sl-info-border);
+    border-radius: 12px; background: var(--sl-info-bg); color: var(--sl-info-text);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18); text-align: left;
+}
+.sl-info-overlay .sl-info-dialog:focus { outline: none; }
+.sl-info-overlay .sl-info-head { display: flex; align-items: flex-start; gap: 12px; }
+.sl-info-overlay .sl-info-badge {
+    display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 8px;
+    background: color-mix(in srgb, var(--sl-info-accent) 14%, transparent); color: var(--sl-info-accent);
+}
+.sl-info-overlay .sl-info-badge svg { display: block; width: 17px; height: 17px; }
+.sl-info-overlay .sl-info-name {
+    flex: 1 1 auto; min-width: 0; margin: 4px 0 0; padding: 0; border: none;
+    color: var(--sl-info-text); font-size: 16px; font-weight: 600; line-height: 1.3;
+}
+.sl-info-overlay .sl-info-close {
+    display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+    width: 30px; height: 30px; margin: 0; padding: 0; border: 1px solid var(--sl-info-border);
+    border-radius: 50%; background: transparent; color: var(--sl-info-text); cursor: pointer;
+}
+.sl-info-overlay .sl-info-close svg { display: block; width: 15px; height: 15px; }
+.sl-info-overlay .sl-info-close:hover { border-color: var(--sl-info-accent); color: var(--sl-info-accent); }
+.sl-info-overlay .sl-info-summary {
+    margin: 12px 0 0; padding: 0; color: var(--sl-info-text-secondary); font-size: 13.5px; line-height: 1.5;
+}
+.sl-info-overlay .sl-info-section {
+    margin: 18px 0 6px; color: var(--sl-info-text-tertiary); font-size: 11px; font-weight: 600;
+    letter-spacing: 0.05em; text-transform: uppercase;
+}
+.sl-info-overlay .sl-info-list {
+    margin: 0; padding: 0 0 0 18px; color: var(--sl-info-text); font-size: 13px; line-height: 1.5;
+    list-style: disc;
+}
+.sl-info-overlay .sl-info-list li { margin: 4px 0; padding: 0; }
+.sl-info-overlay .sl-info-list li::marker { color: var(--sl-info-accent); }
+"""
+
+# Includes FONT_SIZE_JS: every tool shows its text-size button beside the info
+# button.
+TOOL_INFO_JS: str = FONT_SIZE_JS + (
+    r"""
+const SLLS_INFO_ICON = `__SLLS_INFO_ICON__`;
+// The popup's colors: the tool's --ui-* theme tokens where it defines them,
+// else a light or dark palette matching the tool's background.
+function sllsInfoPalette(root) {
+    const style = getComputedStyle(root);
+    const token = (name) => style.getPropertyValue(name).trim();
+    let background = "";
+    for (let node = root; node && node.nodeType === 1; node = node.parentElement) {
+        const color = getComputedStyle(node).backgroundColor;
+        if (color && color !== "transparent" && !/^rgba\([^)]*,\s*0\)$/.test(color)) { background = color; break; }
+    }
+    const rgb = (background.match(/[\d.]+/g) || []).map(Number);
+    const dark = rgb.length >= 3 && (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 < 0.5;
+    const fallback = dark
+        ? { bg: "#1c1c1f", text: "#f5f5f7", secondary: "#b8b8bf", tertiary: "#8e8e94", border: "rgba(255, 255, 255, 0.16)", accent: "#0A84FF" }
+        : { bg: "#ffffff", text: "#1d1d1f", secondary: "#6e6e73", tertiary: "#86868b", border: "rgba(0, 0, 0, 0.14)", accent: "#0071e3" };
+    return {
+        "--sl-info-bg": token("--ui-bg-solid") || token("--ui-bg") || background || fallback.bg,
+        "--sl-info-text": token("--ui-text") || fallback.text,
+        "--sl-info-text-secondary": token("--ui-text-secondary") || fallback.secondary,
+        "--sl-info-text-tertiary": token("--ui-text-tertiary") || fallback.tertiary,
+        "--sl-info-border": token("--ui-border-strong") || fallback.border,
+        "--sl-info-accent": token("--ui-accent") || fallback.accent,
+    };
+}
+// The tool's "About" popup inside `root`: { name, description, does, when }.
+function sllsShowToolInfo(root, info) {
+    if (!info) return null;
+    for (const old of root.querySelectorAll(":scope > .sl-info-overlay")) old.remove();
+    if (getComputedStyle(root).position === "static") root.style.position = "relative";
+    const el = (tag, cls, text) => {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    };
+    const overlay = el("div", "sl-info-overlay");
+    for (const [name, value] of Object.entries(sllsInfoPalette(root))) overlay.style.setProperty(name, value);
+    // Shown whatever a tool's own rules hide (e.g. "everything but the picker").
+    overlay.style.setProperty("display", "flex", "important");
+    const css = el("style");
+    css.textContent = `__SLLS_TOOL_INFO_CSS__`;
+    const dialog = el("div", "sl-info-dialog");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-label", "About " + (info.name || "this tool"));
+    dialog.tabIndex = -1;
+    const head = el("div", "sl-info-head");
+    const badge = el("span", "sl-info-badge");
+    badge.innerHTML = SLLS_INFO_ICON;
+    const close = el("button", "sl-info-close");
+    close.type = "button";
+    close.title = "Close";
+    close.setAttribute("aria-label", "Close");
+    close.innerHTML = `__SLLS_CLOSE_ICON__`;
+    head.append(badge, el("h2", "sl-info-name", info.name || ""), close);
+    dialog.appendChild(head);
+    if (info.description) dialog.appendChild(el("p", "sl-info-summary", info.description));
+    for (const [title, items] of [["What it does", info.does], ["When to use it", info.when]]) {
+        if (!items || !items.length) continue;
+        dialog.appendChild(el("div", "sl-info-section", title));
+        const list = el("ul", "sl-info-list");
+        for (const item of items) list.appendChild(el("li", "", item));
+        dialog.appendChild(list);
+    }
+    overlay.append(css, dialog);
+    const onKey = (event) => {
+        if (event.key !== "Escape" || !overlay.isConnected) return;
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        hide();
+    };
+    const hide = () => {
+        overlay.remove();
+        document.removeEventListener("keydown", onKey, true);
+    };
+    close.addEventListener("click", hide);
+    overlay.addEventListener("click", (event) => { if (event.target === overlay) hide(); });
+    // Clicks stay in the widget (notebooks otherwise scroll to the cell).
+    for (const type of ["mousedown", "pointerdown", "focusin"]) overlay.addEventListener(type, (event) => event.stopPropagation());
+    document.addEventListener("keydown", onKey, true);
+    root.appendChild(overlay);
+    dialog.focus({ preventScroll: true });
+    return { close: hide };
+}
+// The standard info header button (class sl-info-btn, styled by HEADER_CSS;
+// pass a tool's own button classes as `className` instead) opening that popup.
+function sllsToolInfoButton(root, info, className) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className || "sl-info-btn";
+    button.title = "About this tool";
+    button.setAttribute("aria-label", "About this tool");
+    button.innerHTML = SLLS_INFO_ICON;
+    button.addEventListener("click", () => sllsShowToolInfo(root, info));
+    return button;
+}
+""".replace("__SLLS_INFO_ICON__", ICONS["info"])
+    .replace("__SLLS_CLOSE_ICON__", ICONS["close"])
+    .replace("__SLLS_TOOL_INFO_CSS__", TOOL_INFO_CSS)
+)
+
+
+def tool_info(key: str) -> Dict[str, object]:
+    """The content of a tool's or subtool's info popup.
+
+    Parameters
+    ----------
+    key : str
+        The tool's key in the app launcher (``_app._TOOLS``, e.g. ``"bpa"``) or
+        in ``sempy_labs._tool_info.TOOL_INFO`` (e.g. ``"direct_lake_manager"``
+        or ``"semantic_explorer.model.Vertipaq analyzer"`` for a subtool).
+
+    Returns
+    -------
+    dict
+        ``name``, ``description`` (its purpose), ``does`` (its features) and
+        ``when`` (its use cases); the lists as lists.
+    """
+
+    from sempy_labs._app import _TOOLS_BY_KEY
+    from sempy_labs._tool_info import TOOL_INFO
+
+    entry = _TOOLS_BY_KEY.get(key) or TOOL_INFO.get(key)
+    if entry is None:
+        raise KeyError(f"No tool info for {key!r}: add it to sempy_labs._tool_info.")
+    return {
+        "name": str(entry.get("name") or ""),
+        "description": str(entry.get("description") or ""),
+        "does": [str(item) for item in entry.get("does") or ()],
+        "when": [str(item) for item in entry.get("when") or ()],
+    }
+
+
+def tool_info_json(key: str) -> str:
+    """:func:`tool_info` as JSON, for substituting into a widget's JS module
+    (e.g. ``const TOOL_INFO = __SLLS_TOOL_INFO__;``)."""
+
+    import json
+
+    return json.dumps(tool_info(key), ensure_ascii=False)
+
+
+def subtool_info_json(prefix: str) -> str:
+    """The info of a tool's subtools as a JSON object keyed by what follows
+    ``prefix`` in their keys (e.g. ``"model.Vertipaq analyzer"`` for prefix
+    ``"semantic_explorer."``)."""
+
+    import json
+    from sempy_labs._tool_info import TOOL_INFO
+
+    return json.dumps(
+        {
+            key[len(prefix) :]: tool_info(key)
+            for key in TOOL_INFO
+            if key.startswith(prefix)
+        },
+        ensure_ascii=False,
+    )
+
+
+def tool_info_js(key: str) -> str:
+    """The JS a tool's module is prefixed with to show its info button:
+    :data:`TOOL_INFO_JS` and ``const SLLS_TOOL_INFO`` (its :func:`tool_info`).
+
+    In the module, add ``sllsFontSizeButton(root)`` and
+    ``sllsToolInfoButton(root, SLLS_TOOL_INFO)`` to the header, before the
+    full-screen and theme buttons (or render ``sllsFontSizeButtonHtml()`` and
+    call ``sllsApplyFontSize(root)``, and call
+    ``sllsShowToolInfo(root, SLLS_TOOL_INFO)`` from a header button the tool
+    renders itself with the ``sl-info-btn`` class). It also defines the
+    text-size helpers of :data:`FONT_SIZE_JS`.
+    """
+
+    return TOOL_INFO_JS + f"\nconst SLLS_TOOL_INFO = {tool_info_json(key)};\n"
+
+
+def tool_info_script(btn_id: str, root_selector: str, key: str) -> str:
+    """Return a ``<script>`` block wiring a static-HTML tool's info button.
+
+    Pair with ``render_header_html(..., info_btn_id=btn_id)``. The popup is
+    shown inside the element matched by ``root_selector``. It also wires the
+    text-size button ``render_header_html`` renders beside the info button.
+
+    Parameters
+    ----------
+    btn_id : str
+        The DOM id of the info button.
+    root_selector : str
+        A CSS selector for the widget's root element (e.g. ``".vpx-abc123"``).
+    key : str
+        The tool's key (see :func:`tool_info`).
+
+    Returns
+    -------
+    str
+        A ``<script>`` block ready to be inserted into the rendered HTML.
+    """
+
+    import json
+
+    return (
+        "\n<script>\n(function() {\n"
+        + TOOL_INFO_JS
+        + f"\nvar btn = document.getElementById({json.dumps(btn_id)});"
+        + f"\nvar root = document.querySelector({json.dumps(root_selector)});"
+        + "\nif (!btn || !root) return;"
+        + "\nsllsApplyFontSize(root);"
+        + f"\nvar info = {tool_info_json(key)};"
+        + "\nbtn.addEventListener('click', function() { sllsShowToolInfo(root, info); });"
+        + "\n})();\n</script>\n"
+    )
 
 
 # ---------------------------------------------------------------------------

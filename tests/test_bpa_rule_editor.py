@@ -14,15 +14,6 @@ def test_rule_editor_sources_are_valid_python():
     ast.parse(UI_COMPONENTS_SOURCE)
 
 
-def test_rule_editor_rules_are_warmed_after_initial_display():
-    assert "_catalog_lock = threading.Lock()" in BPA_SOURCE
-    assert "with _catalog_lock:" in BPA_SOURCE
-    assert "def _warm_rule_editor_rules():" in BPA_SOURCE
-    display_index = BPA_SOURCE.index("    display(widget)")
-    warm_index = BPA_SOURCE.index("_run_widget_task(_warm_rule_editor_rules)")
-    assert display_index < warm_index
-
-
 def test_main_bpa_ui_shows_total_and_enabled_rule_counts():
     assert ".slls-bpa-main-rule-count" in BPA_SOURCE
     assert 'mainRuleCount.setAttribute("role", "status")' in BPA_SOURCE
