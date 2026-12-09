@@ -2419,6 +2419,7 @@ def _base_api(
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/xml",
             "x-ms-version": "2025-05-05",
+            **(headers or {}),
         }
 
         response = requests.request(

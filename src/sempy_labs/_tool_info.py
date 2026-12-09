@@ -58,8 +58,8 @@ TOOL_INFO: dict = {
             "metrics between YAML files, with undo / redo; renames update the references to them.",
             "Format the DAX of every metric at once with DAX Formatter.",
             "Save the changes to the YAML files, or save and publish the view as a semantic model.",
-            "Check the view and its pending changes for problems - missing source tables, "
-            "duplicate names, missing properties and invalid YAML.",
+            "Check the view and its pending changes for problems from the Problems window - "
+            "missing source tables, duplicate names, missing properties and invalid YAML.",
             "Combine semantic views: add a blank YAML file or an existing semantic view (moved in "
             "or added as a OneLake shortcut), and remove YAML files from a combined view (one in "
             "a OneLake shortcut by deleting the shortcut).",
@@ -494,9 +494,11 @@ TOOL_INFO: dict = {
         "does": (
             "Show the lakehouse's tables, folders and files, including Context and SystemContext, "
             "with their sizes.",
-            "Flag OneLake shortcuts and soft-deleted objects, and recover deleted objects.",
-            "Move files and folders, or tables between schemas, by drag and drop.",
-            "Right-click to rename an object, add a folder or file, or delete it.",
+            "Flag OneLake shortcuts and soft-deleted objects, and recover deleted tables, folders "
+            "and files - one, several selected, or by right-clicking.",
+            "Move files and folders (including within Context), or tables between schemas, by drag "
+            "and drop or right-click > Move to.",
+            "Right-click to move or rename an object, add a folder or file, recover it or delete it.",
             "Stage changes with orange dots, undo, redo and a change history, and apply them on "
             "Save.",
             "Switch to another lakehouse from within the tool.",

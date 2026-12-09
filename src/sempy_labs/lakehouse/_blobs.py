@@ -8,7 +8,9 @@ from sempy_labs._helper_functions import (
 )
 from sempy._utils._log import log
 from uuid import UUID
-from typing import Optional, List
+from typing import Optional, List, Tuple
+from email.utils import parsedate_to_datetime
+from urllib.parse import quote
 import sempy_labs._icons as icons
 import xml.etree.ElementTree as ET
 import pandas as pd
@@ -22,6 +24,7 @@ def _request_blob_api(
     payload: Optional[dict] = None,
     status_codes: int | List[int] = 200,
     uses_pagination: bool = False,
+    headers: Optional[dict] = None,
 ):
 
     if isinstance(status_codes, int):
@@ -36,6 +39,7 @@ def _request_blob_api(
             client="blob",
             method=method.upper(),
             payload=payload,
+            headers=headers,
         )
 
         if not uses_pagination:
@@ -192,6 +196,9 @@ def recover_lakehouse_object(
     """
     Recovers an object (i.e. table, file, folder) in a lakehouse from a deleted state. Only `soft-deleted objects <https://learn.microsoft.com/fabric/onelake/onelake-disaster-recovery#soft-delete-for-onelake-files>`_ can be recovered (deleted for less than 7 days).
 
+    The object's most recent deletion is recovered. Recovering a folder in Files, Context or
+    SystemContext also recovers the files in it which were deleted on their own.
+
     Parameters
     ----------
     file_path : str
@@ -211,6 +218,7 @@ def recover_lakehouse_object(
     workspace_id = resolve_workspace_id(workspace)
     lakehouse_id = resolve_lakehouse_id(lakehouse, workspace_id)
 
+    file_path = file_path.strip("/")
     blob_name = f"{lakehouse_id}/{file_path}"
 
     container = file_path.split("/")[0]
@@ -219,25 +227,140 @@ def recover_lakehouse_object(
             f"{icons.red_dot} Invalid container '{container}' within the file_path parameter. Expected 'Tables', 'Files', 'Context' or 'SystemContext'."
         )
 
-    # Undelete the blob
     print(f"{icons.in_progress} Attempting to recover the '{blob_name}' blob...")
 
     try:
-        _request_blob_api(
-            request=f"{workspace_id}/{lakehouse_id}/{file_path}?comp=undelete",
-            method="put",
+        targets, found = _soft_deleted_blobs(workspace_id, lakehouse_id, file_path)
+    except Exception:
+        # Without the listing, undelete the path as given.
+        targets, found = [], False
+    if found and not targets:
+        message = f"The '{blob_name}' blob is not deleted (any deleted versions of it have been replaced); nothing was recovered."
+        if raise_errors:
+            raise ValueError(f"{icons.red_dot} {message}")
+        print(f"{icons.warning} {message}")
+        return
+    if not targets:
+        targets = [(file_path, "")]
+
+    restored: List[str] = []
+    for path, deletion_id in targets:
+        # A folder recovered before it brings it back too.
+        inside_restored = any(path.startswith(f"{r}/") for r in restored)
+        # OneLake has a hierarchical namespace, where a path may have been
+        # deleted several times (Context and SystemContext files are rewritten
+        # on every save): the deletion to restore is named by its ID.
+        headers = (
+            {
+                "x-ms-undelete-source": f"{quote(f'{lakehouse_id}/{path}')}?deletionid={deletion_id}"
+            }
+            if deletion_id
+            else None
         )
+        request = f"{workspace_id}/{lakehouse_id}/{quote(path)}?comp=undelete"
+        try:
+            try:
+                _request_blob_api(request=request, method="put", headers=headers)
+            except FabricHTTPException as e:
+                # A folder deleted with its contents isn't listed as deleted,
+                # only its files are: the folder is created again for them.
+                if not _is_missing_parent(e):
+                    raise
+                _create_directory(workspace_id, lakehouse_id, path.rpartition("/")[0])
+                _request_blob_api(request=request, method="put", headers=headers)
+            restored.append(path)
+        except FabricHTTPException as e:
+            if inside_restored:
+                continue
+            if raise_errors:
+                raise
+            if e.status_code == 404:
+                print(
+                    f"{icons.warning} The '{lakehouse_id}/{path}' blob was not found. No action taken."
+                )
+            else:
+                print(
+                    f"{icons.red_dot} An error occurred while recovering the '{lakehouse_id}/{path}' blob: {e}"
+                )
+
+    if restored:
         print(
             f"{icons.green_dot} The '{blob_name}' blob recover attempt was successful."
         )
-    except FabricHTTPException as e:
-        if raise_errors:
-            raise
-        if e.status_code == 404:
-            print(
-                f"{icons.warning} The '{blob_name}' blob was not found. No action taken."
-            )
-        else:
-            print(
-                f"{icons.red_dot} An error occurred while recovering the '{blob_name}' blob: {e}"
-            )
+
+
+def _is_missing_parent(error: FabricHTTPException) -> bool:
+    """Whether an undelete failed because the blob's folder no longer exists."""
+
+    response = getattr(error, "response", None)
+    code = (getattr(response, "headers", None) or {}).get("x-ms-error-code")
+    return (
+        code == "DestinationParentDirectoryNotFound"
+        or "DestinationParentDirectoryNotFound" in str(error)
+    )
+
+
+def _create_directory(workspace_id: str, lakehouse_id: str, path: str) -> None:
+    """Creates a folder (and its missing parent folders) in a lakehouse with the
+    OneLake DFS API; an existing folder is left as it is."""
+
+    import notebookutils
+    import requests
+
+    token = notebookutils.credentials.getToken("storage")
+    response = requests.put(
+        f"https://onelake.dfs.fabric.microsoft.com/{workspace_id}/{lakehouse_id}/{quote(path)}",
+        params={"resource": "directory"},
+        headers={"Authorization": f"Bearer {token}", "If-None-Match": "*"},
+        timeout=120,
+    )
+    # 409: it exists already.
+    if response.status_code not in (200, 201, 409):
+        raise FabricHTTPException(response)
+
+
+def _soft_deleted_blobs(
+    workspace_id: str, lakehouse_id: str, file_path: str
+) -> Tuple[List[Tuple[str, str]], bool]:
+    """
+    The soft-deleted blobs which recovering ``file_path`` restores, as
+    ``(path, deletion id)`` pairs (paths relative to the lakehouse), parents
+    first, and whether any soft-deleted blob was found at or under it.
+
+    Each path's most recent deletion is restored, unless the path has a live
+    blob again. Under a folder of Files, Context or SystemContext, the files
+    deleted on their own (not with the folder) are restored too; a table's
+    deleted files are not, as they are the ones its maintenance removed.
+    """
+
+    df = list_blobs(lakehouse=lakehouse_id, workspace=workspace_id)
+    prefix = f"{lakehouse_id}/".lower()
+    with_descendants = not file_path.startswith("Tables/")
+
+    live = set()
+    latest: dict = {}
+    for row in df.to_dict("records"):
+        path = str(row.get("Blob Name") or "").lstrip("/")
+        if path.lower().startswith(prefix):
+            path = path.split("/", 1)[1]
+        if path != file_path and not path.startswith(f"{file_path}/"):
+            continue
+        if not row.get("Is Deleted"):
+            live.add(path)
+            continue
+        try:
+            deleted_at = parsedate_to_datetime(str(row.get("Deleted Time"))).timestamp()
+        except (TypeError, ValueError):
+            deleted_at = 0.0
+        if path not in latest or deleted_at >= latest[path][0]:
+            latest[path] = (deleted_at, str(row.get("Deletion Id") or ""))
+
+    targets = sorted(
+        (
+            (path, deletion_id)
+            for path, (_, deletion_id) in latest.items()
+            if path not in live and (with_descendants or path == file_path)
+        ),
+        key=lambda target: (target[0].count("/"), target[0]),
+    )
+    return targets, bool(latest)

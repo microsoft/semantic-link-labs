@@ -321,10 +321,11 @@ _TOOLS: tuple = (
             "Context and SystemContext folders - with their size, "
             "file count and last modified time.",
             "Flag OneLake shortcuts and soft-deleted objects.",
-            "Move (drag and drop), rename, add and delete files, folders, "
+            "Move (drag and drop or right-click > Move to), rename, add and delete files, folders, "
             "tables and schemas, staged with undo, redo and a change history "
             "until you save.",
-            "Recover an object which was deleted within the last 7 days.",
+            "Recover objects which were deleted within the last 7 days - "
+            "one, several selected, or by right-clicking.",
             "Run table maintenance - optimize, V-Order and vacuum - on a " "table.",
             "Collect table stats (rows, row groups, Z-Order, liquid clustering, "
             "V-Order) and view each table's columns with their types and sizes.",

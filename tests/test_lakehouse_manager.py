@@ -578,21 +578,23 @@ def test_a_failed_refresh_keeps_the_action_error(manager):
     assert "Could not read the lakehouse: listing failed" in widget.error_message
 
 
-def test_a_host_widget_opens_its_lakehouse_with_the_pickers_set_to_it(monkeypatch):
+def _explorer_host(monkeypatch, blobs, listed=None):
+    """The Lakehouse Manager run by a host widget (the Semantic Explorer's
+    window) through its prefixed traits, following lakehouse "LH-B"."""
+
     import anywidget
     import traitlets
     from sempy_labs.semantic_model._explorer import _PrefixedTraits
 
-    listed = []
     monkeypatch.setattr(
         lhm,
         "_ui_list_picker_workspaces",
-        lambda *a: listed.append(a) or [{"id": "ws-1", "name": "WS"}],
+        lambda *a: (listed.append(a) if listed is not None else None)
+        or [{"id": "ws-1", "name": "WS"}],
     )
     monkeypatch.setattr(
         lhm, "_ui_list_picker_lakehouses", lambda ws: [{"id": "lh-b", "name": "B"}]
     )
-    blobs = [_blob("Files/data.csv")]
     monkeypatch.setattr(
         lhm,
         "_lakehouse_objects",
@@ -619,14 +621,21 @@ def test_a_host_widget_opens_its_lakehouse_with_the_pickers_set_to_it(monkeypatc
         names=["lhm_action_trigger"],
     )
 
-    def follow():
-        host.lhm_pending_action = {
-            "action": "follow",
-            "workspace": "WS-1",
-            "lakehouse": "LH-B",
-            "workspace_name": "WS",
-        }
+    def act(action, **data):
+        host.lhm_pending_action = {"action": action, **data}
         host.lhm_action_trigger += 1
+
+    def follow():
+        act("follow", workspace="WS-1", lakehouse="LH-B", workspace_name="WS")
+
+    return host, act, follow
+
+
+def test_a_host_widget_opens_its_lakehouse_with_the_pickers_set_to_it(monkeypatch):
+    listed = []
+    host, _, follow = _explorer_host(
+        monkeypatch, [_blob("Files/data.csv")], listed=listed
+    )
 
     follow()
     follow()
@@ -640,6 +649,39 @@ def test_a_host_widget_opens_its_lakehouse_with_the_pickers_set_to_it(monkeypatc
     assert host.lhm_loaded_lakehouse_id == "lh-b"
     assert [row["path"] for row in host.lhm_objects] == ["Files/data.csv"]
     assert host.lhm_action_done == 2
+
+
+def test_a_host_widget_recovers_soft_deleted_objects(monkeypatch):
+    import sempy_labs.lakehouse._blobs as blobs_module
+
+    recovered = []
+    monkeypatch.setattr(
+        blobs_module,
+        "recover_lakehouse_object",
+        lambda file_path, lakehouse, workspace, raise_errors: recovered.append(
+            (file_path, lakehouse, workspace, raise_errors)
+        ),
+    )
+    host, act, follow = _explorer_host(
+        monkeypatch,
+        [
+            _blob("Files/live.csv"),
+            _blob("Files/old/gone.csv", deleted=True),
+            _blob("Tables/sales/part-0.parquet", deleted=True),
+        ],
+    )
+    follow()
+
+    # As sent by the tree's right-click menu or multi-select bar.
+    act("recover", paths=["Files/old", "Tables/sales"])
+
+    # Failures are raised, so the tool reports them.
+    assert recovered == [
+        ("Files/old", "lh-b", "ws-1", True),
+        ("Tables/sales", "lh-b", "ws-1", True),
+    ]
+    assert host.lhm_error_message == ""
+    assert host.lhm_status_message == "Recovery was requested for 2 object(s)."
 
 
 def _dir(name):
@@ -708,6 +750,27 @@ def test_staged_changes_are_ordered_so_each_step_works():
         steps.index("Deleted Files/old")
     )
     assert "Created file Files/archive/2026/notes.txt" in steps
+
+
+def test_files_and_folders_move_within_context():
+    tree = _tree(
+        _blob("Context/notes.md"),
+        _blob("Context/Semantic Views/sales/sales_semantic_view.yaml"),
+        _blob("Context/Semantic Views/finance/finance_semantic_view.yaml"),
+    )
+    changes = {
+        "moves": [
+            _move("Context/notes.md", "o:Context/Semantic Views/sales", "notes.md"),
+            _move("Context/Semantic Views/finance", "o:Context", "finance"),
+        ]
+    }
+
+    steps = [lhm._describe_step(s) for s in lhm._plan_changes(changes, tree, False)]
+
+    assert sorted(steps) == [
+        "Moved Context/Semantic Views/finance to Context/finance",
+        "Moved Context/notes.md to Context/Semantic Views/sales/notes.md",
+    ]
 
 
 def test_swapped_names_move_aside_first():

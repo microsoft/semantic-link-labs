@@ -268,6 +268,16 @@ ICONS: dict[str, str] = {
         "1.25.55 1.25 1.25v6c0 .7-.55 1.25-1.25 1.25H3.25C2.55 13.25 2 "
         '12.7 2 12V4.25z"/></svg>'
     ),
+    # A folder with an arrow going into it: move to a folder.
+    "folder_move": (
+        '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" '
+        'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" '
+        'stroke-linejoin="round" aria-hidden="true">'
+        '<path d="M2 4.25c0-.7.55-1.25 1.25-1.25h3l1.5 1.75h4.75c.7 0 '
+        "1.25.55 1.25 1.25v6c0 .7-.55 1.25-1.25 1.25H3.25C2.55 13.25 2 "
+        '12.7 2 12V4.25z"/>'
+        '<path d="M5.5 9h5M8.75 7.25 10.5 9l-1.75 1.75"/></svg>'
+    ),
     "level": (
         '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" '
         'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '

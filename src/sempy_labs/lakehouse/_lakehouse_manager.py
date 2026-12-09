@@ -779,6 +779,20 @@ _LHM_CSS = (
     background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 13px;
 }
 .slls-lhm-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+/* Move to: the folders (or schemas) the objects can move to. */
+.slls-lhm-move-list {
+    max-height: min(320px, 50vh); margin-top: 10px; padding: 4px; overflow: auto;
+    border: 1px solid var(--ui-border); border-radius: 8px;
+}
+.slls-lhm-move-row {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: none; border-radius: 6px;
+    background: transparent; color: var(--ui-text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.slls-lhm-move-row:hover { background: var(--ui-surface-2); }
+.slls-lhm-move-row.slls-lhm-on { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.slls-lhm-move-row svg { display: block; flex: 0 0 auto; width: 14px; height: 14px; }
+.slls-lhm-move-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slls-lhm-move-empty { padding: 14px 8px; color: var(--ui-text-tertiary); font-size: 13px; }
 .slls-lhm-attr { padding: 0 22px 16px; }
 /* Staged changes: an orange dot on each changed object; undo, redo, save and
    the change history (with the count of pending changes) in the header. */
@@ -1745,6 +1759,82 @@ function render({ model, el }) {
         });
     }
 
+    // Move to: the same moves as drag and drop, by choosing the folder (or
+    // schema) from a list; drag and drop doesn't work in every notebook host.
+    function moveReason(node) {
+        const fixed = fixedReason(node);
+        if (fixed) return fixed;
+        if (node.type === "Schema") return "A schema can only be renamed.";
+        if (node.type === "Table" && model.get("schema_enabled") !== true) {
+            return "Tables move between schemas, so only in schema-enabled lakehouses.";
+        }
+        return "";
+    }
+    // The folders or schemas `nodes` can move to.
+    function moveTargets(nodes) {
+        const targets = [];
+        const walk = (list) => {
+            for (const node of list || []) {
+                if (node.type === "More") continue;
+                if (dropParent(node, nodes) === node) targets.push(node);
+                walk(node.children);
+            }
+        };
+        walk(viewTree());
+        return targets;
+    }
+    const moveDialog = makeDialog("Move to", false);
+    const moveSearch = document.createElement("input"); moveSearch.type = "search"; moveSearch.className = "slls-lhm-text";
+    moveSearch.placeholder = "Filter folders\u2026"; moveSearch.setAttribute("aria-label", "Filter folders");
+    const moveList = document.createElement("div"); moveList.className = "slls-lhm-move-list";
+    moveList.setAttribute("role", "listbox"); moveList.setAttribute("aria-label", "Folders");
+    moveDialog.body.append(moveSearch, moveList);
+    const moveCancel = document.createElement("button"); moveCancel.type = "button"; moveCancel.className = "slls-lhm-ghost"; moveCancel.textContent = "Cancel";
+    const moveOk = document.createElement("button"); moveOk.type = "button"; moveOk.className = "slls-lhm-run"; moveOk.textContent = "Move";
+    moveDialog.actions.append(moveCancel, moveOk);
+    moveCancel.addEventListener("click", moveDialog.hide);
+    let moveNodes = [], moveChoice = null;
+    function renderMoveList() {
+        moveList.innerHTML = "";
+        const query = moveSearch.value.trim().toLowerCase();
+        const targets = moveTargets(moveNodes).filter((target) => !query || target.path.toLowerCase().includes(query));
+        if (moveChoice && !targets.includes(moveChoice)) moveChoice = null;
+        moveOk.disabled = !moveChoice;
+        if (!targets.length) {
+            const empty = document.createElement("div"); empty.className = "slls-lhm-move-empty";
+            empty.textContent = query ? "No folders match this filter." : "There is no folder it can move to.";
+            moveList.appendChild(empty);
+            return;
+        }
+        for (const target of targets) {
+            const row = document.createElement("button"); row.type = "button"; row.setAttribute("role", "option");
+            row.className = "slls-lhm-move-row" + (target === moveChoice ? " slls-lhm-on" : "");
+            row.setAttribute("aria-selected", String(target === moveChoice));
+            row.innerHTML = target.type === "Schema" ? `__ICON_SCHEMA__` : `__ICON_FOLDER__`;
+            const label = document.createElement("span"); label.textContent = target.path; row.title = target.path;
+            row.appendChild(label);
+            row.addEventListener("click", () => { moveChoice = target; renderMoveList(); });
+            row.addEventListener("dblclick", () => { moveChoice = target; moveOk.click(); });
+            moveList.appendChild(row);
+        }
+    }
+    function openMove(nodes) {
+        moveNodes = nodes; moveChoice = null; moveSearch.value = "";
+        moveDialog.title.textContent = nodes.length > 1 ? `Move ${nodes.length} objects to` : "Move to";
+        moveDialog.sub.textContent = nodes.length > 1 ? nodes.map((node) => node.path).join(", ") : nodes[0].path;
+        renderMoveList();
+        moveDialog.show();
+        moveSearch.focus();
+    }
+    moveSearch.addEventListener("input", renderMoveList);
+    moveOk.addEventListener("click", () => {
+        const parent = moveChoice;
+        // The tree may have changed since the list was shown.
+        if (!parent || dropParent(parent, moveNodes) !== parent) { renderMoveList(); return; }
+        moveDialog.hide();
+        stageMove(moveNodes, parent);
+    });
+
     // ---------------- Context menu ----------------
     const menu = document.createElement("div"); menu.className = "slls-lhm-menu"; menu.style.display = "none";
     menu.setAttribute("role", "menu");
@@ -1760,16 +1850,29 @@ function render({ model, el }) {
         const fixed = fixedReason(node);
         const nodes = selected.has(node.path) && selected.size > 1 ? selectedNodes() : [node];
         const deletable = nodes.filter((n) => selectable(n) && !n.pendingDelete && !n.inDeleted);
+        // Soft-deleted objects, or objects holding soft-deleted files; the
+        // containers are groupings, not objects which can be restored.
+        const recoverable = nodes.filter((n) => (n.deleted || n.deleted_files) && n.type !== "Container" && n.type !== "More");
         const entries = [
             { label: "New folder", icon: `__ICON_FOLDER__`, run: () => newObject(folder, "folder"),
                 reason: folder ? "" : "New folders and files go in Files, Context or SystemContext (not in a shortcut)." },
             { label: "New file", icon: `__ICON_FILE__`, run: () => newObject(folder, "file"),
                 reason: folder ? "" : "New folders and files go in Files, Context or SystemContext (not in a shortcut)." },
             null,
+        ];
+        if (recoverable.length) {
+            entries.push({ label: recoverable.length > 1 ? `Recover ${recoverable.length} objects` : "Recover", icon: `__ICON_UNDO__`,
+                run: () => act("recover", { paths: recoverable.map((n) => n.orig || n.path) }), reason: "" });
+        }
+        const moving = movingNodes(node);
+        const moveBlocked = moving.map(moveReason).find(Boolean) || "";
+        entries.push(
+            { label: moving.length > 1 ? `Move ${moving.length} objects to\u2026` : "Move to\u2026", icon: `__ICON_MOVE__`,
+                run: () => openMove(moving), reason: moveBlocked || (moveTargets(moving).length ? "" : "There is no folder it can move to.") },
             { label: "Rename", icon: `__ICON_PENCIL__`, run: () => renameObject(node), reason: fixed },
             { label: deletable.length > 1 ? `Delete ${deletable.length} objects` : "Delete", icon: `__ICON_TRASH__`,
                 run: () => stageDelete(deletable), reason: deletable.length ? "" : "It can't be deleted.", danger: true },
-        ];
+        );
         for (const entry of entries) {
             if (!entry) { const sep = document.createElement("div"); sep.className = "slls-lhm-menu-sep"; menu.appendChild(sep); continue; }
             const item = document.createElement("button"); item.type = "button"; item.setAttribute("role", "menuitem");
@@ -2898,6 +3001,7 @@ function render({ model, el }) {
         if (menuOpen()) closeMenu();
         else if (confirmOverlay.style.display !== "none") closeConfirm();
         else if (promptDialog.open()) promptDialog.hide();
+        else if (moveDialog.open()) moveDialog.hide();
         else if (historyDialog.open()) historyDialog.hide();
         else if (colsOverlay.style.display !== "none") closeColumns();
         else if (clusterOverlay.style.display !== "none") closeClustering();
@@ -3045,6 +3149,7 @@ export default { render };
     .replace("__ICON_AUTO_ON__", _UI_ICONS["collapse_diagonal"])
     .replace("__ICON_AUTO_OFF__", _UI_ICONS["expand_diagonal"])
     .replace("__ICON_PENCIL__", _UI_ICONS["pencil"])
+    .replace("__ICON_MOVE__", _UI_ICONS["folder_move"])
     .replace("__ICON_ALERT__", _UI_ICONS["alert"])
     .replace("__ICON_CHECK__", _UI_ICONS["check_circle"])
     .replace("__ICON_COLUMNS__", _UI_ICONS["columns"])
@@ -4473,10 +4578,12 @@ def _lakehouse_manager_attach(widget):
 
             for path in paths:
                 try:
+                    # Raised, so a recovery which failed is reported as one.
                     recover_lakehouse_object(
                         file_path=path,
                         lakehouse=loaded["lakehouse_id"],
                         workspace=loaded["workspace_id"],
+                        raise_errors=True,
                     )
                 except Exception as e:
                     failures.append(f"{path}: {e}")

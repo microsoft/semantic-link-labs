@@ -5740,12 +5740,7 @@ function render({ model, el }) {
             header.appendChild(fmt);
         }
         header.appendChild(button("slls-sx-btn", "YAML", "file", () => openViewFiles(), "View the YAML files behind the semantic view"));
-        const check = button("slls-sx-btn", vChecking ? "Checking\u2026" : "Check", vChecking ? "refresh" : "check_circle", () => runViewCheck(),
-            "Check the semantic view for problems, including the pending changes: source tables missing from the lakehouse, "
-            + "duplicate names, missing properties, invalid YAML\u2026");
-        if (vChecking) check.querySelector("svg").classList.add("slls-sx-spin");
-        check.disabled = vChecking || vSaving || !!model.get("busy");
-        header.appendChild(check);
+        // Checking (with the pending changes) is done from the Problems window.
         const issues = viewIssues();
         const errors = issues.filter((i) => i.level === "error").length;
         header.appendChild(button("slls-sx-btn errors" + (errors ? " has" : ""), String(issues.length), "alert", openViewIssues,
