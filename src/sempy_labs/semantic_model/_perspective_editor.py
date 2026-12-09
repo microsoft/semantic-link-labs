@@ -701,6 +701,7 @@ function render({ model, el }) {
     header.appendChild(createRow);
 
     // Fullscreen then theme, so the theme toggle is always the rightmost button.
+    header.appendChild(sllsFontSizeButton(root));
     header.appendChild(sllsToolInfoButton(root, SLLS_TOOL_INFO));
     header.appendChild(fsBtn);
     header.appendChild(themeBtn);

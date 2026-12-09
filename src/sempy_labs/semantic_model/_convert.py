@@ -933,6 +933,7 @@ function render({ model, el }) {
                 <button class="sl-reload-btn" data-r="reload" type="button"
                     title="Reload workspaces, semantic models and items"
                     aria-label="Reload workspaces, semantic models and items">${IC.refresh}</button>
+                ${sllsFontSizeButtonHtml()}
                 <button class="sl-info-btn" data-r="info" type="button" title="About this tool" aria-label="About this tool"></button>
                 <button class="sl-theme-btn" data-r="fs" type="button"></button>
                 <button class="sl-theme-btn" data-r="theme" type="button"></button>
@@ -1005,6 +1006,7 @@ function render({ model, el }) {
     sllsSetupFullscreen(root, q("fs"), "slls-cv-fs", FS, FSX);
     q("info").innerHTML = SLLS_INFO_ICON;
     q("info").addEventListener("click", () => sllsShowToolInfo(root, SLLS_TOOL_INFO));
+    sllsApplyFontSize(root);
 
     // ---- Python actions (sent one at a time; see action_done) ----
     const queue = [];

@@ -39,6 +39,7 @@ from sempy_labs._ui_components import (
     fullscreen_css as _ui_fullscreen_css,
     fullscreen_toggle_script as _ui_fullscreen_toggle_script,
     tool_info_script as _ui_tool_info_script,
+    scale_font_sizes as _ui_scale_font_sizes,
     list_picker_datasets as _list_picker_datasets,
     list_picker_workspaces as _list_picker_workspaces,
     SEARCH_SELECT_CSS as _UI_SEARCH_SELECT_CSS,
@@ -3768,7 +3769,8 @@ def visualize_vertipaq(
         fullscreen_class="vpx-fs",
     )
 
-    static_html = styles + "\n".join(html_parts)
+    # Re-rendered through the html_content trait rather than display_widget.
+    static_html = _ui_scale_font_sizes(styles) + "\n".join(html_parts)
     info_script = _ui_tool_info_script(info_btn_id, root_selector, "vertipaq_analyzer")
 
     static_scripts = script + theme_script + fullscreen_script + info_script

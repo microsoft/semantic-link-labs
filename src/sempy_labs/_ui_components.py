@@ -28,6 +28,7 @@ import functools
 import io
 import logging
 import os
+import re
 import sys
 import uuid
 import warnings
@@ -631,6 +632,13 @@ ICONS: dict[str, str] = {
         '<circle cx="7" cy="7" r="4.2"/>'
         '<path d="M10.2 10.2L13.5 13.5"/>'
         '<path d="M5.4 7h3.2"/></svg>'
+    ),
+    "text_size": (
+        '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" '
+        'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
+        'stroke-linejoin="round" aria-hidden="true">'
+        '<path d="M1.5 13L5.5 3l4 10M2.9 9.5h5.2"/>'
+        '<path d="M10.5 13l2.25-5.5L15 13M11.3 11h2.9"/></svg>'
     ),
     "close": (
         '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" '
@@ -2050,12 +2058,29 @@ def _silence_widget_messages(widget) -> None:
     comm.on_msg(_on_msg)
 
 
+def _scale_widget_font_sizes(widget) -> None:
+    """Applies :func:`scale_font_sizes` to an anywidget's CSS and JS, and to
+    those of any widgets it contains."""
+
+    has_trait = getattr(widget, "has_trait", None)
+    for name in ("_css", "_esm"):
+        value = getattr(widget, name, None)
+        if isinstance(value, str) and has_trait is not None and has_trait(name):
+            scaled = scale_font_sizes(value)
+            if scaled != value:
+                setattr(widget, name, scaled)
+    for child in getattr(widget, "children", None) or ():
+        _scale_widget_font_sizes(child)
+
+
 def display_widget(widget) -> None:
     """Displays an interactive UI widget without any other notebook output.
 
     Everything the widget's callbacks print (see :func:`silence_output`) is
     discarded, as are the kernel's "No such comm" warnings, which would
-    otherwise be appended to the cell for as long as the session runs.
+    otherwise be appended to the cell for as long as the session runs. The
+    font sizes in its CSS and JS follow the text-size setting (see
+    :func:`scale_font_sizes`).
 
     Parameters
     ----------
@@ -2066,6 +2091,7 @@ def display_widget(widget) -> None:
 
     silence_comm_warnings()
     _silence_widget_messages(widget)
+    _scale_widget_font_sizes(widget)
     display(widget)
 
 
@@ -2514,6 +2540,28 @@ HEADER_CSS: str = """\
 .sl-info-btn svg { display: block; width: 18px; height: 18px; }
 .sl-info-btn:hover { border-color: var(--ui-accent); color: var(--ui-accent); }
 .sl-info-btn:active { transform: scale(0.95); }
+.sl-font-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: 50%;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font: inherit;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease,
+        color 120ms ease, transform 80ms ease;
+}
+.sl-font-btn svg { display: block; width: 18px; height: 18px; }
+.sl-font-btn:hover { border-color: var(--ui-accent); color: var(--ui-accent); }
+.sl-font-btn:active { transform: scale(0.95); }
 """
 
 
@@ -2660,7 +2708,9 @@ def render_header_html(
         If provided, includes the tool's info button (see :func:`tool_info`)
         with this DOM id, placed before the full-screen and theme buttons.
         Pair with :func:`tool_info_script` to wire up behavior. Every tool
-        must have one.
+        must have one. The text-size button (see :data:`FONT_SIZE_JS`) is
+        rendered alongside it, immediately before it, and is wired by the same
+        script.
 
     Returns
     -------
@@ -2708,6 +2758,7 @@ def render_header_html(
     parts.append('<div class="sl-head-spacer"></div>')
 
     if info_btn_id:
+        parts.append(font_size_button_html())
         parts.append(
             f'<button type="button" class="sl-info-btn" id="{info_btn_id}" '
             f'title="About this tool" aria-label="About this tool">'
@@ -3177,6 +3228,7 @@ def display_html_widget(html: str, fallback: bool = True) -> None:
     """
     from IPython.display import display
 
+    html = scale_font_sizes(html)
     try:
         import anywidget
         import traitlets
@@ -3273,6 +3325,166 @@ def render_attribution_html(
 
 
 # ---------------------------------------------------------------------------
+# Text size (regular / larger)
+# ---------------------------------------------------------------------------
+# Every interactive tool has a text-size header button (ICONS["text_size"], the
+# ``sl-font-btn`` header control) switching between the regular text size and
+# a slightly larger one. The choice is shared by every tool on the page and
+# kept across sessions (localStorage).
+#
+# The larger size sets ``--ui-font-scale`` on the tool's root, and every
+# ``font-size: <n>px`` (and ``font: ... <n>px``) in a tool's CSS and JS is
+# rewritten to ``calc(<n>px * var(--ui-font-scale, 1))`` by
+# :func:`scale_font_sizes`. :func:`display_widget` and
+# :func:`display_html_widget` apply it, so tools declare plain px sizes.
+FONT_SCALE_LARGE: float = 1.125
+
+_FONT_SIZE_RE = re.compile(r"(font-size\s*:\s*)(\d*\.?\d+)px")
+_FONT_SHORTHAND_RE = re.compile(
+    r"(\bfont\s*:\s*(?:(?:normal|italic|oblique|small-caps|bold|bolder|lighter|\d{3})\s+)*)"
+    r"(\d*\.?\d+)px"
+)
+
+
+def scale_font_sizes(text: str) -> str:
+    """Make the px font sizes in a tool's CSS (or JS) follow the text-size setting.
+
+    Every ``font-size: <n>px`` and ``font: ... <n>px`` declaration becomes
+    ``calc(<n>px * var(--ui-font-scale, 1))``, so the sizes stay as they are
+    until the larger text size sets ``--ui-font-scale`` on the tool's root.
+    Applying it again changes nothing.
+
+    Parameters
+    ----------
+    text : str
+        CSS, HTML with ``<style>`` blocks, or a JS module containing CSS.
+
+    Returns
+    -------
+    str
+        The text with its px font sizes scalable.
+    """
+
+    if not text or "font" not in text:
+        return text
+
+    def _scaled(match: "re.Match[str]") -> str:
+        return f"{match.group(1)}calc({match.group(2)}px * var(--ui-font-scale, 1))"
+
+    return _FONT_SHORTHAND_RE.sub(_scaled, _FONT_SIZE_RE.sub(_scaled, text))
+
+
+FONT_SIZE_JS: str = r"""
+const SLLS_FONT_ICON = `__SLLS_FONT_ICON__`;
+const SLLS_FONT_SCALE = __SLLS_FONT_SCALE__;
+// The larger-text preference: shared by every tool, kept across sessions.
+function sllsFontLarge() {
+    try {
+        const stored = window.localStorage.getItem("slls-font-size");
+        if (stored) return stored === "large";
+    } catch (e) {}
+    return window.__sllsFontLarge === true;
+}
+function sllsSetFontLarge(large) {
+    window.__sllsFontLarge = !!large;
+    try { window.localStorage.setItem("slls-font-size", large ? "large" : "regular"); } catch (e) {}
+    window.dispatchEvent(new CustomEvent("slls-font-size"));
+}
+function sllsFontLabel(large) { return large ? "Use regular text size" : "Use larger text"; }
+// The scale applied to `root`'s px font sizes (1 or SLLS_FONT_SCALE), e.g. for
+// sizing a diagram from measured text.
+function sllsFontScale(root) {
+    return parseFloat(getComputedStyle(root).getPropertyValue("--ui-font-scale")) || 1;
+}
+// The pressed look of every text-size button (whatever the tool's own button
+// classes), added to the document once.
+function sllsFontButtonStyle() {
+    if (document.querySelector("style[data-sl-font-style]")) return;
+    const style = document.createElement("style");
+    style.setAttribute("data-sl-font-style", "");
+    style.textContent = `[data-sl-font-toggle][aria-pressed="true"] {
+        border-color: var(--ui-accent, #0071e3) !important;
+        background: var(--ui-accent-soft, rgba(0, 113, 227, 0.12)) !important;
+        color: var(--ui-accent, #0071e3) !important;
+    }`;
+    (document.head || document.documentElement).appendChild(style);
+}
+function sllsSyncFontSize(root) {
+    const large = sllsFontLarge(), label = sllsFontLabel(large);
+    if (large) root.style.setProperty("--ui-font-scale", String(SLLS_FONT_SCALE));
+    else root.style.removeProperty("--ui-font-scale");
+    root.classList.toggle("sl-font-large", large);
+    for (const button of root.querySelectorAll("[data-sl-font-toggle]")) {
+        button.setAttribute("aria-pressed", String(large));
+        button.title = label;
+        button.setAttribute("aria-label", label);
+    }
+}
+// Applies the text size to `root` and keeps it in sync. Every element with a
+// data-sl-font-toggle attribute inside it toggles the size, including ones a
+// tool re-renders from templates. Listen for the window's "slls-font-size"
+// event to re-measure text after a change.
+function sllsApplyFontSize(root) {
+    if (!root) return;
+    sllsFontButtonStyle();
+    sllsSyncFontSize(root);
+    if (root.__sllsFontSize) return;
+    root.__sllsFontSize = true;
+    root.addEventListener("click", (event) => {
+        const button = event.target && event.target.closest ? event.target.closest("[data-sl-font-toggle]") : null;
+        if (!button || event.__sllsFontHandled) return;
+        event.__sllsFontHandled = true;
+        sllsSetFontLarge(!sllsFontLarge());
+    }, true);
+    window.addEventListener("slls-font-size", () => sllsSyncFontSize(root));
+    window.addEventListener("storage", (event) => { if (event.key === "slls-font-size") sllsSyncFontSize(root); });
+}
+// The standard text-size header button as markup (class sl-font-btn, styled by
+// HEADER_CSS; pass a tool's own button classes as `className` instead). Call
+// sllsApplyFontSize(root) once for the tool's root.
+function sllsFontSizeButtonHtml(className) {
+    const large = sllsFontLarge(), label = sllsFontLabel(large);
+    return `<button type="button" class="${className || "sl-font-btn"}" data-sl-font-toggle aria-pressed="${large}" title="${label}" aria-label="${label}">${SLLS_FONT_ICON}</button>`;
+}
+// The standard text-size header button as an element; applies the text size
+// to `root`.
+function sllsFontSizeButton(root, className) {
+    const holder = document.createElement("div");
+    holder.innerHTML = sllsFontSizeButtonHtml(className);
+    sllsApplyFontSize(root);
+    return holder.firstElementChild;
+}
+""".replace("__SLLS_FONT_ICON__", ICONS["text_size"]).replace(
+    "__SLLS_FONT_SCALE__", repr(FONT_SCALE_LARGE)
+)
+
+
+def font_size_button_html(class_name: str = "sl-font-btn") -> str:
+    """The text-size header button's markup for a static-HTML tool.
+
+    :func:`render_header_html` adds it next to the info button, and
+    :func:`tool_info_script` wires it.
+
+    Parameters
+    ----------
+    class_name : str, default="sl-font-btn"
+        The button's classes.
+
+    Returns
+    -------
+    str
+        The button's HTML.
+    """
+
+    label = "Use larger text"
+    return (
+        f'<button type="button" class="{class_name}" data-sl-font-toggle '
+        f'aria-pressed="false" title="{label}" aria-label="{label}">'
+        f'{ICONS["text_size"]}</button>'
+    )
+
+
+# ---------------------------------------------------------------------------
 # Tool info (the "About this tool" button and popup)
 # ---------------------------------------------------------------------------
 # Every interactive tool and subtool has an info button (ICONS["info"], the
@@ -3337,7 +3549,9 @@ TOOL_INFO_CSS: str = """\
 .sl-info-overlay .sl-info-list li::marker { color: var(--sl-info-accent); }
 """
 
-TOOL_INFO_JS: str = (
+# Includes FONT_SIZE_JS: every tool shows its text-size button beside the info
+# button.
+TOOL_INFO_JS: str = FONT_SIZE_JS + (
     r"""
 const SLLS_INFO_ICON = `__SLLS_INFO_ICON__`;
 // The popup's colors: the tool's --ui-* theme tokens where it defines them,
@@ -3504,10 +3718,13 @@ def tool_info_js(key: str) -> str:
     """The JS a tool's module is prefixed with to show its info button:
     :data:`TOOL_INFO_JS` and ``const SLLS_TOOL_INFO`` (its :func:`tool_info`).
 
-    In the module, add ``sllsToolInfoButton(root, SLLS_TOOL_INFO)`` to the
-    header, before the full-screen and theme buttons (or call
+    In the module, add ``sllsFontSizeButton(root)`` and
+    ``sllsToolInfoButton(root, SLLS_TOOL_INFO)`` to the header, before the
+    full-screen and theme buttons (or render ``sllsFontSizeButtonHtml()`` and
+    call ``sllsApplyFontSize(root)``, and call
     ``sllsShowToolInfo(root, SLLS_TOOL_INFO)`` from a header button the tool
-    renders itself with the ``sl-info-btn`` class).
+    renders itself with the ``sl-info-btn`` class). It also defines the
+    text-size helpers of :data:`FONT_SIZE_JS`.
     """
 
     return TOOL_INFO_JS + f"\nconst SLLS_TOOL_INFO = {tool_info_json(key)};\n"
@@ -3517,7 +3734,8 @@ def tool_info_script(btn_id: str, root_selector: str, key: str) -> str:
     """Return a ``<script>`` block wiring a static-HTML tool's info button.
 
     Pair with ``render_header_html(..., info_btn_id=btn_id)``. The popup is
-    shown inside the element matched by ``root_selector``.
+    shown inside the element matched by ``root_selector``. It also wires the
+    text-size button ``render_header_html`` renders beside the info button.
 
     Parameters
     ----------
@@ -3542,6 +3760,7 @@ def tool_info_script(btn_id: str, root_selector: str, key: str) -> str:
         + f"\nvar btn = document.getElementById({json.dumps(btn_id)});"
         + f"\nvar root = document.querySelector({json.dumps(root_selector)});"
         + "\nif (!btn || !root) return;"
+        + "\nsllsApplyFontSize(root);"
         + f"\nvar info = {tool_info_json(key)};"
         + "\nbtn.addEventListener('click', function() { sllsShowToolInfo(root, info); });"
         + "\n})();\n</script>\n"

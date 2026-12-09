@@ -1143,6 +1143,7 @@ function render({ model, el }) {
     infoBtn.setAttribute("aria-label", "About this tool");
     infoBtn.innerHTML = SLLS_INFO_ICON;
     infoBtn.addEventListener("click", () => sllsShowToolInfo(shell(), SLLS_TOOL_INFO));
+    actions.appendChild(sllsFontSizeButton(root, "slls-app-btn slls-app-btn-icon"));
     actions.appendChild(infoBtn);
 
     const fsBtn = document.createElement("button");

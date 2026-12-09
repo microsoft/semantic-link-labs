@@ -48,6 +48,7 @@ Semantic Link Labs has exactly two supported patterns for interactive UI tools. 
 | `fullscreen_css(root_selector, fullscreen_class, container_selector=None, bg_var)` | Returns the CSS for a widget's full-screen state (covers both the native `:fullscreen` pseudo-class and the `fullscreen_class` CSS-overlay fallback). Pass `container_selector` when an inner element carries the card styling; pass `bg_var` to match the widget's background token. |
 | `fullscreen_toggle_script(btn_id, root_selector, fullscreen_class)` | Returns a `<script>` block that wires a full-screen toggle button for **static-HTML** widgets. Pair with `render_header_html(..., fullscreen_btn_id=...)` and `fullscreen_css`. |
 | `fullscreen_setup_js(func_name="sllsSetupFullscreen")` | Returns a JS function definition that wires a full-screen toggle button for **anywidget** widgets. Embed once at the top of the ESM module, then call `func_name(root, btn, fullscreenClass, enterSvg, exitSvg)` after creating the button. |
+| `FONT_SIZE_JS`, `scale_font_sizes(text)`, `font_size_button_html()`, `FONT_SCALE_LARGE` | **Mandatory for every tool:** the text-size button switching between the regular and a slightly larger text size. See [Text Size](#text-size-mandatory). Guarded by `tests/test_ui_font_size.py`. |
 | `TOOL_INFO_JS`, `tool_info(key)`, `tool_info_js(key)`, `tool_info_script(btn_id, root_selector, key)`, `subtool_info_json(prefix)` | **Mandatory for every tool and subtool:** the info ("About this tool") button and popup describing the tool's purpose, features and use cases. See [Tool Info](#tool-info-mandatory). Guarded by `tests/test_ui_tool_info.py`. |
 | `display_widget(widget)`, `silent_ui`, `silence_output()` | **Mandatory for every anywidget tool.** Show the widget with `display_widget(widget)` (never `display(widget)`): its callbacks then run silently and the kernel's "No such comm" warnings are dropped. Decorate the tool's entry function with `@silent_ui` (below `@log`), or wrap its UI-only part in `with silence_output():` when the function also has printing non-UI modes. Anything else printed lands in the cell, around the UI, and is saved with the notebook (bloating it). Guarded by `tests/test_ui_silence.py`. |
 | `display_html_widget(html, fallback=True)` | Renders a self-contained HTML string (styles + markup + inline `<script>`) via a lightweight anywidget so it lives in the notebook **webview's light DOM** instead of the sandboxed `srcdoc` iframe used for raw `display(HTML)`. Use this for static-HTML widgets so the full-screen toggle gets the native Fullscreen API (matching the anywidget tools). Falls back to `display(HTML(html))` when `anywidget` is unavailable. |
@@ -63,7 +64,7 @@ Add a new export to `_ui_components.py` whenever the same visual element appears
 
 ## Standard Header Controls (mandatory)
 
-Five controls recur in every tool. They must look and behave identically
+Six controls recur in every tool. They must look and behave identically
 everywhere, so both their icon and their chrome come from `_ui_components` — a
 tool never defines its own size, radius, border or icon for them. The
 `sempy_labs.semantic_model.test` (DAX Perf Optimizer) widget is the reference
@@ -75,13 +76,14 @@ implementation.
 | Full screen | `sl-theme-btn` | `ICONS["fullscreen"]` / `ICONS["fullscreen_exit"]` | 32×32 circle, 18px icon |
 | Change model / workspace | `sl-change-btn` | `ICONS["swap"]` | 32×32, 8px radius, 18px icon |
 | Reload (workspaces, models, lists) | `sl-reload-btn` | `ICONS["refresh"]` | 32×32 circle, 14px icon |
+| Text size (regular / larger) — **every tool** | `sl-font-btn` | `ICONS["text_size"]` | 32×32 circle, 18px icon; placed immediately before info; accent-filled while larger text is on |
 | Info (about this tool) — **every tool** | `sl-info-btn` | `ICONS["info"]` | 32×32 circle, 18px icon; placed before full screen and theme |
 
 Rules:
 
 - Inject `scoped_header_css(root_selector)` into the widget stylesheet, and use
   the class names above. Do **not** re-declare `.sl-theme-btn`,
-  `.sl-change-btn`, `.sl-reload-btn` or `.sl-info-btn` in a tool — `tests/test_ui_header_controls.py`
+  `.sl-change-btn`, `.sl-reload-btn`, `.sl-info-btn` or `.sl-font-btn` in a tool — `tests/test_ui_header_controls.py`
   fails if a tool restyles them.
 - While a reload is in flight, add `sl-spinning` to the reload button; the
   shared CSS animates the icon.
@@ -90,10 +92,11 @@ Rules:
   `--ui-border-strong`, `--ui-text`, `--ui-text-secondary`,
   `--ui-text-tertiary`, `--ui-accent`, `--ui-accent-soft`.
 - Tools rendering their header with `render_header_html` get these for free via
-  `theme_btn_id`, `fullscreen_btn_id`, `picker_btn_id` and `info_btn_id`. For an extra button
+  `theme_btn_id`, `fullscreen_btn_id`, `picker_btn_id` and `info_btn_id` (which
+  also renders the text-size button). For an extra button
   that changes the model/workspace, pass `"base": "sl-change-btn"` in
   `extra_buttons`.
-- Buttons that are *not* one of these five (e.g. expand/collapse, delete,
+- Buttons that are *not* one of these six (e.g. expand/collapse, delete,
   tool-specific actions) keep their own tool-scoped classes.
 
 ### Workspace / semantic model pickers
@@ -102,6 +105,58 @@ Always resolve the workspace with `resolve_workspace_name_and_id(workspace)`
 **even when the caller passed nothing**, and seed the picker with the result, so
 the workspace dropdown opens pre-selected on the current workspace. Passing
 `None` resolves to the attached lakehouse's workspace, or the notebook's.
+
+---
+
+## Text Size (mandatory)
+
+Every interactive tool offers two text sizes: the **regular** size (the tool's
+own px sizes, unchanged) and a **slightly larger** one (×`FONT_SCALE_LARGE`,
+1.125) for users who need it. A header button toggles between them. The choice
+is shared by every tool on the page (they all switch together) and is kept
+across sessions in `localStorage` (`slls-font-size`).
+
+How it works:
+
+- The larger size sets `--ui-font-scale` on the tool's root.
+  `scale_font_sizes` rewrites every `font-size: <n>px` and `font: … <n>px` into
+  `calc(<n>px * var(--ui-font-scale, 1))`. `display_widget` applies it to the
+  widget's `_css` / `_esm` (and those of any box children), and
+  `display_html_widget` to its HTML. **Tools just declare plain px font sizes.**
+- HTML a tool sends through its own traits (e.g. Vertipaq's `html_content`,
+  Delta Analyzer's `content_html`) doesn't go through `display_widget`. Pass its
+  `<style>` part through `scale_font_sizes` where it is built.
+- Never set a px font size from JS (`el.style.fontSize = "12px"`). Put it in
+  the CSS, or use `calc(12px * var(--ui-font-scale, 1))`.
+  `tests/test_ui_font_size.py` fails on literal inline sizes.
+- Layout computed from measured text (e.g. canvas `measureText` for diagram
+  node widths) must multiply by `sllsFontScale(root)`, and re-measure on the
+  window's `slls-font-size` event (see `_lineage_view.py`).
+
+Wiring it (the helpers come with `tool_info_js` / `tool_info_script`, so every
+tool already has them):
+
+- **anywidget tools, DOM-built header:** add `sllsFontSizeButton(root)`
+  immediately before `sllsToolInfoButton(root, SLLS_TOOL_INFO)`. A tool with
+  its own button classes passes them: `sllsFontSizeButton(root, "my-btn my-btn-icon")`.
+- **anywidget tools, template header:** render `sllsFontSizeButtonHtml()` (or
+  `sllsFontSizeButtonHtml("my-btn …")`) before the info button, and call
+  `sllsApplyFontSize(root)` where the header is wired. It is idempotent and
+  re-syncs the button after a re-render. Clicks on any `[data-sl-font-toggle]`
+  element are handled by delegation, so re-rendered buttons need no rebinding.
+- **Static-HTML tools:** `render_header_html(..., info_btn_id=...)` renders it,
+  and `tool_info_script` wires it. Nothing else to do.
+- **Embedded in a host:** hide it with the tool's own header. The tool inherits
+  the host's `--ui-font-scale`.
+
+---
+
+## Diagram Zoom Controls
+
+Any diagram with a zoom control lays it out as **zoom out (−) on the left, the
+zoom percentage in the middle and zoom in (+) on the right**, using
+`ICONS["zoom_out"]` / `ICONS["zoom_in"]`. A vertical zoom stack puts zoom in on
+top. Clamp zoom to 30%–250% and let the user type an exact percentage.
 
 ---
 
@@ -164,6 +219,7 @@ All interactive UIs share one visual language. Stick to these tokens — do not 
 - Enable font smoothing: `-webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;`.
 - Title (22px / 600 / `-0.01em` letter-spacing) and subtitle (≈12.5px / `--ui-text-secondary`) are produced by `render_header_html` — do not re-implement them.
 - Use `font-variant-numeric: tabular-nums` for any numeric column or large numeric value.
+- Declare font sizes in px in the CSS; they follow the user's text size automatically (see [Text Size](#text-size-mandatory)).
 
 ### Color tokens (from `LIGHT_THEME_VARS` / `DARK_THEME_VARS`)
 
@@ -639,6 +695,8 @@ All interactive UI functions follow the same Python signature conventions as the
 - [ ] Standard header rendered via `render_header_html` (static) or built in JS using the same layout/tokens (anywidget).
 - [ ] Standard "Powered by Semantic Link Labs" attribution rendered at the bottom.
 - [ ] Theme toggle wired via `theme_toggle_script` (static) or via a synced `dark_mode` traitlet (anywidget).
+- [ ] Text-size button in the header, immediately before the info button (`sllsFontSizeButton` / `sllsFontSizeButtonHtml` + `sllsApplyFontSize`, or `render_header_html(..., info_btn_id=...)`), and no font sizes set from JS outside `calc(… var(--ui-font-scale, 1))`.
+- [ ] Any diagram zoom control reads zoom out · % · zoom in, left to right.
 - [ ] Info button in the header (`sllsToolInfoButton` / `tool_info_script`) with up-to-date content in `_app._TOOLS` or `_tool_info.TOOL_INFO` — and for every subtool it opens.
 - [ ] Full-screen toggle wired via `render_header_html(..., fullscreen_btn_id=...)` + `fullscreen_css` + `fullscreen_toggle_script` (static) or `fullscreen_setup_js` + `fullscreen_css` (anywidget).
 - [ ] CSS is scoped under a per-instance `uid` (static) or under a stable namespace class (anywidget) so multiple instances on one page do not collide and notebook host styles do not bleed in.

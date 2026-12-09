@@ -44,6 +44,7 @@ from sempy_labs._ui_components import (
     theme_toggle_script as _ui_theme_toggle_script,
     tool_info_js as _ui_tool_info_js,
     tool_info_script as _ui_tool_info_script,
+    scale_font_sizes as _ui_scale_font_sizes,
     fullscreen_css as _ui_fullscreen_css,
     ProgressBar as _ProgressBar,
     SEARCH_SELECT_CSS as _UI_SEARCH_SELECT_CSS,
@@ -1283,6 +1284,10 @@ def _build_delta_analyzer_html(
 
     info_script = _ui_tool_info_script(info_btn_id, root_selector, "delta_analyzer")
 
+    # Shown through the content_html trait rather than display_widget; only the
+    # styles are scaled, not the table data.
+    style_end = full_html.find("</style>")
+    full_html = _ui_scale_font_sizes(full_html[:style_end]) + full_html[style_end:]
     return full_html + theme_script + info_script
 
 
@@ -1435,7 +1440,7 @@ function render({ model, el }) {
     const spacer = document.createElement("div"); spacer.className = "sl-head-spacer";
     const fullscreenBtn = document.createElement("button"); fullscreenBtn.type = "button"; fullscreenBtn.className = "sl-theme-btn";
     const themeBtn = document.createElement("button"); themeBtn.type = "button"; themeBtn.className = "sl-theme-btn";
-    header.append(titleIcon, titleWrap, spacer, sllsToolInfoButton(root, SLLS_TOOL_INFO), fullscreenBtn, themeBtn); shellHeader.appendChild(header);
+    header.append(titleIcon, titleWrap, spacer, sllsFontSizeButton(root), sllsToolInfoButton(root, SLLS_TOOL_INFO), fullscreenBtn, themeBtn); shellHeader.appendChild(header);
     function renderTheme() {
         const dark = root.classList.contains("slls-da-dark");
         themeBtn.innerHTML = dark ? `__SUN_ICON__` : `__MOON_ICON__`;

@@ -5745,6 +5745,7 @@ function render({ model, el }) {
     headerViewActions.appendChild(modelViewShowBtn);
     headerViewActions.appendChild(builderShowBtn);
     headerViewActions.appendChild(monitoringShowBtn);
+    headerViewActions.appendChild(sllsFontSizeButton(root));
     headerViewActions.appendChild(infoBtn);
     headerViewActions.appendChild(fullscreenBtn);
     headerViewActions.appendChild(themeBtn);

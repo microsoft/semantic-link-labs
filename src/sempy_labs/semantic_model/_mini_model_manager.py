@@ -942,6 +942,7 @@ function render({ model, el }) {
         else if (e.key === "Escape" && fsMode) setFullscreen(false);
     });
     renderFsBtn();
+    header.appendChild(sllsFontSizeButton(root, "slls-mmm-btn slls-mmm-btn-icon"));
     header.appendChild(sllsToolInfoButton(root, SLLS_TOOL_INFO, "slls-mmm-btn slls-mmm-btn-icon"));
     header.appendChild(fsBtn);
 

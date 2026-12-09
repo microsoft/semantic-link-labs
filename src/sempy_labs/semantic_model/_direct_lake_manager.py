@@ -427,6 +427,7 @@ function render({ model, el }) {
     });
     model.on("change:dark_mode", renderThemeBtn);
     renderThemeBtn();
+    header.appendChild(sllsFontSizeButton(root, "slls-dle-btn slls-dle-btn-icon"));
     header.appendChild(sllsToolInfoButton(root, SLLS_TOOL_INFO, "slls-dle-btn slls-dle-btn-icon"));
     header.appendChild(themeBtn);
 

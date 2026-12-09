@@ -41,7 +41,13 @@ TOOLS = {
     "semantic_model/_convert.py": ("sl-theme-btn", "sl-reload-btn"),
 }
 
-CONTROL_CLASSES = ("sl-theme-btn", "sl-change-btn", "sl-reload-btn", "sl-info-btn")
+CONTROL_CLASSES = (
+    "sl-theme-btn",
+    "sl-change-btn",
+    "sl-reload-btn",
+    "sl-info-btn",
+    "sl-font-btn",
+)
 
 
 def _read(relative_path):

@@ -908,7 +908,7 @@ function render({ model, el }) {
     pendingBar.append(undoBtn, redoBtn, saveBtn, historyBtn);
     if (EMBEDDED) header.append(titleWrap, changeBtn, spacer, pendingBar, reloadBtn);
     else header.append(titleIcon, titleWrap, changeBtn, spacer, pendingBar, reloadBtn,
-        sllsToolInfoButton(root, SLLS_TOOL_INFO), fsBtn, themeBtn);
+        sllsFontSizeButton(root), sllsToolInfoButton(root, SLLS_TOOL_INFO), fsBtn, themeBtn);
     if (EMBEDDED) title.remove();
     headWrap.appendChild(header);
     const progress = document.createElement("div"); progress.className = "slls-lhm-progress";

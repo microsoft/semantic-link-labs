@@ -1327,6 +1327,7 @@ function render({ model, el }) {
     }
     renderFullscreenBtn();
     headPin.insertBefore(sllsToolInfoButton(root, SLLS_TOOL_INFO), headPin.firstChild);
+    headPin.insertBefore(sllsFontSizeButton(root), headPin.firstChild);
     headPin.appendChild(fullscreenBtn);
 
     if (EMBEDDED) {
@@ -2737,7 +2738,7 @@ function render({ model, el }) {
 
         if (loading) {
             const msg = document.createElement("div");
-            msg.style.fontSize = "12.5px";
+            msg.style.fontSize = "calc(12.5px * var(--ui-font-scale, 1))";
             msg.style.color = "var(--ui-text-tertiary)";
             msg.textContent = "Computing the fix\u2026";
             panel.appendChild(msg);
@@ -2745,7 +2746,7 @@ function render({ model, el }) {
         }
         if (items.length === 0) {
             const msg = document.createElement("div");
-            msg.style.fontSize = "12.5px";
+            msg.style.fontSize = "calc(12.5px * var(--ui-font-scale, 1))";
             msg.style.color = "var(--ui-text-tertiary)";
             msg.textContent = "No further changes can be staged for this rule.";
             panel.appendChild(msg);

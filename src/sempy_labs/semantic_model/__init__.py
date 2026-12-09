@@ -21,6 +21,9 @@ from ._find_unused_objects import (
 from ._refresh_manager import (
     refresh_manager,
 )
+from ._semantic_view import (
+    list_semantic_views,
+)
 from ._cancel_query import (
     cancel_spid,
     list_sessions,
@@ -42,4 +45,5 @@ __all__ = [
     "list_sessions",
     "list_commands",
     "cancel_long_running_queries",
+    "list_semantic_views",
 ]

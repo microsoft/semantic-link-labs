@@ -350,6 +350,8 @@ function render({ model, el }) {
     // and close button and owns the model, theme and full screen, so only the
     // view's own actions stay in its header.
     const EMBEDDED = model.get("embedded") === true;
+    // Before the first layout, which measures text at the chosen text size.
+    sllsApplyFontSize(root);
     if (EMBEDDED) root.classList.add("slls-lv-embedded");
 
     function applyTheme() {
@@ -518,8 +520,15 @@ function render({ model, el }) {
     const _measureCtx = document.createElement("canvas").getContext("2d");
     function textWidth(text, font) {
         _measureCtx.font = font + " " + NODE_FONT_FAMILY;
-        return _measureCtx.measureText(String(text == null ? "" : text)).width;
+        return _measureCtx.measureText(String(text == null ? "" : text)).width * sllsFontScale(root);
     }
+    // Refit the nodes to their text at the new size (keeping their positions).
+    window.addEventListener("slls-font-size", () => {
+        if (!root.isConnected) return;
+        sllsSyncFontSize(root);
+        computeNodeWidths();
+        renderAll();
+    });
 
     // Size the report / model node widths so their full name and workspace row
     // fit inside the panel instead of spilling past the rounded border. Widths
@@ -678,6 +687,7 @@ function render({ model, el }) {
                     `${working() ? spinner() : ICON.refresh}</button>`
                 : "") +
             (EMBEDDED ? "" :
+                sllsFontSizeButtonHtml() +
                 `<button class="sl-info-btn" data-act="info" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>` +
                 `<button class="sl-theme-btn" data-act="fullscreen" title="${isFullscreen() ? "Exit full screen" : "Full screen"}" aria-label="${isFullscreen() ? "Exit full screen" : "Full screen"}">${isFullscreen() ? ICON.fullscreen_exit : ICON.fullscreen}</button>` +
                 `<button class="sl-theme-btn" data-act="theme" title="Toggle theme">${dm ? ICON.sun : ICON.moon}</button>`);
@@ -688,6 +698,7 @@ function render({ model, el }) {
         if (fsb) fsb.onclick = () => toggleFullscreen();
         const inf = h.querySelector('[data-act="info"]');
         if (inf) inf.onclick = () => sllsShowToolInfo(root, SLLS_TOOL_INFO);
+        sllsApplyFontSize(root);
         const thb = h.querySelector('[data-act="theme"]');
         if (thb) thb.onclick = () => {
             model.set("dark_mode", !(model.get("dark_mode") === true));

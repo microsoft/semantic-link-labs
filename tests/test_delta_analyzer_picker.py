@@ -94,9 +94,9 @@ def test_delta_picker_has_fullscreen_and_rightmost_theme_controls():
 
     assert 'fullscreenBtn.className = "sl-theme-btn"' in header
     assert 'themeBtn.className = "sl-theme-btn"' in header
-    # The info button comes first, the theme toggle last.
+    # The text size and info buttons come first, the theme toggle last.
     assert (
-        "header.append(titleIcon, titleWrap, spacer, "
+        "header.append(titleIcon, titleWrap, spacer, sllsFontSizeButton(root), "
         "sllsToolInfoButton(root, SLLS_TOOL_INFO), fullscreenBtn, themeBtn)" in header
     )
     assert "sllsDaSetupFullscreen(" in header

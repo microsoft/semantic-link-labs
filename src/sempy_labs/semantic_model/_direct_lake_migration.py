@@ -837,7 +837,7 @@ function render({ model, el }) {
     }
 
     function infoBtn() {
-        return `<button class="slls-mdl-btn slls-mdl-btn-icon" data-r="info" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>`;
+        return sllsFontSizeButtonHtml("slls-mdl-btn slls-mdl-btn-icon") + `<button class="slls-mdl-btn slls-mdl-btn-icon" data-r="info" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>`;
     }
 
     function fsBtn() {
@@ -1549,6 +1549,7 @@ function render({ model, el }) {
         });
         on('[data-r="fullscreen"]', "click", () => setFullscreen(!fsMode));
         on('[data-r="info"]', "click", () => sllsShowToolInfo(root, SLLS_TOOL_INFO));
+        sllsApplyFontSize(root);
         on('[data-r="analyze"]', "click", () => runAction("analyze"));
 
         // Model / workspace picker ("connect" screen).

@@ -3220,6 +3220,7 @@ function render({ model, el }) {
     infoBtn.innerHTML = SLLS_INFO_ICON;
     infoBtn.addEventListener("click", () => sllsShowToolInfo(root, SUBTOOL_INFO[viewOpen() ? "view" : "model"]));
     function editorInfoBtn() { return !pickerOpen && (viewOpen() || loaded()) ? [infoBtn] : []; }
+    const fontBtn = sllsFontSizeButton(root);
     const fsBtn = h("button", "sl-theme-btn");
     fsBtn.type = "button";
     sllsSetupFullscreen(root, fsBtn, "slls-sx-fs", ICON.fullscreen, ICON.fullscreen_exit);
@@ -3275,7 +3276,7 @@ function render({ model, el }) {
         if (viewOpen()) {
             if (!pickerOpen) renderViewHeaderControls();
             header.appendChild(h("div", "slls-sx-head-spacer"));
-            header.append(keepAliveSwitch(), ...editorInfoBtn(), fsBtn, themeBtn);
+            header.append(keepAliveSwitch(), fontBtn, ...editorInfoBtn(), fsBtn, themeBtn);
             return;
         }
         const busy = model.get("busy") || "";
@@ -3327,7 +3328,7 @@ function render({ model, el }) {
             header.appendChild(errBtn);
         }
         header.appendChild(h("div", "slls-sx-head-spacer"));
-        header.append(keepAliveSwitch(), ...editorInfoBtn(), fsBtn, themeBtn);
+        header.append(keepAliveSwitch(), fontBtn, ...editorInfoBtn(), fsBtn, themeBtn);
     }
 
     // ------------------------------------------------------------------
@@ -14045,8 +14046,8 @@ function render({ model, el }) {
             };
             zin.addEventListener("keydown", (ev) => { if (ev.key === "Enter") zin.blur(); });
             zin.addEventListener("change", () => { const n = parseInt(zin.value, 10); if (Number.isFinite(n)) setZoom(n / 100); else zin.value = String(Math.round(zoom * 100)); });
-            zoomBox.append(button("slls-sx-iconbtn", "", "zoom_in", () => setZoom(zoom * 1.2), "Zoom in"), zin, h("span", "", "%"),
-                button("slls-sx-iconbtn", "", "zoom_out", () => setZoom(zoom / 1.2), "Zoom out"));
+            zoomBox.append(button("slls-sx-iconbtn", "", "zoom_out", () => setZoom(zoom / 1.2), "Zoom out"), zin, h("span", "", "%"),
+                button("slls-sx-iconbtn", "", "zoom_in", () => setZoom(zoom * 1.2), "Zoom in"));
             wrapEl.appendChild(zoomBox);
             main.appendChild(wrapEl);
         }
@@ -15704,8 +15705,8 @@ function render({ model, el }) {
             };
             zin.addEventListener("keydown", (ev) => { if (ev.key === "Enter") zin.blur(); });
             zin.addEventListener("change", () => { const n = parseInt(zin.value, 10); if (Number.isFinite(n)) setZoom(n / 100); else zin.value = String(Math.round(zoom * 100)); });
-            zoomBox.append(button("slls-sx-iconbtn", "", "zoom_in", () => setZoom(zoom * 1.2), "Zoom in"), zin, h("span", "", "%"),
-                button("slls-sx-iconbtn", "", "zoom_out", () => setZoom(zoom / 1.2), "Zoom out"));
+            zoomBox.append(button("slls-sx-iconbtn", "", "zoom_out", () => setZoom(zoom / 1.2), "Zoom out"), zin, h("span", "", "%"),
+                button("slls-sx-iconbtn", "", "zoom_in", () => setZoom(zoom * 1.2), "Zoom in"));
             wrapEl.appendChild(zoomBox);
             main.appendChild(wrapEl);
         }

@@ -1476,7 +1476,7 @@ function render({ model, el }) {
     }
     function infoBtnHtml() {
         if (EMBEDDED) return "";
-        return `<button class="sl-info-btn" data-r="info" type="button" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>`;
+        return sllsFontSizeButtonHtml() + `<button class="sl-info-btn" data-r="info" type="button" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>`;
     }
     function fsBtnHtml() {
         if (EMBEDDED) return "";
@@ -1504,6 +1504,7 @@ function render({ model, el }) {
         if (fb) fb.addEventListener("click", () => setFs(!fsMode));
         const ib = root.querySelector('[data-r="info"]');
         if (ib) ib.addEventListener("click", () => sllsShowToolInfo(root, SLLS_TOOL_INFO));
+        if (!EMBEDDED) sllsApplyFontSize(root);
         const sw = root.querySelector('[data-r="swap"]');
         if (sw) sw.addEventListener("click", () => openPicker());
     }
