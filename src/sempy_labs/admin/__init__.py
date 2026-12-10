@@ -110,6 +110,16 @@ from ._policy_set import (
     deactivate_policy_set,
     get_active_policy_set,
 )
+from ._connections import (
+    list_connections,
+    get_connection,
+    delete_connection,
+    list_connection_role_assignments,
+    get_connection_role_assignment,
+    add_connection_role_assignment,
+    update_connection_role_assignment,
+    delete_connection_role_assignment,
+)
 
 __all__ = [
     "list_items",
@@ -181,4 +191,12 @@ __all__ = [
     "activate_policy_set",
     "deactivate_policy_set",
     "get_active_policy_set",
+    "list_connections",
+    "get_connection",
+    "delete_connection",
+    "list_connection_role_assignments",
+    "get_connection_role_assignment",
+    "add_connection_role_assignment",
+    "update_connection_role_assignment",
+    "delete_connection_role_assignment",
 ]
