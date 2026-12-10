@@ -122,6 +122,11 @@ def _resolve_connection_name_and_id(connection: str | UUID) -> Tuple[str, UUID]:
         raise ValueError(
             f"{icons.red_dot} The '{connection}' connection does not exist within the tenant."
         )
+    # Connection names are not unique across the tenant, so picking one would be arbitrary.
+    if len(df_filt) > 1:
+        raise ValueError(
+            f"{icons.red_dot} There are {len(df_filt)} connections named '{connection}' within the tenant. Please specify the connection ID instead."
+        )
 
     return connection, df_filt["Connection Id"].iloc[0]
 

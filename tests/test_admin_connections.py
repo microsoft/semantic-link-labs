@@ -107,6 +107,25 @@ def test_delete_connection_resolves_name(monkeypatch):
         admin_connections.delete_connection("Missing")
 
 
+def test_delete_connection_rejects_ambiguous_name(monkeypatch):
+    monkeypatch.setattr(
+        admin_connections,
+        "list_connections",
+        lambda: pd.DataFrame(
+            {
+                "Connection Name": ["Production", "Production"],
+                "Connection Id": [CONNECTION_ID, PRINCIPAL_ID],
+            }
+        ),
+    )
+    calls = _mock_base_api(monkeypatch)
+
+    with pytest.raises(ValueError, match="connection ID"):
+        admin_connections.delete_connection("Production")
+
+    assert calls == []
+
+
 def test_get_connection_role_assignment(monkeypatch):
     response = SimpleNamespace(
         json=lambda: {
