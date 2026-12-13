@@ -54,6 +54,7 @@ from sempy_labs.migration._purview_to_fabric._delegation import (
     readiness_markdown as render_readiness,
     wave_summaries,
 )
+from sempy_labs.migration._purview_to_fabric._outcomes import OUTCOMES as _OUTCOMES
 from sempy_labs.migration._purview_to_fabric._planning import open_decisions
 from sempy_labs.migration._purview_to_fabric._redaction import (
     plain_detail,
@@ -286,6 +287,90 @@ _GLANCE_CSS = """
 @media (max-width:1100px) { .slls-p2f .gl-wl, .slls-p2f .gl-wl.with-side { grid-template-columns:1fr; } .slls-p2f .gl-wrow { grid-template-columns:1fr; } .slls-p2f .gl-wrow .gl-arr { display:none; } .slls-p2f .gl-objwrap.with-detail { grid-template-columns:1fr; } }
 """
 
+_V2_CSS = r"""
+/* ---- v2 shell: header, journey rail, canvas (prototype .agent_cache/ux-v2) ---- */
+.slls-p2f { max-width:1440px; min-height:640px; font-size:14px; line-height:1.45; container:p2f / inline-size; }
+.slls-p2f .slls-p2f-header { padding:14px 24px; background:var(--ui-bg); gap:10px; }
+.slls-p2f .slls-p2f-title { font-size:20px; letter-spacing:-.01em; }
+.slls-p2f .slls-p2f-subtitle { font-size:13px; }
+.slls-p2f .p2f-layout { --p2f-rail-w:208px; display:grid; grid-template-columns:var(--p2f-rail-w) minmax(0,1fr); min-height:600px;
+  background:linear-gradient(to right, var(--ui-bg-tertiary) var(--p2f-rail-w), var(--ui-border) var(--p2f-rail-w) calc(var(--p2f-rail-w) + 1px), transparent calc(var(--p2f-rail-w) + 1px)); }
+.slls-p2f .p2f-rail { position:sticky; top:0; align-self:start; display:flex; flex-direction:column; gap:2px; padding:16px 10px; z-index:5; }
+.slls-p2f .p2f-step { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:8px 10px; border:0; border-radius:8px; background:none; color:var(--ui-text-secondary); font:inherit; font-size:14px; text-align:left; cursor:pointer; transition:background var(--ui-dur), color var(--ui-dur); }
+.slls-p2f .p2f-step:hover:not(:disabled) { background:var(--ui-bg-hover); color:var(--ui-text); }
+.slls-p2f .p2f-step.active { background:var(--ui-accent-soft); color:var(--ui-accent); font-weight:650; }
+.slls-p2f .p2f-step:disabled { opacity:.45; cursor:not-allowed; }
+.slls-p2f .p2f-step-ic { position:relative; width:20px; height:20px; display:grid; place-items:center; flex:none; }
+.slls-p2f .p2f-step-ic svg { width:18px; height:18px; }
+.slls-p2f .p2f-step-t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slls-p2f .p2f-step-n { margin-left:auto; min-width:22px; padding:1px 7px; border-radius:10px; font-size:12px; font-weight:600; text-align:center; font-variant-numeric:tabular-nums; background:var(--ui-bg-secondary); color:var(--ui-text-secondary); }
+.slls-p2f .p2f-step-n.attention { background:var(--ui-c-needs-bg); color:var(--ui-c-needs-fg); }
+.slls-p2f .p2f-step-n.done { background:transparent; color:var(--ui-c-done-fg); }
+.slls-p2f .p2f-step-dot { display:none; position:absolute; top:-3px; right:-4px; width:8px; height:8px; border-radius:50%; background:var(--ui-text-tertiary); box-shadow:0 0 0 2px var(--ui-bg-tertiary); }
+.slls-p2f .p2f-step-dot.attention { background:var(--ui-c-needs-bar); }
+.slls-p2f .p2f-step-dot.done { background:var(--ui-c-done-bar); }
+.slls-p2f .p2f-rail-div { height:1px; background:var(--ui-border); margin:10px 8px; }
+.slls-p2f .p2f-rail-foot { margin-top:16px; padding:12px 10px 0; border-top:1px solid var(--ui-border); font-size:12px; color:var(--ui-text-secondary); display:flex; gap:8px; align-items:center; min-width:0; }
+.slls-p2f .p2f-rail-foot span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slls-p2f .p2f-live { width:7px; height:7px; border-radius:50%; background:var(--ui-c-done-bar); flex:none; }
+.slls-p2f .p2f-canvas { padding:24px 28px 28px; min-width:0; }
+.slls-p2f .p2f-canvas > .ui-crumbbar { margin:-8px 0 12px; padding:0; font-size:13px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-canvas > .ui-crumbbar:empty { display:none; }
+.slls-p2f .slls-p2f-attribution { padding:20px 0 0; }
+/* Connect pane: Overview shows the summary; Connect shows the connection form. */
+.slls-p2f [data-pane="connect"][data-view="overview"] [data-connect-box] { display:none; }
+.slls-p2f [data-pane="connect"][data-view="connect"] [data-home], .slls-p2f [data-pane="connect"][data-view="connect"] [data-home-cta] { display:none; }
+.slls-p2f [data-pane="connect"][data-view="connect"] .slls-p2f-connectbox > summary { display:none; }
+/* Page headings: a functional title and at most one plain line. */
+.slls-p2f .p2f-head { display:flex; gap:16px; align-items:flex-end; justify-content:space-between; margin:0 0 20px; flex-wrap:wrap; }
+.slls-p2f .p2f-head h2 { margin:0; font-size:22px; line-height:1.25; letter-spacing:-.015em; font-weight:650; }
+.slls-p2f .p2f-head p { margin:4px 0 0; color:var(--ui-text-secondary); font-size:14px; max-width:76ch; }
+.slls-p2f .p2f-head .p2f-head-acts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+/* Surfaces and type: calm, spacious, 12px minimum. */
+.slls-p2f .slls-p2f-card { background:var(--ui-bg); border:1px solid var(--ui-border); border-radius:12px; padding:20px; box-shadow:none; margin-bottom:20px; }
+.slls-p2f .slls-p2f-card-head { margin-bottom:14px; gap:10px; }
+.slls-p2f .slls-p2f-card-title { font-size:16px; letter-spacing:-.01em; }
+.slls-p2f .slls-p2f-card-head > svg { width:18px; height:18px; color:var(--ui-accent); }
+.slls-p2f .slls-p2f-hint { font-size:13px; color:var(--ui-text-secondary); }
+.slls-p2f .slls-p2f-muted { color:var(--ui-text-secondary); }
+.slls-p2f .slls-p2f-pill { font-size:12px; }
+.slls-p2f .slls-p2f-table { font-size:13px; }
+.slls-p2f .slls-p2f-table th { font-size:12px; padding:9px 12px; }
+.slls-p2f .slls-p2f-table td { padding:9px 12px; vertical-align:middle; }
+.slls-p2f .slls-p2f-btn { font-weight:600; font-size:13px; }
+.slls-p2f .slls-p2f-stat-sub, .slls-p2f .slls-p2f-step-card .s, .slls-p2f .slls-p2f-legend, .slls-p2f .slls-p2f-badge { font-size:12px; }
+.slls-p2f .slls-p2f-wl-stage, .slls-p2f .slls-p2f-railhead, .slls-p2f .slls-p2f-dsec h4 { font-size:12px; }
+.slls-p2f .slls-p2f-banner { border-radius:10px; }
+/* Outcome chips (one tone and icon per outcome, everywhere). */
+.slls-p2f .p2f-ochip { gap:5px; }
+.slls-p2f .p2f-ochip::before { display:none; }
+.slls-p2f .p2f-ochip svg { width:13px; height:13px; }
+/* Segmented views inside a step (Policy, Plan). */
+.slls-p2f .p2f-seg { display:inline-flex; gap:2px; padding:3px; border:1px solid var(--ui-border); background:var(--ui-bg-secondary); border-radius:8px; margin:0 0 16px; flex-wrap:wrap; }
+.slls-p2f .p2f-seg button { padding:5px 12px; border:0; border-radius:6px; background:transparent; color:var(--ui-text-secondary); font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
+.slls-p2f .p2f-seg button[aria-selected="true"] { color:var(--ui-text); background:var(--ui-bg); box-shadow:var(--ui-elev-1); font-weight:600; }
+.slls-p2f .p2f-seg .n { margin-left:6px; font-size:12px; color:var(--ui-text-secondary); font-variant-numeric:tabular-nums; }
+/* Narrow cells: an icon rail below 1100px, a top stepper below 700px (no scrollbar). */
+@container p2f (max-width: 1099px) {
+  .slls-p2f .p2f-layout { --p2f-rail-w:60px; }
+  .slls-p2f .p2f-rail { padding:12px 8px; align-items:center; }
+  .slls-p2f .p2f-step { width:44px; height:40px; justify-content:center; padding:0; gap:0; }
+  .slls-p2f .p2f-step-t, .slls-p2f .p2f-step-n, .slls-p2f .p2f-rail-foot { display:none; }
+  .slls-p2f .p2f-step-dot { display:block; }
+  .slls-p2f .p2f-rail-div { width:28px; margin:8px auto; }
+  .slls-p2f .p2f-canvas { padding:20px 22px 24px; }
+}
+@container p2f (max-width: 699px) {
+  .slls-p2f .p2f-layout { display:block; background:none; }
+  .slls-p2f .p2f-rail { flex-direction:row; flex-wrap:wrap; justify-content:center; gap:2px; padding:8px; border-bottom:1px solid var(--ui-border); background:var(--ui-bg-tertiary); }
+  .slls-p2f .p2f-step { width:38px; height:36px; }
+  .slls-p2f .p2f-rail-div { width:1px; height:22px; margin:7px 4px; }
+  .slls-p2f .p2f-canvas { padding:16px; }
+  .slls-p2f .slls-p2f-header { padding:12px 16px; flex-wrap:wrap; }
+}
+@media (prefers-reduced-motion: reduce) { .slls-p2f *, .slls-p2f *::before, .slls-p2f *::after { transition:none !important; animation:none !important; } }
+"""
+
 _WIDGET_CSS = """
 .slls-p2f { __LIGHT_THEME__
     width:100%; max-width:1240px; min-height:560px; margin:auto; overflow:hidden;
@@ -304,13 +389,6 @@ _WIDGET_CSS = """
 .slls-p2f-heading { min-width:0; margin-right:auto; }
 .slls-p2f-title { margin:0; font-size:20px; line-height:1.2; font-weight:650; }
 .slls-p2f-subtitle { margin-top:3px; font-size:12.5px; color:var(--ui-text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.slls-p2f-tabs { display:flex; gap:2px; padding:0 16px; border-bottom:1px solid var(--ui-border); overflow-x:auto; }
-.slls-p2f-tab { display:inline-flex; align-items:center; gap:7px; padding:11px 12px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--ui-text-secondary); cursor:pointer; white-space:nowrap; }
-.slls-p2f-tab:hover { color:var(--ui-text); }
-.slls-p2f-tab.active { color:var(--ui-accent); border-bottom-color:var(--ui-accent); font-weight:600; }
-.slls-p2f-tab:disabled { opacity:.45; cursor:not-allowed; }
-.slls-p2f-tab svg { width:15px; height:15px; }
-.slls-p2f-step { font-size:11px; color:var(--ui-text-tertiary); font-variant-numeric:tabular-nums; }
 .slls-p2f-body { padding:18px 20px; }
 .slls-p2f-pane { display:none; }
 .slls-p2f-pane.active { display:block; }
@@ -538,11 +616,6 @@ _WIDGET_CSS += """
 .slls-p2f.slls-p2f-fs { overflow:auto; }
 .slls-p2f-header { background:linear-gradient(180deg,var(--ui-bg-secondary),var(--ui-bg)); }
 .slls-p2f-mark { background:var(--ui-accent-soft); }
-.slls-p2f-tabs { position:relative; border-bottom:0; }
-.slls-p2f-tab { border-bottom:0; transition:color var(--ui-dur); }
-.slls-p2f-tab.active { border-bottom:0; }
-.slls-p2f-tabs .ui-tabline { bottom:0; }
-.slls-p2f-sticky { position:sticky; top:0; z-index:6; }
 .slls-p2f-card, .slls-p2f-stat, .slls-p2f-group, .slls-p2f-detail { border-radius:var(--ui-r-md); }
 .slls-p2f-card { background:var(--ui-bg-secondary); box-shadow:var(--ui-elev-1); }
 .slls-p2f-btn { border-radius:var(--ui-r-sm); transition:transform var(--ui-dur) var(--ui-ease), box-shadow var(--ui-dur) var(--ui-ease), background var(--ui-dur); }
@@ -554,7 +627,6 @@ _WIDGET_CSS += """
 .slls-p2f-group { transition:box-shadow var(--ui-dur) var(--ui-ease); }
 .slls-p2f-group:hover { box-shadow:var(--ui-elev-1); }
 .slls-p2f-gbar { margin:6px 0 0; max-width:360px; }
-.slls-p2f-sticky .ui-crumbbar { padding:6px 20px; }
 .slls-p2f-detail-empty { box-shadow:none; background:transparent; border-style:dashed; }
 .slls-p2f-bulk, .slls-p2f-detail { top:var(--slls-p2f-sticky-h, 0px); }
 @media (max-width:1100px) { .slls-p2f-detail-empty { display:none; } }
@@ -567,6 +639,8 @@ _WIDGET_CSS += """
 .slls-p2f-group.kbd-on, .slls-p2f-sub.kbd-on { box-shadow:0 0 0 2px var(--ui-focus); }
 @media (max-width:860px) { .slls-p2f-home-top { grid-template-columns:1fr; } .slls-p2f-body { padding:12px; } .slls-p2f-header { padding:12px; } }
 """
+
+_WIDGET_CSS += _V2_CSS
 
 # Catalog icons the at-a-glance views use (Purview sources, Fabric items, curation).
 _GLANCE_ICONS = (
@@ -610,8 +684,14 @@ function render({ model, el }) {
         swap: `__I_SWAP__`, refresh: `__I_REFRESH__`, search: `__I_SEARCH__`, link: `__I_LINK__`, shield: `__I_SHIELD__`,
         scan: `__I_SCAN__`, book: `__I_BOOK__`, database: `__I_DATABASE__`, workflow: `__I_WORKFLOW__`, play: `__I_PLAY__`,
         history: `__I_HISTORY__`, alert: `__I_ALERT__`, check: `__I_CHECK__`, info: `__I_INFO__`, download: `__I_DOWNLOAD__`,
-        sync: `__I_SYNC__`, users: `__I_USERS__`,
+        sync: `__I_SYNC__`, users: `__I_USERS__`, home: `__I_HOME__`, sliders: `__I_SLIDERS__`, listTree: `__I_LIST_TREE__`,
+        tick: `__I_TICK__`, guided: `__I_GUIDED__`, later: `__I_LATER__`, minus: `__I_MINUS__`, verify: `__I_VERIFY__`,
     };
+    // The five outcomes (sempy_labs.migration._purview_to_fabric._outcomes, the one mapping).
+    const OUTCOMES = __P2F_OUTCOMES__;
+    const OUTCOME_ICON = { automatic: I.tick, needs: I.info, manual: I.guided, later: I.later, skipped: I.minus };
+    const fiveOf = (counts) => OUTCOMES.map((o) => { const parts = {}; o.buckets.forEach((b) => { parts[b] = Number((counts || {})[b] || 0); }); return Object.assign({}, o, { parts, count: Object.values(parts).reduce((a, b) => a + b, 0) }); });
+    const outcomeChip = (key, text) => { const o = OUTCOMES.find((x) => x.key === key) || {}; return `<span class="ui-chip p2f-ochip" data-tone="${esc(o.tone || key)}">${OUTCOME_ICON[key] || ""}${esc(text || o.label || key)}</span>`; };
     // Catalog icons (sempy_labs._ui_components.ICONS): what becomes what, and where.
     const G = __GLANCE_ICONS__;
     const gi = (k) => G[k] || G.database;
@@ -636,10 +716,22 @@ function render({ model, el }) {
     const curValue = (code, outcome, n, first) => `<span class="gl-chip ${esc(outcome)}" title="${esc(`${CUR_LABEL[code]}: ${OUT_HINT[outcome] || outcome}`)}">${gi(CUR_ICON[code])}${esc(CUR_SHORT[code])}${code !== "desc" && first ? `: ${esc(first)}` : ""}${n > 1 && code !== "desc" ? ` +${esc(n - 1)}` : ""}</span>`;
     const mapSide = (o, after) => ({ svg: gi((o || {}).i), type: (o || {}).type, name: (o || {}).name, sub: (o || {}).sub, tone: (o || {}).tone || "", after: after || "" });
     const shortName = (label) => { const v = String(label || ""); return /:\/\//.test(v) ? v.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() || v : v; };
-    const TABS = [
-        ["connect", "Home", I.link], ["inventory", "Explore", I.scan], ["decide", "Decide", I.book],
-        ["tasks", "Organize", I.users], ["execute", "Run", I.play], ["history", "History", I.history], ["readiness", "Readiness", I.check],
+    // The panes (one per engine view) and the journey steps that show them. A step shows
+    // a pane, and for Decide one of its views (dtab); the current step is derived from
+    // them, so every link that opens a pane or view lights the right step.
+    const TABS = [["connect", "Overview"], ["inventory", "Discover"], ["decide", "Decide"], ["tasks", "Requests"], ["execute", "Run"], ["history", "History"], ["readiness", "Verify"]];
+    const STEPS = [
+        ["overview", "Overview", I.home, "connect"], ["connect", "Connect", I.link, "connect"], ["discover", "Discover", I.scan, "inventory"],
+        ["policy", "Policy", I.sliders, "decide", "policy"], ["questions", "Questions", I.info, "decide", "worklist"], ["plan", "Plan", I.listTree, "decide", "all"],
+        ["run", "Run", I.play, "execute"], ["verify", "Verify", I.verify, "readiness"], ["requests", "Requests", I.users, "tasks", null, true], ["history", "History", I.history, "history", null, true],
     ];
+    const DTAB_STEP = { policy: "policy", byrule: "policy", rules: "policy", worklist: "questions", where: "plan", all: "plan" };
+    const TAB_STEP = { inventory: "discover", execute: "run", readiness: "verify", tasks: "requests", history: "history" };
+    function curStep() {
+        if (s.tab === "connect") return s.connectView || (connected() ? "overview" : "connect");
+        if (s.tab === "decide") return DTAB_STEP[dtab()] || "questions";
+        return TAB_STEP[s.tab] || "overview";
+    }
     const DISPOSITION_CLASS = { "Execute": "d-execute", "Guided": "d-guided", "Preserve/defer": "d-preserve", "Gap": "d-gap", "Stretch": "d-stretch" };
     const RESULT_CLASS = { authorized: "good", denied: "bad", unknown: "warn" };
     const EXTRACTION_CLASS = { extracted: "good", extracted_empty: "good", not_present: "", partial: "warn", denied: "warn", failed: "bad", not_extracted: "warn", skipped: "warn", in_progress: "warn" };
@@ -732,14 +824,17 @@ function render({ model, el }) {
             <button class="sl-theme-btn" data-fullscreen title="Full screen"></button>
             <button class="sl-theme-btn" data-theme title="Toggle light/dark mode"></button>
         </div>
-        <div class="ui-sticky slls-p2f-sticky" data-testid="tab-strip"><div class="slls-p2f-tabs" role="tablist" aria-label="Migration steps"></div><div class="ui-crumbbar" data-crumbbar aria-live="polite"></div></div>
-        <div class="slls-p2f-body">
+        <div class="p2f-layout">
+            <nav class="p2f-rail" data-rail aria-label="Migration steps" data-testid="journey-rail"></nav>
+            <div class="slls-p2f-body p2f-canvas" data-canvas>
             ${K.svg.defs}
+            <div class="ui-crumbbar" data-crumbbar aria-live="polite"></div>
             <div data-status data-testid="status" role="status" aria-live="polite"></div>
             <div data-device-code></div>
             ${TABS.map(([key]) => `<div class="slls-p2f-pane" data-pane="${key}"></div>`).join("")}
-        </div>
-        <div class="slls-p2f-attribution">__SLLS_ATTRIBUTION__</div>`;
+            <div class="slls-p2f-attribution">__SLLS_ATTRIBUTION__</div>
+            </div>
+        </div>`;
     const $ = (selector) => root.querySelector(selector);
     const pane = (key) => root.querySelector(`[data-pane="${key}"]`);
 
@@ -747,7 +842,7 @@ function render({ model, el }) {
     const drawThemeButton = () => { themeBtn.innerHTML = model.get("dark_mode") ? I.sun : I.moon; };
     themeBtn.addEventListener("click", () => { model.set("dark_mode", !model.get("dark_mode")); model.save_changes(); });
     sllsSetupFullscreen(root, $("[data-fullscreen]"), "slls-p2f-fs", I.fullscreen, I.fullscreenExit);
-    $("[data-change]").addEventListener("click", () => { s.tab = "connect"; draw(); });
+    $("[data-change]").addEventListener("click", () => { s.tab = "connect"; s.connectView = "connect"; draw(); });
     $("[data-reload]").addEventListener("click", () => dispatch("reload_workspaces"));
 
     // ---------------------------------------------------------------- Connect form (built once)
@@ -1333,6 +1428,18 @@ function render({ model, el }) {
         const part = (x) => x ? { id: x.id, name: x.name } : null;
         return { workspace: part(rec.workspace), lakehouse: part(rec.lakehouse), domain: part(rec.domain) };
     }
+    // A step's heading: a functional title and at most one plain line.
+    const pageHead = (title, text, acts) => `<div class="p2f-head"><div><h2>${esc(title)}</h2>${text ? `<p>${text}</p>` : ""}</div>${acts ? `<div class="p2f-head-acts">${acts}</div>` : ""}</div>`;
+    const STEP_HEAD = {
+        policy: ["Policy", "Rules answer the recurring questions. Nothing is written until you approve it in Run."],
+        questions: ["Questions", ""],
+        plan: ["Plan", "Every change, by Purview item and where it lands in Fabric."],
+    };
+    function decideHead(dv) {
+        const step = DTAB_STEP[dtab()] || "questions";
+        const [title, text] = STEP_HEAD[step];
+        return pageHead(title, text) + (step === "questions" ? heroHtml(dv) : "") + subtabsHtml(dv);
+    }
     function heroHtml(dv) {
         const w = wlData();
         const left = w.left || 0;
@@ -1820,7 +1927,7 @@ function render({ model, el }) {
         return false;
     }
     // ---------------------------------------------------------------- Worklist: one decision at a time
-    const DTABS = [["policy", "Policy"], ["worklist", "What's left"], ["byrule", "By rule"], ["where", "Where it goes"], ["all", "All items"], ["rules", "Rules & views"]];
+    const DTABS = [["policy", "Rules"], ["byrule", "By rule"], ["rules", "Exceptions & views"], ["worklist", "Questions"], ["all", "Items"], ["where", "Destinations"]];
     // A first visit with no profile adopted opens on Policy (AC-94.1).
     const dtab = () => s.dtab || (pol().first && !s.policySkip ? "policy" : "worklist");
     const wlData = () => decideView().worklist || { rows: [], stages: [], left: 0 };
@@ -1848,10 +1955,13 @@ function render({ model, el }) {
     }
     function subtabsHtml(dv) {
         const t = destView().totals || {};
-        const counts = { worklist: (wlData().left || 0), where: (t.unassigned || 0) + (t.incomplete || 0), all: (dv.queues || {}).needs || 0, rules: (dv.rules || []).length, byrule: (pol().rules || []).filter((r) => r.applies).length };
-        const tabs = DTABS.map(([k, text]) => `<button class="slls-p2f-subtab" role="tab" data-dtab="${k}" aria-selected="${dtab() === k}" ${dtab() === k ? "" : 'tabindex="-1"'}>${esc(text)}${counts[k] ? `<span class="n">${esc(num(counts[k]))}</span>` : ""}</button>`).join("");
+        const counts = { worklist: (wlData().left || 0), where: (t.unassigned || 0) + (t.incomplete || 0), all: (dv.queues || {}).needs || 0, rules: (pol().exceptions || {}).count || 0, byrule: (pol().rules || []).filter((r) => r.wins).length };
+        const step = DTAB_STEP[dtab()] || "questions";
+        const mine = DTABS.filter(([k]) => DTAB_STEP[k] === step);
         const side = dtab() === "worklist" ? `<span class="spacer"></span><button class="slls-p2f-btn" data-side-toggle aria-expanded="${!!s.side}">Details ${s.side ? "\u25BE" : "\u25B8"}</button>` : "";
-        return `<div class="slls-p2f-subtabs" data-testid="decide-tabs"><div role="tablist" aria-label="Decide views" style="display:flex;gap:4px">${tabs}</div>${side}</div>`;
+        if (mine.length < 2) return side ? `<div class="slls-p2f-subtabs p2f-subbar" data-testid="decide-tabs">${side}</div>` : "";
+        const tabs = mine.map(([k, text]) => `<button role="tab" data-dtab="${k}" aria-selected="${dtab() === k}" ${dtab() === k ? "" : 'tabindex="-1"'}>${esc(text)}${counts[k] ? `<span class="n">${esc(num(counts[k]))}</span>` : ""}</button>`).join("");
+        return `<div class="p2f-seg" role="tablist" aria-label="${esc(step === "plan" ? "Plan views" : "Policy views")}" data-testid="decide-tabs">${tabs}</div>`;
     }
     const SHORT_TYPE = [[/azure data lake storage gen2/i, "ADLS Gen2"], [/azure blob storage/i, "Blob"], [/azure sql database/i, "Azure SQL"], [/azure files?/i, "Files"], [/azure cosmos db/i, "Cosmos DB"], [/amazon s3/i, "S3"]];
     function railLabel(label) {
@@ -2415,14 +2525,14 @@ function render({ model, el }) {
         s.where = dtab() === "where";
         const conns0 = `<datalist id="slls-p2f-connections">${(model.get("connections") || []).map((c) => `<option value="${esc(c.id)}" label="${esc(`${c.name || ""} (${c.type || ""})`)}">`).join("")}</datalist><datalist id="slls-p2f-until">${(((dv.facets || {}).wave || []).filter(([v]) => v && v !== "__none")).map(([v]) => `<option value="${esc(v)}">`).join("")}</datalist>`;
         // Once shown, Policy stays the view until the person leaves it (adopting ends the first visit).
-        if (dtab() === "policy") { s.dtab = "policy"; box.innerHTML = conns0 + heroHtml(dv) + subtabsHtml(dv) + policyHtml(); return; }
-        if (dtab() === "byrule") { box.innerHTML = conns0 + heroHtml(dv) + subtabsHtml(dv) + byRuleHtml(); return; }
-        if (dtab() === "worklist") { box.innerHTML = conns0 + heroHtml(dv) + subtabsHtml(dv) + polLeftBar() + worklistHtml(dv); return; }
-        if (dtab() === "where") { box.innerHTML = conns0 + heroHtml(dv) + subtabsHtml(dv) + whereHtml(); return; }
-        if (dtab() === "rules") { box.innerHTML = conns0 + heroHtml(dv) + subtabsHtml(dv) + (rulesHtml(dv) || "") + ((dv.rules || []).length || dv.rule_preview ? "" : card(I.workflow, "Rules", `<p class="slls-p2f-hint">A rule records one decision for every operation that matches, now and later. Make one from a decision in the Worklist.</p>`)) + polExceptionsCard() + viewsCard(dv); return; }
+        if (dtab() === "policy") { s.dtab = "policy"; box.innerHTML = conns0 + decideHead(dv) + policyHtml(); return; }
+        if (dtab() === "byrule") { box.innerHTML = conns0 + decideHead(dv) + byRuleHtml(); return; }
+        if (dtab() === "worklist") { box.innerHTML = conns0 + decideHead(dv) + polLeftBar() + worklistHtml(dv); return; }
+        if (dtab() === "where") { box.innerHTML = conns0 + decideHead(dv) + whereHtml(); return; }
+        if (dtab() === "rules") { box.innerHTML = conns0 + decideHead(dv) + (rulesHtml(dv) || "") + ((dv.rules || []).length || dv.rule_preview ? "" : card(I.workflow, "Rules", `<p class="slls-p2f-hint">A rule records one decision for every operation that matches, now and later. Make one from a decision in the Worklist.</p>`)) + polExceptionsCard() + viewsCard(dv); return; }
         if ((s.allMode || "objects") !== "ops") {
             const det = detailHtml();
-            box.innerHTML = conns0 + heroHtml(dv) + subtabsHtml(dv) + `<div class="gl-objwrap ${det ? "with-detail" : ""}"><div class="gl-objmain">${objectsHtml("decide")}</div>${det}</div>`;
+            box.innerHTML = conns0 + decideHead(dv) + `<div class="gl-objwrap ${det ? "with-detail" : ""}"><div class="gl-objmain">${objectsHtml("decide")}</div>${det}</div>`;
             return;
         }
         const dp = Object.assign({}, dv.params || {}, s.pendingScope || {});
@@ -2439,7 +2549,7 @@ function render({ model, el }) {
         const detail = detailHtml();
         const waves = ((dv.facets || {}).wave || []).filter(([v]) => v && v !== "__none");
         const conns = `<datalist id="slls-p2f-until">${waves.map(([v]) => `<option value="${esc(v)}">`).join("")}</datalist><datalist id="slls-p2f-connections">${(model.get("connections") || []).map((c) => `<option value="${esc(c.id)}" label="${esc(`${c.name || ""} (${c.type || ""})`)}">`).join("")}</datalist>`;
-        box.innerHTML = conns + heroHtml(dv) + subtabsHtml(dv) + `<div class="gl-modebar">${allModes()}</div><div class="slls-p2f-decide ${detail ? "with-detail" : ""}">${decideRail(dv.queues || {}, q)}<div class="slls-p2f-decide-main">${main}</div>${detail}</div>`;
+        box.innerHTML = conns + decideHead(dv) + `<div class="gl-modebar">${allModes()}</div><div class="slls-p2f-decide ${detail ? "with-detail" : ""}">${decideRail(dv.queues || {}, q)}<div class="slls-p2f-decide-main">${main}</div>${detail}</div>`;
     }
     function drawExecute() {
         const box = pane("execute");
@@ -2847,20 +2957,48 @@ function render({ model, el }) {
         const start = s.pending ? s.pending.at : s.busySince;
         if (start) root.querySelectorAll("[data-elapsed]").forEach((el) => { el.textContent = clock(Date.now() - start); });
     }, 1000);
-    function drawTabs() {
+    // What each step shows on the rail: a count (questions, approvals, requests) or a tick.
+    function railBadge(step) {
+        const h = model.get("home") || {};
+        const ak = h.asks || {};
+        const st = stats();
+        if (step === "connect") return connected() ? ["done", "\u2713", "Connected"] : null;
+        if (step === "discover") return (model.get("snapshot") || {}).snapshot_id ? ["done", "\u2713", "Inventory read"] : null;
+        if (step === "questions") {
+            const pc = pol().adopted ? (pol().counts || {}) : null;
+            const n = pc ? decLeft(pc) : (wlData().left || 0);
+            return n ? ["attention", num(n), `${num(n)} question${n === 1 ? "" : "s"}`] : null;
+        }
+        if (step === "run") { const n = st.to_approve != null ? st.to_approve : st.ready; return st.approved ? ["", num(st.approved), `${num(st.approved)} approved`] : n ? ["", num(n), `${num(n)} ready to approve`] : null; }
+        if (step === "requests") { const n = (ak.for_me || 0) + (ak.run_for_me || 0) + pendingReviews(); return n ? ["attention", num(n), `${num(n)} waiting for you`] : null; }
+        if (step === "policy" && s.polDirty) return ["attention", "\u2022", "Unsaved changes"];
+        return null;
+    }
+    function drawRail() {
         const ok = connected();
-        $(".slls-p2f-tabs").innerHTML = TABS.map(([key, text, icon], index) => `<button class="slls-p2f-tab ${s.tab === key ? "active" : ""}" data-tab="${key}" role="tab" aria-selected="${s.tab === key}" ${key !== "connect" && !ok ? "disabled" : ""}>${icon}<span>${text}</span>${key === "decide" && pendingReviews() ? `<span class="slls-p2f-pill warn" title="Waiting for your review">${esc(pendingReviews())}</span>` : ""}<span class="slls-p2f-step">${index + 1}</span></button>`).join("");
-        root.querySelectorAll("[data-pane]").forEach((p) => p.classList.toggle("active", p.dataset.pane === s.tab));
-        drawCrumb();
-        // The tab underline and the sticky offset (sticky bars stop below the tab strip).
-        measure();
+        const cur = curStep();
+        const item = ([key, text, icon, , , secondary]) => {
+            const b = railBadge(key);
+            const off = !["overview", "connect"].includes(key) && !ok;
+            return `${secondary && key === "requests" ? '<div class="p2f-rail-div" role="presentation"></div>' : ""}<button type="button" class="p2f-step ${cur === key ? "active" : ""}" data-step="${key}" ${cur === key ? 'aria-current="page"' : ""} ${off ? "disabled" : ""} title="${esc(text)}${b ? ` \u00b7 ${esc(b[2])}` : ""}" aria-label="${esc(text)}${b ? `, ${esc(b[2])}` : ""}"><span class="p2f-step-ic">${icon}${b ? `<span class="p2f-step-dot ${b[0]}" aria-hidden="true"></span>` : ""}</span><span class="p2f-step-t">${esc(text)}</span>${b ? `<span class="p2f-step-n ${b[0]}" aria-hidden="true">${esc(b[1])}</span>` : ""}</button>`;
+        };
         const c = model.get("connection") || {};
-        $("[data-subtitle]").textContent = c.purview_account ? `${c.purview_account} \u2192 ${c.workspace_name || "Fabric"}${c.migration_id ? ` \u00b7 migration ${c.migration_id.slice(0, 8)}` : ""}` : "Inventory, plan and migrate Microsoft Purview metadata into Fabric OneLake Catalog";
+        const foot = ok ? `<div class="p2f-rail-foot" title="${esc(c.purview_account || "")}"><span class="p2f-live" aria-hidden="true"></span><span>${esc(c.purview_account || "Connected")}</span></div>` : "";
+        $("[data-rail]").innerHTML = STEPS.map(item).join("") + foot;
+        root.querySelectorAll("[data-pane]").forEach((p) => p.classList.toggle("active", p.dataset.pane === s.tab));
+        const cp = pane("connect");
+        if (cp) cp.dataset.view = s.tab === "connect" ? cur : "";
+        drawCrumb();
+        measure();
+        const lhName = c.lakehouse_name || (model.get("form") || {}).lakehouse_name || s.form.lakehouse_name;
+        const sub = c.purview_account ? `${c.purview_account} \u2192 ${c.workspace_name || "Fabric"}${lhName ? ` \u00b7 state: ${lhName}` : ""}` : "Plan and move Microsoft Purview governance into Fabric";
+        $("[data-subtitle]").textContent = sub;
         const reload = $("[data-reload]");
         reload.classList.toggle("sl-spinning", !!model.get("picker_loading"));
         reload.disabled = !!model.get("picker_loading");
         $("[data-connect]").disabled = !!model.get("busy");
     }
+    const drawTabs = drawRail;
     // Only the visible pane is drawn (another is drawn when its tab opens), so a large
     // estate does not redraw every tab on each message from the notebook.
     const PANE_DRAW = { connect: () => drawHome(), inventory: () => drawInventory(), decide: () => drawDecide(), tasks: () => drawTasks(), execute: () => drawExecute(), history: () => drawHistory(), readiness: () => drawReadiness() };
@@ -2964,9 +3102,10 @@ function render({ model, el }) {
         };
     }
     function measure() {
-        K.tabline($(".slls-p2f-tabs"));
-        const sticky = $(".slls-p2f-sticky");
-        if (sticky) root.style.setProperty("--slls-p2f-sticky-h", `${sticky.offsetHeight}px`);
+        // Sticky bars stop below the top stepper on narrow cells (the rail is beside them otherwise).
+        const rail = $("[data-rail]");
+        const top = rail && root.offsetWidth && root.offsetWidth < 700 ? rail.offsetHeight : 0;
+        root.style.setProperty("--slls-p2f-sticky-h", `${top}px`);
     }
     // Entering or leaving full screen (or resizing the notebook) moves the tabs.
     if (typeof ResizeObserver === "function") {
@@ -2978,7 +3117,8 @@ function render({ model, el }) {
         const bar = $("[data-crumbbar]");
         if (!bar) return;
         const n = typeof selectionCount === "function" ? selectionCount() : 0;
-        const parts = [`<b>${esc((TABS.find((t) => t[0] === s.tab) || [0, s.tab])[1])}</b>`];
+        // Only the filters narrowing Plan's list (the step is named by the rail and its heading).
+        const parts = [];
         if (s.tab === "decide" && dtab() === "all") {
             const dp = (model.get("decide") || {}).params || {};
             if (dp.queue) parts.push(`Queue: ${esc(label(dp.queue))}`);
@@ -2987,14 +3127,19 @@ function render({ model, el }) {
             if (dp.rule) parts.push(`Covered by rule: ${esc(dp.rule)} (every queue)`);
         }
         if (n) parts.push(`${esc(num(n))} selected`);
-        bar.innerHTML = parts.join(" \u00b7 ");
+        bar.innerHTML = parts.length ? `<b>Showing</b> ${parts.join(" \u00b7 ")}` : "";
     }
+    // The pane a link names, as its step (Decide opens at its current view).
     function goTab(key) {
-        const tab = root.querySelector(`[data-tab="${key}"]`);
-        if (tab && !tab.disabled) tab.click();
+        const st = key === "decide" ? (DTAB_STEP[dtab()] || "questions") : key === "connect" ? "overview" : TAB_STEP[key] || key;
+        goStep(st);
+    }
+    function goStep(key) {
+        const b = root.querySelector(`[data-step="${key}"]`);
+        if (b && !b.disabled) b.click();
     }
     function showPalette() {
-        K.palette(TABS.map(([key, text]) => ({ label: `Go to ${text}`, hint: "Tab", run: () => goTab(key) })).concat([
+        K.palette(STEPS.map(([key, text]) => ({ label: `Go to ${text}`, hint: "Step", run: () => goStep(key) })).concat([
             { label: "Toggle light/dark", hint: "Theme", run: () => { const b = $("[data-theme]"); if (b) b.click(); } },
             { label: "Toggle row density", hint: "Layout", run: () => { const b = $("[data-density-toggle]"); if (b) b.click(); } },
             { label: "Keyboard shortcuts", hint: "?", run: showSheet },
@@ -3006,7 +3151,7 @@ function render({ model, el }) {
     }
     function startTour(force) {
         K.tour([
-            { sel: ".slls-p2f-tabs", title: "Steps", text: "Work left to right: connect, inventory, decide, then run. Nothing changes in Fabric until you approve." },
+            { sel: "[data-rail]", title: "Steps", text: "Work top to bottom: connect, discover, set the policy, answer the questions, then run. Nothing changes in Fabric until you approve." },
             { sel: "[data-palette]", title: "Command palette", text: "Press Ctrl+K to jump anywhere. Press ? for shortcuts." },
         ], { key: "tour", force: !!force, container: $(".slls-p2f-body") });
     }
@@ -3044,19 +3189,43 @@ function render({ model, el }) {
         return false;
     });
 
+    function openTab(key) {
+        if (K.tourClose) K.tourClose();
+        s.tab = key; model.set("tab", s.tab); model.save_changes(); draw();
+        if (s.tab === "readiness" && !model.get("busy")) {
+            if (!(model.get("readiness") || {}).generated_at) dispatch("readiness");
+            else if ((model.get("closeout") || {}).generated_at) dispatch("closeout_refresh");
+        }
+        if (s.tab === "inventory" && plan().plan_id && !(model.get("explore") || {}).rows) dispatch("explore", { path: [] });
+        if (["decide", "inventory"].includes(s.tab) && plan().plan_id && (model.get("decide") || {}).stale) dispatch("view", { view: "groups" });
+        if (["decide", "tasks", "execute"].includes(s.tab) && !plan().plan_id && (model.get("snapshot") || {}).snapshot_id && !model.get("busy") && !s.savedAsked) { s.savedAsked = true; dispatch("plan", { saved: true }); }
+        pollReviews();
+    }
+    // A journey step: its pane, and for Decide its view (as the view's own button does).
+    function openStep(key) {
+        const st = STEPS.find((x) => x[0] === key);
+        if (!st) return;
+        const [, , , tab, view] = st;
+        if (tab === "connect") s.connectView = key;
+        if (tab === "decide") {
+            const same = DTAB_STEP[dtab()] === key && s.tab === "decide";
+            if (!same) {
+                s.dtab = view; s.pickGid = null; s.confirm = null; s.where = false;
+                if (view === "worklist") { s.wlExcl = false; s.wlConfirm = null; }
+            }
+            openTab("decide");
+            if (!same && view === "all" && plan().plan_id) { dispatch("view", { view: "groups", queue: (decideView().params || {}).queue || "needs" }); if ((s.allMode || "objects") !== "ops") dispatch("objects", {}); }
+            return;
+        }
+        openTab(tab);
+    }
+
     root.addEventListener("click", (event) => {
+        const stepBtn = event.target.closest("[data-step]");
+        if (stepBtn && !stepBtn.disabled) { openStep(stepBtn.dataset.step); return; }
         const tab = event.target.closest("[data-tab]");
         if (tab && !tab.disabled) {
-            if (K.tourClose) K.tourClose();
-            s.tab = tab.dataset.tab; model.set("tab", s.tab); model.save_changes(); draw();
-            if (s.tab === "readiness" && !model.get("busy")) {
-                if (!(model.get("readiness") || {}).generated_at) dispatch("readiness");
-                else if ((model.get("closeout") || {}).generated_at) dispatch("closeout_refresh");
-            }
-            if (s.tab === "inventory" && plan().plan_id && !(model.get("explore") || {}).rows) dispatch("explore", { path: [] });
-            if (["decide", "inventory"].includes(s.tab) && plan().plan_id && (model.get("decide") || {}).stale) dispatch("view", { view: "groups" });
-            if (["decide", "tasks", "execute"].includes(s.tab) && !plan().plan_id && (model.get("snapshot") || {}).snapshot_id && !model.get("busy") && !s.savedAsked) { s.savedAsked = true; dispatch("plan", { saved: true }); }
-            pollReviews();
+            openTab(tab.dataset.tab);
             return;
         }
         const notice = event.target.closest("[data-review-notice]");
@@ -3100,7 +3269,7 @@ function render({ model, el }) {
         if (event.target.closest("[data-readiness-refresh]")) { dispatch("readiness"); return; }
         if (event.target.closest("[data-device-sign-in]")) { dispatch("device_sign_in", { form: Object.assign({}, s.form) }); return; }
         if (event.target.closest("[data-choose-key-vault]")) {
-            s.form.auth_mode = "key_vault"; $("[data-connect-box]").open = true; drawAuth(); drawConnection();
+            s.form.auth_mode = "key_vault"; s.connectView = "connect"; s.tab = "connect"; $("[data-connect-box]").open = true; draw();
             const uri = connectPane.querySelector('[data-form="key_vault_uri"]');
             if (uri) { if (uri.scrollIntoView) uri.scrollIntoView({ block: "center" }); uri.focus(); }
             return;
@@ -3117,6 +3286,7 @@ function render({ model, el }) {
             return;
         }
         if (event.target.closest("[data-open-connect]")) {
+            s.connectView = "connect"; s.tab = "connect"; draw();
             const boxEl = $("[data-connect-box]");
             boxEl.open = true;
             if (boxEl.scrollIntoView) boxEl.scrollIntoView({ block: "start" });
@@ -3909,6 +4079,15 @@ _WIDGET_JS = (
     .replace("__I_DOWNLOAD__", _UI_ICONS["download"])
     .replace("__I_SYNC__", _UI_ICONS["sync"])
     .replace("__I_USERS__", _UI_ICONS["users"])
+    .replace("__I_HOME__", _UI_ICONS["home"])
+    .replace("__I_SLIDERS__", _UI_ICONS["sliders"])
+    .replace("__I_LIST_TREE__", _UI_ICONS["list_tree"])
+    .replace("__I_TICK__", _UI_ICONS["check"])
+    .replace("__I_GUIDED__", _UI_ICONS["guided"])
+    .replace("__I_LATER__", _UI_ICONS["later"])
+    .replace("__I_MINUS__", _UI_ICONS["minus"])
+    .replace("__I_VERIFY__", _UI_ICONS["shield_check"])
+    .replace("__P2F_OUTCOMES__", json.dumps(_OUTCOMES))
     .replace("__VIEWS__", json.dumps(list(VIEWS)))
     .replace(
         "__GLANCE_ICONS__",

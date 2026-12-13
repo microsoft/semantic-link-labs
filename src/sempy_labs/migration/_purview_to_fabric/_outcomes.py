@@ -1,0 +1,77 @@
+"""The five outcomes the tool shows for every operation, mapped in one place.
+
+The engine sorts each operation into a bucket (see ``_policy.BUCKETS``). The UI shows
+those buckets as five outcomes: Automatic, Needs you, Manual, Later and Skipped. The
+mapping is defined here only and shipped to the browser as data, so the widget, the
+policy impact bar and the overview always agree.
+"""
+
+from typing import Any, Dict, List, Mapping
+
+# Each outcome: its key, label, SLL tone (sllsKit chip colors), a one-line meaning,
+# and the engine buckets it covers. "Needs you" also counts its questions apart (the
+# open Worklist cards), which is the single "decisions left" number.
+OUTCOMES: List[Dict[str, Any]] = [
+    {
+        "key": "automatic",
+        "label": "Automatic",
+        "tone": "ready",
+        "text": "Planned by a rule or ready; runs after you approve it",
+        "buckets": ["settled", "approve", "review", "waiting", "done"],
+    },
+    {
+        "key": "needs",
+        "label": "Needs you",
+        "tone": "needs",
+        "text": "A question only you can answer, or a blocker",
+        "buckets": ["left", "blocked"],
+    },
+    {
+        "key": "manual",
+        "label": "Manual",
+        "tone": "guided",
+        "text": "A task someone does by hand in Fabric",
+        "buckets": ["guided"],
+    },
+    {
+        "key": "later",
+        "label": "Later",
+        "tone": "deferred",
+        "text": "Kept in the migration record for later",
+        "buckets": ["deferred"],
+    },
+    {
+        "key": "skipped",
+        "label": "Skipped",
+        "tone": "excluded",
+        "text": "Out of scope or nothing to change",
+        "buckets": ["hidden"],
+    },
+]
+
+# Notes shown under an outcome for the buckets worth naming separately.
+SUB_NOTES: Dict[str, str] = {
+    "approve": "to approve",
+    "review": "to review",
+    "waiting": "waiting on other work",
+    "done": "done",
+    "blocked": "blocked",
+}
+
+
+def five_outcomes(counts: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The five outcomes for a dict of bucket counts (the policy's ``counts``)."""
+
+    result = []
+    for outcome in OUTCOMES:
+        parts = {b: int(counts.get(b) or 0) for b in outcome["buckets"]}
+        result.append(
+            {
+                "key": outcome["key"],
+                "label": outcome["label"],
+                "tone": outcome["tone"],
+                "count": sum(parts.values()),
+                "parts": parts,
+            }
+        )
+    return result
