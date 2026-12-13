@@ -442,6 +442,25 @@ _V2_CSS = r"""
 .slls-p2f .p2f-seg label { padding:5px 12px; border-radius:6px; color:var(--ui-text-secondary); font-size:13px; white-space:nowrap; }
 .slls-p2f .p2f-seg label.on { color:var(--ui-text); background:var(--ui-bg); box-shadow:var(--ui-elev-1); font-weight:600; }
 .slls-p2f .p2f-seg label:hover:not(.on) { color:var(--ui-text); }
+/* Questions */
+.slls-p2f .gl-hero { position:relative; }
+.slls-p2f .p2f-hero-side { align-self:center; margin-left:auto; flex:none; }
+.slls-p2f .p2f-hero-side svg { width:15px; height:15px; }
+.slls-p2f .p2f-qwhy { margin:0 0 16px; font-size:13px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg); padding:10px 16px; }
+.slls-p2f div.p2f-qwhy { display:flex; align-items:center; gap:8px; }
+.slls-p2f .p2f-qwhy svg { width:15px; height:15px; flex:none; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-qwhy > summary { display:flex; align-items:center; gap:8px; cursor:pointer; list-style:none; min-width:0; }
+.slls-p2f .p2f-qwhy > summary::-webkit-details-marker { display:none; }
+.slls-p2f .p2f-qwhy > summary > span:first-of-type { font-weight:600; white-space:nowrap; }
+.slls-p2f .p2f-qwhy > summary > .slls-p2f-muted { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.slls-p2f .p2f-qwhy[open] > summary { margin-bottom:8px; }
+.slls-p2f .p2f-qwhy[open] > summary > .slls-p2f-muted { display:none; }
+.slls-p2f .p2f-qwhy .pol-reasons { margin:0 0 6px; }
+.slls-p2f .p2f-qwhy .pol-reasons > .slls-p2f-muted { display:none; }
+.slls-p2f .p2f-remember { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-top:16px; padding:12px 14px; border-radius:10px; background:var(--ui-accent-soft); font-size:13px; }
+.slls-p2f .p2f-remember > span:first-child { display:flex; align-items:center; gap:8px; min-width:0; flex:1 1 280px; }
+.slls-p2f .p2f-remember svg { width:16px; height:16px; color:var(--ui-accent); flex:none; }
+.slls-p2f .p2f-remember-acts { display:flex; gap:10px; align-items:center; }
 """
 
 _WIDGET_CSS = """
@@ -1649,11 +1668,11 @@ function render({ model, el }) {
         const pct = items ? Math.round(100 * resolved / items) : (left ? 0 : 100);
         const pc = pol().adopted ? (pol().counts || {}) : null;
         const notDecisions = pc ? [[pc.waiting, "waiting on other work"], [pc.guided, "guided task(s) in Run"]].filter(([n]) => n).map(([n, t]) => ` \u00b7 ${num(n)} ${t}`).join("") : "";
-        const sub = left ? (pc ? `covering ${num(pc.left || 0)} operation${pc.left === 1 ? "" : "s"}${notDecisions}` : `covering ${num(w.covered || 0)} items \u00b7 quick wins first`) : `Nothing needs a decision${notDecisions}`;
+        const sub = left ? (pc ? `${num(pc.left || 0)} change${pc.left === 1 ? "" : "s"}${notDecisions}` : `${num(w.covered || 0)} items \u00b7 quick wins first`) : `Nothing needs you${notDecisions}`;
         const tiers = dtab() === "worklist" ? (w.tiers || []).filter((x) => x[3]).map(([t, name, note, n]) => `<span class="gl-tier" title="${esc(note)}"><span class="gl-dot t-${esc(t)}"></span>${esc(name)} <b>${esc(num(n))}</b></span>`).join("") : "";
         return `<div class="slls-p2f-hero gl-hero" data-testid="decide-hero"><div class="slls-p2f-hero-n" data-testid="decisions-left">${esc(num(left))}</div>
-            <div class="slls-p2f-hero-text"><div class="gl-hero-top"><strong>${left === 1 ? "decision left" : "decisions left"}</strong><span class="slls-p2f-muted">${esc(sub)}</span>${tiers ? `<span class="gl-tiers" aria-label="Decisions by confidence">${tiers}</span>` : ""}</div>
-            <div class="gl-hero-prog"><div class="slls-p2f-track" role="progressbar" aria-label="Items fully decided" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="slls-p2f-fill" style="width:${pct}%"></div></div><span class="slls-p2f-muted">${esc(num(resolved))} of ${esc(num(items))} plan items decided</span></div></div></div>`;
+            <div class="slls-p2f-hero-text"><div class="gl-hero-top"><strong>${left === 1 ? "question left" : "questions left"}</strong><span class="slls-p2f-muted">${esc(sub)}</span>${tiers ? `<span class="gl-tiers" aria-label="Questions by confidence">${tiers}</span>` : ""}</div>
+            <div class="gl-hero-prog"><div class="slls-p2f-track" role="progressbar" aria-label="Items fully decided" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="slls-p2f-fill" style="width:${pct}%"></div></div><span class="slls-p2f-muted">${esc(num(resolved))} of ${esc(num(items))} items decided</span></div></div>${dtab() === "worklist" ? `<button class="slls-p2f-btn p2f-hero-side" data-side-toggle aria-expanded="${!!s.side}" title="Show the details panel next to the question">${I.listTree}<span>Details</span></button>` : ""}</div>`;
     }
     function previewHtml(v) {
         const p = v.preview;
@@ -2072,6 +2091,15 @@ function render({ model, el }) {
         const extra = [[c.settled, "settled by policy"], [c.guided, "guided task(s) in Run"], [c.waiting, "waiting on other work"], [c.deferred, "deferred"], [c.hidden, "hidden"]].filter(([n]) => n).map(([n, t]) => `${esc(num(n))} ${esc(t)}`).join(" \u00b7 ");
         return `<div class="pol-left" data-testid="policy-left-bar" role="status"><span>${polLeftLead(c)}${extra ? ` \u00b7 ${extra}` : ""}</span> <button class="slls-p2f-link" data-dtab-go="byrule">Review by rule</button>${polReasons()}</div>`;
     }
+    // Under the Questions hero: why questions are left, folded, with the policy's suggestions.
+    function questionsWhy() {
+        const p = pol();
+        if (!p.profiles) return "";
+        if (!p.adopted) return `<div class="p2f-qwhy" data-testid="policy-left-bar">${I.info}<span>No policy yet, so every question is yours.</span><button class="slls-p2f-link" data-dtab-go="policy">Choose a policy</button></div>`;
+        const rs = (polCounts().reasons || []);
+        if (!rs.length) return "";
+        return `<details class="p2f-qwhy" data-testid="policy-left-bar"${s.qWhyOpen ? " open" : ""} data-qwhy><summary>${I.info}<span>Why ${esc(num(decLeft(p.counts || {})))} question${decLeft(p.counts || {}) === 1 ? " is" : "s are"} left</span><span class="slls-p2f-muted">${esc(rs.slice(0, 2).map((r) => r.text).join("; "))}${rs.length > 2 ? "; \u2026" : ""}</span></summary>${polReasons()}<button class="slls-p2f-link" data-dtab-go="byrule">Review by rule</button></details>`;
+    }
     function polApproveHtml(running) {
         const p = pol();
         if (!p.adopted) return "";
@@ -2118,6 +2146,20 @@ function render({ model, el }) {
         if ((b = t("[data-pol-byrule-page]"))) { dispatch("policy_byrule", { rule: (pol().byrule || {}).rule, offset: Number(b.dataset.polByrulePage) || 0 }); return true; }
         if ((b = t("[data-pol-exc]"))) { dispatch("policy_exception", b.dataset.aspect ? { op_id: b.dataset.polExc, aspect: b.dataset.aspect, value: null } : { op_id: b.dataset.polExc }); return true; }
         if ((b = t("[data-pol-reset-op]"))) { dispatch("policy_reset_op", { op_id: b.dataset.polResetOp, aspect: b.dataset.aspect || null }); return true; }
+        if ((b = t("[data-pol-remember]"))) {
+            if (s.polDirty) {
+                // Unsaved policy edits are never saved behind the person's back: the rule
+                // joins the draft in Policy instead.
+                s.dtab = "policy"; s.polTab = "rules";
+                dispatch("policy_rule_from", { id: b.dataset.polRemember, label: b.dataset.label });
+                K.toast("The rule joins your unsaved policy edits; save them in Policy.");
+                drawDecide();
+                return true;
+            }
+            s.polRemember = b.dataset.polRemember;
+            dispatch("policy_rule_from", { id: b.dataset.polRemember, label: b.dataset.label });
+            return true;
+        }
         if ((b = t("[data-pol-rule-from]"))) { s.dtab = "policy"; s.polTab = "rules"; dispatch("policy_rule_from", { id: b.dataset.polRuleFrom, label: b.dataset.label }); drawDecide(); return true; }
         if ((b = t("[data-pol-open]"))) { s.polOpen = s.polOpen === b.dataset.polOpen ? null : b.dataset.polOpen; drawDecide(); return true; }
         const outList = t("[data-pol-out-list]");
@@ -2130,6 +2172,7 @@ function render({ model, el }) {
             return true;
         }
         if ((b = t("[data-pol-suggest]"))) { polApplySuggest(b.dataset.polSuggest, Number(b.dataset.polSuggestI || 0)); return true; }
+        if ((b = t("[data-qwhy] > summary"))) { s.qWhyOpen = !b.parentElement.open; return false; }
         if ((b = t("[data-pol-reasons-more] > summary"))) { s.polReasonsOpen = !b.parentElement.open; return false; }
         if ((b = t("[data-pol-auto]"))) { dispatch("policy_make_automatic", { id: b.dataset.polAuto }); return true; }
         if (t("[data-pol-approve-open]")) { s.polApproveOpen = true; dispatch("policy_approve_preview", {}); drawExecute(); return true; }
@@ -2206,7 +2249,7 @@ function render({ model, el }) {
         const step = DTAB_STEP[dtab()] || "questions";
         const mine = DTABS.filter(([k]) => DTAB_STEP[k] === step);
         const side = dtab() === "worklist" ? `<span class="spacer"></span><button class="slls-p2f-btn" data-side-toggle aria-expanded="${!!s.side}">Details ${s.side ? "\u25BE" : "\u25B8"}</button>` : "";
-        if (mine.length < 2) return side ? `<div class="slls-p2f-subtabs p2f-subbar" data-testid="decide-tabs">${side}</div>` : "";
+        if (mine.length < 2) return "";
         const btn = (k, text, extra, on) => `<button role="tab" ${extra} aria-selected="${on}" ${on ? "" : 'tabindex="-1"'}>${esc(text)}${counts[k] ? `<span class="n">${esc(num(counts[k]))}</span>` : ""}</button>`;
         // Policy's own sections (rules, concepts and landing, structure) sit in the same control.
         const polSections = step === "policy" && (pol().adopted || s.polDirty);
@@ -2696,7 +2739,7 @@ function render({ model, el }) {
         const eyebrow = `<div class="slls-p2f-wl-eyebrow gl-eyebrow"><span class="gl-dot t-${esc(row.tier)}"></span><span>${esc(tierName)} \u00b7 decision ${esc(num(at + 1))} of ${esc(num(w.rows_total || rows.length))}${s.wlSkip && s.wlSkip[row.id] ? " \u00b7 postponed" : ""}</span>${row.done ? '<span class="gl-pill o-later">Deferred</span>' : tierPill(row.conf)}</div>`;
         const body = row.type === "conns" ? wlConnsCard(row) : row.type === "dest" ? wlDestCard(row) : row.type === "defer" ? wlDeferCard(row) : row.type === "curate" ? wlCurateCard(row) : row.type === "template" ? wlTemplateCard(row) : row.type === "review" ? wlReviewCard(row) : wlGroupCard(row);
         const side = s.side ? (detailHtml() || `<aside class="slls-p2f-detail slls-p2f-detail-empty" aria-label="Operation details">${K.empty("inbox", "Details", "Open an item to see its details, its curation, comments and agent suggestions here.")}</aside>`) : "";
-        const norule = pol().adopted && !["template", "review"].includes(row.type) && !row.done ? `<div class="pol-norule" data-testid="wl-no-rule">No rule settles this \u00b7 <button class="slls-p2f-link" data-pol-rule-from="${esc(row.id)}" data-label="${esc(row.label || row.title || "")}" title="Opens a draft rule in Policy; nothing changes until you save it">Draft a rule from this</button></div>` : "";
+        const norule = pol().adopted && !["template", "review"].includes(row.type) && !row.done ? `<div class="pol-norule p2f-remember" data-testid="wl-no-rule"><span>${I.sliders}<span>No rule covers this yet. Remember your answer as a rule, so it answers similar questions too.</span></span><span class="p2f-remember-acts"><button class="slls-p2f-btn" data-pol-remember="${esc(row.id)}" data-label="${esc(row.label || row.title || "")}" data-testid="wl-remember" title="Saves a rule that accepts the recommendation for these items and items like them" ${busyAttr()}>Remember as a rule</button><button class="slls-p2f-link" data-pol-rule-from="${esc(row.id)}" data-label="${esc(row.label || row.title || "")}" title="Opens a draft rule in Policy; nothing changes until you save it">Edit as a draft</button></span></div>` : "";
         return templateBar(w.template) + `<div class="slls-p2f-wl gl-wl ${side ? "with-side" : ""}">${wlRail(rows, at)}<div class="slls-p2f-card slls-p2f-wl-card gl-card" data-testid="wl-card">${confirm}${eyebrow}<h2>${esc(wlHeading(row))}</h2>${askBandHtml(row)}${body}${norule}${askFormHtml(row)}</div>${side}</div>${pickerHtml()}`;
     }
     // ---------------------------------------------------------------- Objects and concepts (All items, Explore)
@@ -2779,7 +2822,7 @@ function render({ model, el }) {
         // Once shown, Policy stays the view until the person leaves it (adopting ends the first visit).
         if (dtab() === "policy") { s.dtab = "policy"; box.innerHTML = conns0 + decideHead(dv) + policyHtml(); return; }
         if (dtab() === "byrule") { box.innerHTML = conns0 + decideHead(dv) + byRuleHtml(); return; }
-        if (dtab() === "worklist") { box.innerHTML = conns0 + decideHead(dv) + polLeftBar() + worklistHtml(dv); return; }
+        if (dtab() === "worklist") { box.innerHTML = conns0 + decideHead(dv) + questionsWhy() + worklistHtml(dv); return; }
         if (dtab() === "where") { box.innerHTML = conns0 + decideHead(dv) + whereHtml(); return; }
         if (dtab() === "rules") { box.innerHTML = conns0 + decideHead(dv) + (rulesHtml(dv) || "") + ((dv.rules || []).length || dv.rule_preview ? "" : card(I.workflow, "Rules", `<p class="slls-p2f-hint">A rule records one decision for every operation that matches, now and later. Make one from a decision in the Worklist.</p>`)) + polExceptionsCard() + viewsCard(dv); return; }
         if ((s.allMode || "objects") !== "ops") {
@@ -4290,7 +4333,16 @@ function render({ model, el }) {
         if (p.new_rule && JSON.stringify(p.new_rule) !== s.polNewSeen) {
             s.polNewSeen = JSON.stringify(p.new_rule);
             const d = polDraft();
-            if (!(d.user_rules || []).some((r) => r.id === p.new_rule.id)) { d.user_rules = (d.user_rules || []).concat([p.new_rule]); s.dtab = "policy"; s.polTab = "rules"; polSimulate(); }
+            if (s.polRemember && !s.polDirty) {
+                // Remember as a rule: the rule is saved at once (one click), with Undo.
+                s.polRemember = null;
+                const prev = JSON.parse(JSON.stringify(d));
+                if (!(d.user_rules || []).some((r) => r.id === p.new_rule.id)) d.user_rules = (d.user_rules || []).concat([Object.assign({ enabled: true }, p.new_rule)]);
+                const draft = JSON.parse(JSON.stringify(d));
+                polDiscard();
+                dispatch("policy_save", { draft });
+                K.toast(`Saved the rule “${p.new_rule.title}”`, { undo: () => dispatch("policy_save", { draft: prev }) });
+            } else if (!(d.user_rules || []).some((r) => r.id === p.new_rule.id)) { d.user_rules = (d.user_rules || []).concat([p.new_rule]); s.dtab = "policy"; s.polTab = "rules"; polSimulate(); }
         }
         if (p.imported_draft && p.imported_draft.value && JSON.stringify(p.imported_draft) !== s.polImportSeen) {
             s.polImportSeen = JSON.stringify(p.imported_draft);
