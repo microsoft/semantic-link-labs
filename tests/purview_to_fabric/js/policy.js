@@ -18,7 +18,7 @@ const live = require("./live.js");
   out(!!$('[data-testid="policy-view"]'), "a first visit opens on Policy");
   // Each card is one line, the counts, and the full description behind Details.
   const sums = $$('[data-testid="policy-profile-summary"]').map((n) => n.textContent.trim());
-  out(sums.length >= 4 && sums.every((x) => x.length <= 120) && $$('[data-testid="policy-profile"] details').length >= 4, "profile cards show one line each, with Details: " + sums[0]);
+  out(sums.length >= 3 && sums.every((x) => x.length <= 120) && $$('[data-testid="policy-profile"] details').length >= 3, "profile cards show one line each, with Details: " + sums[0]);
   const adopt = $$('[data-testid="policy-adopt"]').find((b) => /Use Microsoft default/.test(b.textContent));
   out(!!adopt && /primary/.test(adopt.className), "Microsoft default is preselected with one action");
   await click(adopt);

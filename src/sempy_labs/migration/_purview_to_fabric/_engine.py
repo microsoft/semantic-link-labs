@@ -2912,6 +2912,7 @@ class MigrationSession:
         value = self.policy_value() or {}
         ref = value.get("profile") or {}
         update = None
+        retired = None
         if ref.get("id"):
             try:
                 shipped = policy_rules.get_profile(ref["id"])
@@ -2919,6 +2920,13 @@ class MigrationSession:
                     update = {"version": shipped["version"], "hash": shipped["hash"]}
             except policy_rules.PolicyError:
                 update = None
+                if policy is not None:
+                    # The pinned snapshot keeps applying (AC-92.16); say so.
+                    retired = (
+                        f"This migration uses the {ref.get('name') or ref['id']} "
+                        "profile, which is no longer shipped; its rules are kept as "
+                        "your own."
+                    )
         tags = [
             op
             for op in plan["operations"]
@@ -2968,6 +2976,7 @@ class MigrationSession:
             "mine": len(value.get("user_rules") or []),
             "imported": value.get("imported"),
             "update": update,
+            "retired": retired,
             "counts": counts,
             "rules": policy_rules.rules_view(policy, evaluation) if policy else [],
             "conflicts": (evaluation.conflicts[:50] if evaluation else []),
@@ -3069,7 +3078,10 @@ class MigrationSession:
         ref = value.get("profile") or {}
         if not ref.get("id"):
             return None
-        shipped = policy_rules.get_profile(ref["id"])
+        try:
+            shipped = policy_rules.get_profile(ref["id"])
+        except policy_rules.PolicyError:
+            return None  # no longer shipped: there is no update to offer
         if shipped["hash"] == ref.get("hash"):
             return None
         draft = policy_rules.adopt(ref["id"], value)

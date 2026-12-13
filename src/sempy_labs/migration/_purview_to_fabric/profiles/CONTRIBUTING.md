@@ -9,7 +9,6 @@ here is a shipped profile.
 | Profile | Id | For |
 |---|---|---|
 | Microsoft default | `microsoft-default` | Today's built-in recommendations, made explicit (AC-92.17) |
-| Fabric-first (tags now) | `fabric-first` | Glossary terms, CDEs and classifications as Fabric tags (AC-92.18) |
 | Conservative / regulated | `conservative` | Nothing settled; a person decides every change (AC-92.19) |
 | Fast lift-and-shift | `fast-lift-and-shift` | Fewer stops, reversible mistakes accepted |
 

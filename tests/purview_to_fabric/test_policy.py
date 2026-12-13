@@ -754,6 +754,57 @@ def _mapped_value(**concepts):
     return value
 
 
+def _tags_now_value():
+    """Microsoft default plus the person's own tag mappings (FR-93) and rules: terms,
+    CDEs and classifications as tags, ADLS Gen2 sources in one import workspace per
+    domain, SQL databases kept in Purview."""
+
+    value = policy.adopt("microsoft-default")
+    value["edits"] = {
+        "defer-glossary-terms": {"enabled": False},
+        "defer-coming-later": {"enabled": False},
+    }
+    value["mappings"] = {
+        "concepts": {
+            "glossary_term": {"to": "tag"},
+            "cde": {"to": "tag"},
+            "classification": {"to": "tag"},
+        },
+        "tag_names": {
+            "glossary_term": "{term}",
+            "cde": "CDE: {term}",
+            "classification": {
+                "MICROSOFT.PERSONAL.*": "PII",
+                "*": "{classification_short}",
+            },
+        },
+        "landing": {
+            "azure_sql_database": "defer",
+            "azure_sql_managed_instance": "defer",
+        },
+    }
+    value["user_rules"] = [
+        {
+            "id": "adls-per-domain",
+            "title": "Land ADLS Gen2 sources per domain",
+            "outcome": "decide",
+            "stage": "structure",
+            "priority": 15,
+            "when": {
+                "type": "destination",
+                "source_family": "azure_data_lake_storage_gen2",
+            },
+            "then": {
+                "destination": {
+                    "workspace": "Purview imports \u2013 {domain}",
+                    "lakehouse": "adls_gen2_imports",
+                }
+            },
+        }
+    ]
+    return value
+
+
 def test_default_profile_projects_no_deferred_concept():
     """AC-84.6 (as amended), AC-93.1: the defaults reproduce today's behaviour."""
 
@@ -887,19 +938,13 @@ def test_conservative_settles_nothing_and_caps_confidence():
     assert profile["mappings"]["concepts"]["glossary_term"]["to"] == "defer"
 
 
-def test_fabric_first_maps_concepts_to_tags_and_lands_adls_per_domain():
-    """AC-92.18: terms, CDEs and classifications become tags; ADLS Gen2 sources land
-    in one import workspace per domain; SQL databases are deferred."""
+def test_own_tag_mappings_and_rules_land_adls_per_domain():
+    """AC-93.1: the person's own mappings make terms, CDEs and classifications tags and
+    keep SQL databases deferred; their rule lands ADLS Gen2 sources in one import
+    workspace per domain."""
 
-    profile = policy.get_profile("fabric-first")
-    assert profile["extends"] == "microsoft-default@1.1.0"
-    concepts = profile["mappings"]["concepts"]
-    assert {concepts[c]["to"] for c in ("glossary_term", "cde", "classification")} == {
-        "tag"
-    }
-    assert profile["mappings"]["tag_names"]["cde"] == "CDE: {term}"
     ctl, _, _ = hp.controller()
-    plan = ctl.session.adopt_profile("fabric-first")
+    plan = ctl.session.save_policy(_tags_now_value())
     assert {"PII", "Customer"} <= _tag_names(plan)
     created = [
         o["destination"].get("name")
@@ -975,6 +1020,52 @@ def test_an_update_of_the_profile_changes_nothing_until_adopted(monkeypatch):
     )
     diff = session.profile_update_diff()
     assert diff["version"] == "1.1.0" and diff["diff"]["decisions"] >= 1
+
+
+def test_a_migration_pinned_to_a_profile_no_longer_shipped_still_opens():
+    """A migration that adopted Fabric-first (no longer shipped) keeps its pinned
+    snapshot: its rules still apply, no update is offered, and a note says why."""
+
+    snapshot = policy.snapshot(
+        dict(
+            policy.get_profile("microsoft-default"),
+            id="fabric-first",
+            name="Fabric-first (tags now)",
+        )
+    )
+    pinned = policy.validate(snapshot)
+    assert "fabric-first" not in policy.shipped()
+    value = {
+        "profile": {
+            "id": "fabric-first",
+            "version": pinned["version"],
+            "hash": pinned["hash"],
+            "name": pinned["name"],
+            "snapshot": snapshot,
+        },
+        "edits": {},
+        "user_rules": [],
+        "mappings": {},
+    }
+    ctl, widget, _ = hp.controller()
+    session = ctl.session
+    plan = session.save_policy(value)
+    assert any((o.get("policy") or {}).get("settled") for o in plan["operations"])
+    summary = session.policy_summary(plan)
+    assert summary["adopted"] and not summary["problem"]
+    assert summary["profile"]["id"] == "fabric-first"
+    assert summary["update"] is None
+    assert summary["retired"] == (
+        "This migration uses the Fabric-first (tags now) profile, which is no longer "
+        "shipped; its rules are kept as your own."
+    )
+    assert session.profile_update_diff() is None
+    ctl.handle({"action": "policy_view"})
+    assert widget.policy["retired"] == summary["retired"]
+    assert (
+        session.policy_summary(session.adopt_profile("microsoft-default"))["retired"]
+        is None
+    )
 
 
 # -- decisions, not operations (FR-94) -------------------------------------------------
@@ -1076,7 +1167,7 @@ def test_shipped_profiles_ask_less_and_make_guided_work_tasks():
     is decided (asked in Conservative); guided work is a task (asked in Conservative).
     """
 
-    for pid in ("microsoft-default", "fabric-first", "fast-lift-and-shift"):
+    for pid in ("microsoft-default", "fast-lift-and-shift"):
         rules = {r["id"]: r for r in policy.get_profile(pid)["rules"]}
         assert "ask-big-cards" not in rules and "ask-new-workspace" not in rules
         assert rules["new-workspace-by-template"]["outcome"] == "decide"
@@ -1151,6 +1242,15 @@ def test_medium_destinations_in_the_domain_workspace_are_decided():
 def _adopted(pid="microsoft-default"):
     ctl, widget, fabric = hp.controller()
     ctl.handle({"action": "policy_adopt", "profile": pid})
+    ctl.handle({"action": "decide_view", "tab": "worklist"})
+    return ctl, widget, fabric
+
+
+def _tags_now():
+    """A controller whose policy is Microsoft default with the tags-now mappings."""
+
+    ctl, widget, fabric = hp.controller()
+    ctl.handle({"action": "policy_save", "draft": _tags_now_value()})
     ctl.handle({"action": "decide_view", "tab": "worklist"})
     return ctl, widget, fabric
 
@@ -1259,10 +1359,10 @@ def test_by_rule_lists_what_a_rule_won_and_how_much_more_it_matched():
 
 
 def test_deferred_and_hidden_counts_say_why():
-    """Fabric-first's deferred count opens a breakdown: the SQL databases its landing
-    mapping keeps in Purview, and the rules that defer."""
+    """The deferred count opens a breakdown: the SQL databases a landing mapping keeps
+    in Purview, and the rules that defer."""
 
-    ctl, widget, _ = _adopted("fabric-first")
+    ctl, widget, _ = _tags_now()
     counts = widget.policy["counts"]
     reasons = counts["deferred_reasons"]
     assert sum(r["ops"] for r in reasons) == counts["deferred"]
@@ -1493,7 +1593,7 @@ def test_every_action_reports_its_phases():
     add up to its total; store calls are timed as phases."""
 
     ctl, widget, _ = _adopted()
-    ctl.handle({"action": "policy_adopt", "profile": "fabric-first"})
+    ctl.handle({"action": "policy_adopt", "profile": "conservative"})
     last = widget.timings["last"]
     assert last["action"] == "policy_adopt"
     names = {p["phase"] for p in last["phases"]}
@@ -1541,7 +1641,7 @@ def test_a_policy_change_after_the_first_build_is_patched_not_rebuilt():
     from sempy_labs.migration._purview_to_fabric import _incremental
     from sempy_labs.migration._purview_to_fabric._planning import Planner
 
-    ctl, _, _ = _adopted("fabric-first")
+    ctl, _, _ = _tags_now()
     session = ctl.session
     expected = session.plan()
     original = type(session)._apply_policy

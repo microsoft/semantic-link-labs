@@ -5,6 +5,7 @@ import json
 import pytest
 
 from sempy_labs.migration._purview_to_fabric import _contract as contract
+from sempy_labs.migration._purview_to_fabric import _policy as policy
 from sempy_labs.migration._purview_to_fabric._engine import MigrationBlockedError
 from sempy_labs.migration._purview_to_fabric._execution import (
     ExecutionControl,
@@ -749,7 +750,9 @@ def test_a_replan_for_a_decision_reuses_reads_and_a_new_plan_reads_again():
     session.plan()
     planned = len(reads)
     assert planned
-    session.adopt_profile("fabric-first")  # changes the mappings: a full re-plan
+    value = policy.adopt("microsoft-default")
+    value["mappings"] = {"concepts": {"glossary_term": {"to": "tag"}}}
+    session.save_policy(value)  # changes the mappings: a full re-plan
     assert session.last_plan_mode == "full"
     assert len(reads) == planned
     session.plan()

@@ -114,6 +114,7 @@ class PolicyMixin:
             "mine": summary.get("mine", 0),
             "imported": summary.get("imported"),
             "update": summary.get("update"),
+            "retired": summary.get("retired"),
             "counts": summary.get("counts") or {},
             "rules": summary.get("rules") or [],
             "conflicts": summary.get("conflicts") or [],

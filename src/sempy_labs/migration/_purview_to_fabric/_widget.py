@@ -1665,7 +1665,7 @@ function render({ model, el }) {
             : `<p class="slls-p2f-hint">Decide recurring questions once, as rules. Rules decide; nothing is approved or written until you approve it in Run. Microsoft default makes today's recommendations explicit.</p>`;
         const upd = p.update_diff ? banner("", I.info, `Version ${esc(p.update_diff.version)} would change ${esc(num(p.update_diff.diff.decisions))} decision(s) and ${esc(num(p.update_diff.diff.outcomes))} outcome(s) (${Object.entries(p.update_diff.diff.moves || {}).slice(0, 4).map(([k, v]) => `${esc(k)}: ${esc(num(v))}`).join(", ")}). Your edits and rules stay. <button class="slls-p2f-btn" data-pol-update-adopt ${busyAttr()}>Adopt the update</button>`) : "";
         const checks = (p.checks || []).map((c) => banner("warn", I.alert, `${esc(c.text)}${c.ref ? ` <a href="${esc(c.ref)}" target="_blank" rel="noopener noreferrer">Learn more</a>` : ""}`)).join("");
-        const problem = p.problem ? banner("bad", I.alert, esc(p.problem)) : "";
+        const problem = (p.problem ? banner("bad", I.alert, esc(p.problem)) : "") + (p.retired ? `<div data-testid="policy-retired">${banner("", I.info, esc(p.retired))}</div>` : "");
         const first = !p.adopted && p.first ? `<button class="slls-p2f-btn" data-pol-skip>Not now</button>` : "";
         const pt = s.polTab || "rules";
         const tabs = [["rules", "Rules"], ["mappings", "Mappings"], ["structure", "Structure"]].map(([k, text]) => `<button role="tab" aria-selected="${pt === k}" class="${pt === k ? "on" : ""}" data-pol-tab="${k}">${esc(text)}</button>`).join("");

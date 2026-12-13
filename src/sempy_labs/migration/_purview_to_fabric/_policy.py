@@ -309,8 +309,6 @@ def profiles() -> List[Dict[str, Any]]:
 _ONE_LINE = {
     "microsoft-default": "Today's recommendations as rules; defers glossary terms, "
     "classifications, data products and CDEs.",
-    "fabric-first": "Microsoft default, with glossary terms, CDEs and classifications "
-    "as Fabric tags now.",
     "conservative": "Nothing approved automatically; labels, admins, new workspaces "
     "and guided work are asked.",
     "fast-lift-and-shift": "Fewer stops: uncurated and stale items land, labels apply "
