@@ -461,6 +461,33 @@ _V2_CSS = r"""
 .slls-p2f .p2f-remember > span:first-child { display:flex; align-items:center; gap:8px; min-width:0; flex:1 1 280px; }
 .slls-p2f .p2f-remember svg { width:16px; height:16px; color:var(--ui-accent); flex:none; }
 .slls-p2f .p2f-remember-acts { display:flex; gap:10px; align-items:center; }
+/* Plan: objects as one-line rows */
+.slls-p2f .gl-objtools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
+.slls-p2f .gl-objtools .slls-p2f-search { flex:1 1 220px; min-width:180px; }
+.slls-p2f .gl-objtools .slls-p2f-facet { width:auto; }
+.slls-p2f .gl-objtools .sp { flex:1 0 100%; height:0; }
+.slls-p2f .gl-objtools .sp + .slls-p2f-muted { margin-right:auto; font-size:13px; }
+.slls-p2f .gl-ocur .gl-cv, .slls-p2f .gl-ocur > * { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:0 1 auto; }
+.slls-p2f .gl-omore { font-size:12px; font-weight:600; color:var(--ui-text-secondary); padding:1px 6px; border-radius:999px; background:var(--ui-surface-2); flex:none !important; overflow:visible !important; }
+.slls-p2f .gl-olist { container-type:inline-size; container-name:olist; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg); overflow:hidden; }
+.slls-p2f .gl-ohead, .slls-p2f .gl-orow { display:grid; grid-template-columns:minmax(0,1.15fr) 18px minmax(0,1.15fr) minmax(0,1fr) 128px 118px; gap:12px; align-items:center; padding:0 16px; }
+.slls-p2f .gl-ohead { min-height:36px; font-size:12px; font-weight:600; color:var(--ui-text-secondary); background:var(--ui-bg-secondary); border-bottom:1px solid var(--ui-border); }
+.slls-p2f .gl-orow { min-height:56px; border-bottom:1px solid var(--ui-border); transition:background var(--ui-dur); }
+.slls-p2f .gl-orow:last-child { border-bottom:0; }
+.slls-p2f .gl-orow:hover { background:var(--ui-surface); }
+.slls-p2f .gl-orow.on { background:var(--ui-accent-soft); box-shadow:inset 3px 0 0 var(--ui-accent); }
+.slls-p2f .gl-ogrp { display:flex; align-items:center; gap:6px; padding:8px 16px; font-size:13px; font-weight:650; background:var(--ui-bg-secondary); border-bottom:1px solid var(--ui-border); }
+.slls-p2f .gl-ogrp svg { width:14px; height:14px; color:var(--ui-text-secondary); }
+.slls-p2f .gl-ocell { display:flex; align-items:center; gap:10px; min-width:0; }
+.slls-p2f .gl-otext { display:flex; flex-direction:column; min-width:0; line-height:1.35; }
+.slls-p2f .gl-otext .nm { font-weight:600; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; max-width:100%; }
+.slls-p2f .gl-otext small { font-size:13px; color:var(--ui-text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slls-p2f .gl-oarr { color:var(--ui-text-tertiary); display:flex; }
+.slls-p2f .gl-oarr svg { width:14px; height:14px; }
+.slls-p2f .gl-ocur { flex-wrap:nowrap; overflow:hidden; min-width:0; }
+.slls-p2f .gl-oout .p2f-ochip { white-space:nowrap; }
+@container olist (max-width: 760px) { .slls-p2f .gl-ohead, .slls-p2f .gl-orow { grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr) 118px; } .slls-p2f .gl-ocur, .slls-p2f .gl-oconf, .slls-p2f .gl-ohead > :nth-child(4), .slls-p2f .gl-ohead > :nth-child(6) { display:none; } }
+@container olist (max-width: 480px) { .slls-p2f .gl-ohead, .slls-p2f .gl-orow { grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr); } .slls-p2f .gl-oout, .slls-p2f .gl-ohead > :nth-child(5) { display:none; } }
 """
 
 _WIDGET_CSS = """
@@ -2245,7 +2272,7 @@ function render({ model, el }) {
     }
     function subtabsHtml(dv) {
         const t = destView().totals || {};
-        const counts = { worklist: (wlData().left || 0), where: (t.unassigned || 0) + (t.incomplete || 0), all: (dv.queues || {}).needs || 0, rules: (pol().exceptions || {}).count || 0, byrule: (pol().rules || []).filter((r) => r.wins).length };
+        const counts = { worklist: (wlData().left || 0), where: (t.unassigned || 0) + (t.incomplete || 0), rules: (pol().exceptions || {}).count || 0, byrule: (pol().rules || []).filter((r) => r.wins).length };
         const step = DTAB_STEP[dtab()] || "questions";
         const mine = DTABS.filter(([k]) => DTAB_STEP[k] === step);
         const side = dtab() === "worklist" ? `<span class="spacer"></span><button class="slls-p2f-btn" data-side-toggle aria-expanded="${!!s.side}">Details ${s.side ? "\u25BE" : "\u25B8"}</button>` : "";
@@ -2782,13 +2809,25 @@ function render({ model, el }) {
         let coll = null;
         const rows = [];
         (v.rows || []).forEach((o) => {
-            if (o.coll !== coll) { coll = o.coll; rows.push(`<tr class="gl-grp"><td colspan="5">${gi("folder")}<span>${esc(coll || "No collection")}</span>${coll ? ' <span class="slls-p2f-muted">collection</span>' : ""}</td></tr>`); }
-            const b = o.becomes || {};
-            const name = b.op ? `<button class="slls-p2f-link nm" data-detail="${esc(b.op)}">${esc(o.name)}</button>` : `<span class="nm">${esc(o.name)}</span>`;
-            const cur = (o.cur || []).map(([c, out, n, first]) => curValue(c, out, n, first)).join("");
-            rows.push(`<tr data-testid="object-row"><td><div class="gl-cell">${K.ico(gi(o.i), "", "sm")}<div>${name}<div class="slls-p2f-muted" title="${esc(o.type || "")}">${esc([o.source, o.kind].filter(Boolean).join(" \u00b7 ") || o.type || "")}</div></div></div></td><td><div class="gl-cell">${K.ico(gi(b.i), b.tone || "", "sm")}<div><div class="nm">${esc(b.name || "")}</div>${(b.where || []).length ? K.crumb(crumbParts(b.where)) : `<div class="slls-p2f-muted">${esc(b.type || "")}</div>`}</div></div></td><td><div class="gl-chips">${cur || '<span class="slls-p2f-muted">\u2014</span>'}</div></td><td>${b.status ? esc(STATUS_TEXT[b.status] || label(b.status)) : '<span class="slls-p2f-muted">\u2014</span>'}</td><td>${tierPill(o.tier)}</td></tr>`);
+            if (o.coll !== coll) { coll = o.coll; rows.push(`<div class="gl-ogrp" role="presentation">${gi("folder")}<span>${esc(coll || "No collection")}</span>${coll ? ' <span class="slls-p2f-muted">collection</span>' : ""}</div>`); }
+            rows.push(objRow(o));
         });
-        return tools + `<div class="slls-p2f-tablewrap" tabindex="0" aria-label="Purview objects"><table class="slls-p2f-table gl-otable"><thead><tr><th>Purview object</th><th>Becomes in Fabric</th><th>Its curation</th><th>Status</th><th>Confidence</th></tr></thead><tbody>${rows.join("") || `<tr><td colspan="5" class="slls-p2f-muted">No object matches.</td></tr>`}</tbody></table></div>`;
+        return tools + `<div class="gl-olist" role="list" aria-label="Purview objects"><div class="gl-ohead" aria-hidden="true"><span>Purview object</span><span></span><span>In Fabric</span><span>Its curation</span><span>Outcome</span><span>Confidence</span></div>${rows.join("") || `<div class="gl-orow slls-p2f-muted">No object matches.</div>`}</div>`;
+    }
+    const STATUS_OUTCOME = { needs_decision: "needs", blocked: "needs", ready: "automatic", applied: "automatic", noop: "automatic", guided: "manual", manual: "manual", deferred: "later", excluded: "skipped" };
+    // One Purview object on one line: what it is, what it becomes and where, its curation,
+    // its outcome and confidence. The name opens the inspector.
+    function objRow(o) {
+        const b = o.becomes || {};
+        const name = b.op ? `<button class="slls-p2f-link nm" data-detail="${esc(b.op)}" title="Open the details">${esc(o.name)}</button>` : `<span class="nm">${esc(o.name)}</span>`;
+        const curs = o.cur || [];
+        const cur = curs.slice(0, 2).map(([c, out, n, first]) => curValue(c, out, n, first)).join("") + (curs.length > 2 ? `<span class="gl-omore" title="${esc(curs.slice(2).map(([c]) => CUR_LABEL[c] || label(c)).join(", "))}">+${curs.length - 2}</span>` : "");
+        const sub = [o.source, o.kind].filter(Boolean).join(" \u00b7 ") || o.type || "";
+        const where = (b.where || []).length ? b.where.map((w) => `${w.n}${w.new ? " (planned)" : ""}`).join(" \u203a ") : (b.type || "");
+        const oc = STATUS_OUTCOME[b.status];
+        const out = b.status ? `<span title="${esc(STATUS_TEXT[b.status] || label(b.status))}">${oc ? outcomeChip(oc, STATUS_TEXT[b.status] || label(b.status)) : esc(STATUS_TEXT[b.status] || label(b.status))}</span>` : '<span class="slls-p2f-muted">\u2014</span>';
+        const on = s.detailOp && b.op === s.detailOp ? " on" : "";
+        return `<div class="gl-orow${on}" role="listitem" data-testid="object-row"><div class="gl-ocell">${K.ico(gi(o.i), "", "sm")}<div class="gl-otext">${name}<small title="${esc(o.type || "")}">${esc(sub)}</small></div></div><span class="gl-oarr" aria-label="becomes">${ARROW}</span><div class="gl-ocell">${K.ico(gi(b.i), b.tone || "", "sm")}<div class="gl-otext"><span class="nm" title="${esc(b.type || "")}">${esc(b.name || "")}</span><small title="${esc(where)}">${esc(where)}</small></div></div><div class="gl-chips gl-ocur">${cur || '<span class="slls-p2f-muted">\u2014</span>'}</div><div class="gl-oout">${out}</div><div class="gl-oconf">${tierPill(o.tier)}</div></div>`;
     }
     function keptForLaterHtml() {
         const later = keptRows();
@@ -3415,7 +3454,7 @@ function render({ model, el }) {
         const n = typeof selectionCount === "function" ? selectionCount() : 0;
         // Only the filters narrowing Plan's list (the step is named by the rail and its heading).
         const parts = [];
-        if (s.tab === "decide" && dtab() === "all") {
+        if (s.tab === "decide" && dtab() === "all" && s.allMode === "ops") {
             const dp = (model.get("decide") || {}).params || {};
             if (dp.queue) parts.push(`Queue: ${esc(label(dp.queue))}`);
             if (dp.sub_label) parts.push(esc(dp.sub_label));
