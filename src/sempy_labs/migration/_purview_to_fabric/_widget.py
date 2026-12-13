@@ -426,6 +426,22 @@ _V2_CSS = r"""
 .slls-p2f .p2f-ov-grid > div > .slls-p2f-card + .slls-p2f-card { margin-top:20px; }
 @container p2f (max-width: 1099px) { .slls-p2f .p2f-ov-grid { gap:20px; } }
 .slls-p2f .p2f-ov-grid + .p2f-foot-row { margin-top:20px; }
+/* Policy: concepts and landing */
+.slls-p2f .pol-concept { display:grid; grid-template-columns:minmax(180px, 1fr) auto 190px; gap:12px 16px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--ui-border); }
+.slls-p2f .pol-concept:last-child { border-bottom:0; }
+.slls-p2f .pol-concept > div:first-child { display:flex; flex-direction:column; min-width:0; }
+.slls-p2f .pol-concept b { font-size:14px; font-weight:600; }
+.slls-p2f .pol-concept small { font-size:12px; color:var(--ui-text-secondary); }
+.slls-p2f .pol-seg { margin:0; justify-self:end; }
+.slls-p2f .pol-seg label { position:relative; cursor:pointer; }
+.slls-p2f .pol-seg input { position:absolute; opacity:0; inset:0; margin:0; cursor:pointer; }
+.slls-p2f .pol-seg label:has(input:focus-visible) { outline:2px solid var(--ui-focus); outline-offset:1px; }
+.slls-p2f .pol-tagname { font-size:13px; color:var(--ui-text-secondary); white-space:nowrap; }
+.slls-p2f .pol-budget { display:flex; flex-wrap:wrap; gap:6px 20px; margin-top:10px; font-size:13px; }
+@container p2f (max-width: 899px) { .slls-p2f .pol-concept { grid-template-columns:1fr; } }
+.slls-p2f .p2f-seg label { padding:5px 12px; border-radius:6px; color:var(--ui-text-secondary); font-size:13px; white-space:nowrap; }
+.slls-p2f .p2f-seg label.on { color:var(--ui-text); background:var(--ui-bg); box-shadow:var(--ui-elev-1); font-weight:600; }
+.slls-p2f .p2f-seg label:hover:not(.on) { color:var(--ui-text); }
 """
 
 _WIDGET_CSS = """
@@ -642,30 +658,91 @@ _WIDGET_CSS += _ui_design_tokens_css(".slls-p2f", "slls-p2f-dark", "slls-p2f-aut
 _WIDGET_CSS += _ui_kit_css(".slls-p2f")
 _WIDGET_CSS += _GLANCE_CSS
 _WIDGET_CSS += """
-.slls-p2f .pol-strip { display:flex; flex-wrap:wrap; gap:6px; align-items:baseline; margin:10px 0; padding:8px 10px; border-radius:6px; background:var(--ui-surface-2, rgba(127,127,127,.08)); font-size:13px; }
-.slls-p2f .pol-profiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:8px; margin:8px 0; }
-.slls-p2f .pol-profile { border:1px solid var(--ui-border, #ccc); border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:4px; }
-.slls-p2f .pol-profile.on { border-color:var(--ui-accent, #0f6cbd); box-shadow:0 0 0 1px var(--ui-accent, #0f6cbd) inset; }
-.slls-p2f .pol-pdesc { font-size:12px; }
-.slls-p2f .pol-pmore summary { font-size:12px; cursor:pointer; }
+.slls-p2f .pol-choose h3 { margin:0 0 4px; font-size:16px; font-weight:650; }
+.slls-p2f .pol-choose p { margin:0 0 14px; font-size:13px; max-width:70ch; }
+.slls-p2f .pol-profiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin:0 0 16px; }
+.slls-p2f .pol-profile { border:1px solid var(--ui-border); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; background:var(--ui-bg); transition:border-color var(--ui-dur), box-shadow var(--ui-dur); }
+.slls-p2f .pol-profile:hover { box-shadow:var(--ui-elev-1); }
+.slls-p2f .pol-profile.on { border-color:var(--ui-accent); box-shadow:0 0 0 1px var(--ui-accent) inset; }
+.slls-p2f .pol-pname b { font-size:15px; font-weight:650; }
+.slls-p2f .pol-pdesc { font-size:13px; color:var(--ui-text-secondary); line-height:1.45; flex:1; }
+.slls-p2f .pol-pmix { display:flex; flex-wrap:wrap; gap:4px; }
+.slls-p2f .pol-mix { font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; background:var(--tone-bg, var(--ui-surface-2)); color:var(--tone-fg, var(--ui-text-secondary)); }
+.slls-p2f .pol-pfoot { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
+.slls-p2f .pol-pmore summary { font-size:12px; cursor:pointer; color:var(--ui-accent); }
 .slls-p2f .pol-pmore > div { font-size:12px; margin-top:4px; }
-.slls-p2f .pol-hint { font-size:12px; }
-.slls-p2f .pol-reasons { margin:4px 0 8px; font-size:13px; }
+.slls-p2f .pol-profile > .slls-p2f-btn { align-self:flex-start; }
+.slls-p2f .pol-firstrow { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
+.slls-p2f .pol-tools { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.slls-p2f .pol-current { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; margin-bottom:16px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg-secondary); font-size:13px; }
+.slls-p2f .pol-current b { font-size:14px; }
+.slls-p2f .pol-current-acts { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.slls-p2f .pol-sections { margin:0 0 16px; }
+.slls-p2f .pol-reasons { margin:0 0 16px; font-size:13px; }
+.slls-p2f .pol-reasons > .slls-p2f-muted { font-weight:600; color:var(--ui-text); margin-bottom:4px; }
+.slls-p2f .pol-left-card .pol-reasons { margin:0; }
 .slls-p2f .pol-reasons-list { list-style:none; margin:2px 0; padding:0; }
-.slls-p2f .pol-reason { display:grid; grid-template-columns:minmax(0, 1fr) 7em 9em 24em; gap:8px; align-items:baseline; padding:2px 0; }
+.slls-p2f .pol-reason { display:grid; grid-template-columns:minmax(0, 1fr) 8em 8em minmax(0, 20em); gap:12px; align-items:baseline; padding:6px 0; border-bottom:1px solid var(--ui-border); }
+.slls-p2f .pol-reason:last-child { border-bottom:0; }
 .slls-p2f .pol-reason .num { text-align:right; }
-.slls-p2f .pol-rmore summary { cursor:pointer; font-size:12px; color:var(--ui-accent, #0f6cbd); }
-.slls-p2f .pol-group { margin:10px 0; } .slls-p2f .pol-group h4 { margin:6px 0; font-size:13px; }
-.slls-p2f .pol-rule { display:flex; gap:8px; align-items:flex-start; padding:6px 0; border-bottom:1px solid var(--ui-border, rgba(127,127,127,.2)); }
-.slls-p2f .pol-rule.off .pol-sentence { opacity:.55; }
-.slls-p2f .pol-sentence { flex:1; } .slls-p2f .pol-meta { font-size:12px; margin-top:2px; } .slls-p2f .pol-meta .bad { color:var(--ui-danger, #c50f1f); }
-.slls-p2f .pol-chip { display:inline-block; padding:1px 4px; font-size:12px; min-width:4ch; }
-.slls-p2f .pol-param { font-size:12px; margin-right:6px; }
-.slls-p2f .pol-out { width:auto; font-size:12px; }
-.slls-p2f .pol-builder { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:10px 0; font-size:13px; }
+.slls-p2f .pol-rmore summary { cursor:pointer; font-size:13px; color:var(--ui-accent); margin-top:6px; }
+.slls-p2f .pol-group { margin:0 0 20px; }
+.slls-p2f .pol-group h4 { margin:0 0 8px; font-size:12px; font-weight:650; text-transform:uppercase; letter-spacing:.05em; color:var(--ui-text-secondary); }
+.slls-p2f .pol-rules { border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg); overflow:hidden; }
+.slls-p2f .pol-rule { display:grid; grid-template-columns:36px minmax(0,1fr) auto 96px auto; gap:12px; align-items:center; min-height:52px; padding:8px 16px; border-bottom:1px solid var(--ui-border); }
+.slls-p2f .pol-rule:last-child { border-bottom:0; }
+.slls-p2f .pol-rule:hover { background:var(--ui-surface); }
+.slls-p2f .pol-rule.off .pol-sentence, .slls-p2f .pol-rule.off .pol-reach { opacity:.5; }
+.slls-p2f .pol-sentence { font-size:14px; line-height:1.9; min-width:0; }
+.slls-p2f .pol-tags { display:inline-flex; gap:4px; vertical-align:middle; }
+.slls-p2f .pol-chip { display:inline-block; padding:1px 6px; margin:0 1px; font:inherit; font-size:13.5px; font-weight:600; min-width:4ch; height:auto; line-height:1.5; color:var(--ui-accent); background:var(--ui-accent-soft); border:1px solid transparent; border-bottom:1.5px dashed var(--ui-accent); border-radius:6px; }
+.slls-p2f .pol-chip:hover { border-color:var(--ui-accent); }
+.slls-p2f .pol-chip:focus { outline:2px solid var(--ui-focus); outline-offset:1px; border-style:solid; }
+.slls-p2f .pol-param { font-size:13px; color:var(--ui-text-secondary); margin-left:4px; }
+.slls-p2f .pol-reach { font-size:13px; color:var(--ui-text-secondary); text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.slls-p2f .pol-acts { display:flex; gap:6px; align-items:center; justify-content:flex-end; min-width:36px; }
+.slls-p2f .pol-why { grid-column:2 / -1; font-size:13px; padding:4px 0 6px; display:flex; flex-direction:column; gap:4px; align-items:flex-start; }
+.slls-p2f .pol-why p { margin:0; line-height:1.5; }
+.slls-p2f .p2f-switch { appearance:none; -webkit-appearance:none; width:34px; height:20px; border-radius:999px; background:var(--ui-border-strong); position:relative; cursor:pointer; margin:0; transition:background var(--ui-dur); flex:none; }
+.slls-p2f .p2f-switch::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--ui-bg-solid, #fff); box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform var(--ui-dur) var(--ui-ease); }
+.slls-p2f .p2f-switch:checked { background:var(--ui-accent); }
+.slls-p2f .p2f-switch:checked::after { transform:translateX(14px); }
+.slls-p2f .p2f-switch:focus-visible { outline:2px solid var(--ui-focus); outline-offset:2px; }
+.slls-p2f .p2f-outsel { position:relative; display:inline-flex; }
+.slls-p2f .p2f-outsel select { appearance:none; -webkit-appearance:none; font:inherit; font-size:12.5px; font-weight:600; padding:4px 26px 4px 10px; border-radius:999px; border:1px solid transparent; background:var(--tone-bg, var(--ui-surface-2)); color:var(--tone-fg, var(--ui-text)); cursor:pointer; max-width:190px; }
+.slls-p2f .p2f-outsel::after { content:""; position:absolute; right:11px; top:50%; width:6px; height:6px; margin-top:-5px; border-right:1.5px solid var(--tone-fg, var(--ui-text)); border-bottom:1.5px solid var(--tone-fg, var(--ui-text)); transform:rotate(45deg); pointer-events:none; }
+.slls-p2f .p2f-outsel select:hover { border-color:var(--tone-bar, var(--ui-border-strong)); }
+.slls-p2f .p2f-outsel select:focus-visible { outline:2px solid var(--ui-focus); outline-offset:2px; }
+.slls-p2f .p2f-outsel select option { background:var(--ui-bg-solid, #fff); color:var(--ui-text); }
+.slls-p2f .pol-builder { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 20px; padding:12px 16px; font-size:13px; border:1px dashed var(--ui-border-strong); border-radius:12px; }
+.slls-p2f .pol-builder .slls-p2f-input { width:auto; min-height:30px; }
+.slls-p2f .pol-builder b { font-weight:600; margin-right:4px; }
+.slls-p2f .pol-strip { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; font-size:13px; }
+.slls-p2f .pol-lead { display:inline-flex; align-items:center; gap:8px; }
+.slls-p2f .pol-ochips { display:inline-flex; flex-wrap:wrap; gap:4px 10px; align-items:center; }
+.slls-p2f .pol-ochip { display:inline-flex; align-items:center; gap:5px; font:inherit; font-size:13px; background:none; border:0; padding:2px 4px; border-radius:6px; color:var(--ui-text); }
+.slls-p2f button.pol-ochip { cursor:pointer; }
+.slls-p2f button.pol-ochip:hover { background:var(--ui-bg-hover); }
+.slls-p2f .pol-impact { position:sticky; bottom:0; z-index:4; display:flex; align-items:center; justify-content:space-between; gap:12px 20px; flex-wrap:wrap; margin:20px 0 0; padding:10px 16px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg); box-shadow:var(--ui-elev-2); }
+.slls-p2f .pol-impact-main { display:flex; flex-direction:column; gap:6px; min-width:0; flex:1 1 420px; }
+.slls-p2f .pol-impact-bar { display:none; }
+.slls-p2f .pol-impact.dirty { border-color:var(--ui-accent); }
+.slls-p2f .pol-impact.dirty .pol-impact-bar { display:block; }
+.slls-p2f .pol-impact-bar .ui-stack { width:100%; display:block; border-radius:4px; overflow:hidden; }
+.slls-p2f .pol-impact-acts { display:flex; gap:8px; align-items:center; }
+.slls-p2f .pol-impact:not(.dirty) .pol-impact-acts .slls-p2f-btn { display:none; }
+.slls-p2f .pol-unsaved { font-size:12px; font-weight:600; color:var(--ui-c-needs-fg); background:var(--ui-c-needs-bg); padding:2px 8px; border-radius:999px; }
+.slls-p2f .pol-delta { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; font-size:13px; }
+.slls-p2f .pol-delta i { font-style:normal; font-weight:700; }
+.slls-p2f .pol-delta i[data-dir=good] { color:var(--ui-c-done-fg); }
+.slls-p2f .pol-delta i[data-dir=bad] { color:var(--ui-c-needs-fg); }
+.slls-p2f .pol-dchip { display:inline-flex; align-items:center; gap:4px; font-weight:600; }
+.slls-p2f .pol-sim { display:inline-flex; gap:6px; align-items:center; font-size:13px; }
+.slls-p2f .pol-hint { font-size:12px; }
 .slls-p2f .pol-left, .slls-p2f .pol-norule { margin:6px 0; font-size:13px; }
-.slls-p2f .pol-byrule { display:grid; grid-template-columns:minmax(220px, 1fr) 3fr; gap:10px; }
+.slls-p2f .pol-byrule { display:grid; grid-template-columns:minmax(220px, 1fr) 3fr; gap:12px; margin-top:12px; }
 .slls-p2f .pol-byrule-list { display:flex; flex-direction:column; gap:4px; }
+@container p2f (max-width: 899px) { .slls-p2f .pol-rule { grid-template-columns:36px minmax(0,1fr) auto; } .slls-p2f .pol-reach { display:none; } .slls-p2f .pol-acts { grid-column:3; } .slls-p2f .p2f-outsel { grid-column:2; justify-self:start; grid-row:2; } .slls-p2f .pol-reason { grid-template-columns:minmax(0,1fr) auto; } .slls-p2f .pol-reason > :nth-child(3) { display:none; } .slls-p2f .pol-byrule { grid-template-columns:1fr; } }
 .slls-p2f .pol-digest { margin:6px 0 6px 18px; font-size:13px; }
 """
 _WIDGET_CSS += """
@@ -1747,7 +1824,7 @@ function render({ model, el }) {
     }
     function polLeftLead(c) {
         const dec = decLeft(c);
-        return `<span data-testid="policy-decisions-left"><b>${esc(num(dec))}</b> decision${dec === 1 ? "" : "s"} left${c.left ? ` <span class="slls-p2f-muted">(covering ${esc(num(c.left))} operation${c.left === 1 ? "" : "s"})</span>` : ""}</span>`;
+        return `<span class="pol-lead" data-testid="policy-decisions-left">${outcomeChip("needs")}<span><b>${esc(num(dec))}</b> question${dec === 1 ? "" : "s"} left${c.left ? ` <span class="slls-p2f-muted">(${esc(num(c.left))} change${c.left === 1 ? "" : "s"})</span>` : ""}</span></span>`;
     }
     function polBuckets(c) {
         return [[c.settled, "settled", true], [c.approve, "to approve yourself", true, "ready, but no rule settles them; approve in Run"], [c.review, "to review before approving (a rule asks)", false], [c.guided, "guided task(s) in Run", false], [c.waiting, "waiting on other work", false], [c.blocked, "blocked", false], [c.deferred, "deferred", true, "", "deferred"], [c.hidden, "hidden", true, "", "hidden"]].filter(([n, , always]) => always || n);
@@ -1761,15 +1838,15 @@ function render({ model, el }) {
     function polOutReasons(c) {
         const open = s.polOpen;
         if (!open || !(c[`${open}_reasons`] || []).length) return "";
-        const list = c[`${open}_reasons`].map((r) => `<li class="pol-reason" data-testid="policy-out-reason"><span class="pol-rtext">${esc(r.text)}${r.rule ? ` <span class="slls-p2f-muted">(rule)</span>` : ""}</span><span class="num">${esc(num(r.ops))} operation${r.ops === 1 ? "" : "s"}</span><span></span><span>${r.rule ? `<button class="slls-p2f-link" data-pol-byrule="${esc(r.rule)}">By rule</button>` : ""} <button class="slls-p2f-link" data-pol-out-list="${esc(open)}" data-rule="${esc(r.rule || "")}" data-text="${esc(r.rule ? "" : r.text)}" data-label="${esc(r.text)}" data-testid="policy-${esc(open)}-list">List them in All items</button></span></li>`).join("");
-        return `<div class="pol-reasons" data-testid="policy-out-${open}"><div class="slls-p2f-muted">${open === "deferred" ? "Deferred because:" : "Hidden because:"}</div><ul class="pol-reasons-list">${list}</ul></div>`;
+        const list = c[`${open}_reasons`].map((r) => `<li class="pol-reason" data-testid="policy-out-reason"><span class="pol-rtext">${esc(r.text)}${r.rule ? ` <span class="slls-p2f-muted">(rule)</span>` : ""}</span><span class="num">${esc(num(r.ops))} change${r.ops === 1 ? "" : "s"}</span><span></span><span>${r.rule ? `<button class="slls-p2f-link" data-pol-byrule="${esc(r.rule)}">By rule</button>` : ""} <button class="slls-p2f-link" data-pol-out-list="${esc(open)}" data-rule="${esc(r.rule || "")}" data-text="${esc(r.rule ? "" : r.text)}" data-label="${esc(r.text)}" data-testid="policy-${esc(open)}-list">List them</button></span></li>`).join("");
+        return `<div class="pol-reasons" data-testid="policy-out-${open}"><div class="slls-p2f-muted">${open === "deferred" ? "Later, because:" : "Skipped, because:"}</div><ul class="pol-reasons-list">${list}</ul></div>`;
     }
     function polReasons() {
         const rs = (polCounts().reasons || []).slice(0, 12);
         if (!rs.length) return "";
-        const row = (r) => `<li class="pol-reason" data-testid="policy-reason" data-code="${esc(r.code)}"><span class="pol-rtext">${esc(r.text)}</span><span class="num">${esc(num(r.decisions))} decision${r.decisions === 1 ? "" : "s"}</span><span class="num slls-p2f-muted">${esc(num(r.ops))} operation${r.ops === 1 ? "" : "s"}</span><span>${(r.suggestions || (r.suggest ? [r.suggest] : [])).map((sg, i) => `<button class="slls-p2f-link" data-pol-suggest="${esc(r.code)}" data-pol-suggest-i="${i}" data-testid="policy-suggest">${esc(sg.label)}</button>`).join('<span class="slls-p2f-muted"> \u00b7 </span>')}</span></li>`;
+        const row = (r) => `<li class="pol-reason" data-testid="policy-reason" data-code="${esc(r.code)}"><span class="pol-rtext">${esc(r.text)}</span><span class="num">${esc(num(r.decisions))} question${r.decisions === 1 ? "" : "s"}</span><span class="num slls-p2f-muted">${esc(num(r.ops))} change${r.ops === 1 ? "" : "s"}</span><span>${(r.suggestions || (r.suggest ? [r.suggest] : [])).map((sg, i) => `<button class="slls-p2f-link" data-pol-suggest="${esc(r.code)}" data-pol-suggest-i="${i}" data-testid="policy-suggest">${esc(sg.label)}</button>`).join('<span class="slls-p2f-muted"> \u00b7 </span>')}</span></li>`;
         const more = rs.length > 3 ? `<details class="pol-rmore"${s.polReasonsOpen ? " open" : ""} data-pol-reasons-more><summary>${esc(num(rs.length - 3))} more reason${rs.length - 3 === 1 ? "" : "s"}</summary><ul class="pol-reasons-list">${rs.slice(3).map(row).join("")}</ul></details>` : "";
-        return `<div class="pol-reasons" data-testid="policy-reasons"><div class="slls-p2f-muted">Left because:</div><ul class="pol-reasons-list">${rs.slice(0, 3).map(row).join("")}</ul>${more}</div>`;
+        return `<div class="pol-reasons" data-testid="policy-reasons"><div class="slls-p2f-muted">Why questions are left</div><ul class="pol-reasons-list">${rs.slice(0, 3).map(row).join("")}</ul>${more}</div>`;
     }
     function polApplySuggest(code, i) {
         const r = (polCounts().reasons || []).find((x) => x.code === code);
@@ -1797,10 +1874,16 @@ function render({ model, el }) {
     function polStrip() {
         const c = polCounts();
         const p = pol();
-        const parts = polBuckets(c);
-        const diff = s.polDirty && p.sim && p.sim.diff ? polDraftDiff(p) : "";
         const err = s.polDirty && p.sim && p.sim.error ? `<div class="slls-p2f-note bad">${p.sim.error.map(esc).join("<br>")}</div>` : "";
-        return `<div class="pol-strip" data-testid="policy-strip" role="status" aria-live="polite">${polLeftLead(c)} \u00b7 ${parts.map(polChip).join(" \u00b7 ")}${s.polSimulating ? ' \u00b7 <span class="slls-p2f-muted">simulating\u2026</span>' : ""}<span class="slls-p2f-muted">${esc(diff)}</span></div>${polOutReasons(c)}${polReasons()}${err}`;
+        const open = { later: "deferred", skipped: "hidden" };
+        const items = fiveOf(c).filter((o) => o.key !== "needs").map((o) => {
+            const notes = Object.entries(o.parts).filter(([b, n]) => n && OUTCOME_NOTES[b]).map(([b, n]) => `${num(n)} ${OUTCOME_NOTES[b]}`).join(", ");
+            const inner = `${outcomeChip(o.key)}<b>${esc(num(o.count))}</b>`;
+            const k = open[o.key];
+            if (k && o.count) return `<button class="pol-ochip" data-pol-open="${k}" aria-expanded="${s.polOpen === k}" data-testid="policy-open-${k}" title="${esc(notes || o.label)}: list why">${inner}</button>`;
+            return `<span class="pol-ochip" title="${esc(notes || o.label)}">${inner}</span>`;
+        }).join("");
+        return `<div class="pol-strip" data-testid="policy-strip" role="status" aria-live="polite">${polLeftLead(c)}<span class="pol-ochips">${items}</span></div>${err}`;
     }
     function polTitle(r) {
         const params = r.params || {};
@@ -1809,27 +1892,35 @@ function render({ model, el }) {
             if (!m || !(m[1] in params)) return esc(part);
             const v = params[m[1]];
             const text = Array.isArray(v) ? v.join(", ") : String(v);
-            return `<input class="slls-p2f-input pol-chip" data-pol-param="${esc(r.id)}" data-key="${esc(m[1])}" data-list="${Array.isArray(v) ? 1 : ""}" value="${esc(text)}" aria-label="${esc(m[1])}" style="width:${Math.max(4, Math.min(24, text.length + 2))}ch">`;
+            return `<input class="slls-p2f-input pol-chip" data-pol-param="${esc(r.id)}" data-key="${esc(m[1])}" data-list="${Array.isArray(v) ? 1 : ""}" value="${esc(text)}" aria-label="${esc(m[1])}" style="width:${Math.max(4, Math.min(Array.isArray(v) ? 44 : 24, text.length + 2))}ch">`;
         }).join("");
     }
+    const POL_TONE = { settle: "ready", decide: "approved", ask: "needs", defer: "deferred", hide: "excluded" };
+    const POL_STAGE = [["mine", "Your rules"], ["structure", "Structure"], ["landing", "Landing data"], ["content", "Metadata"], ["triage", "Scope"]];
     function polRuleRow(r) {
         const st = polStats(r.id);
         const params = Object.keys(r.params || {}).filter((k) => !String(r.title || "").includes(`{${k}}`));
-        const extra = params.map((k) => { const v = r.params[k]; const text = Array.isArray(v) ? v.join(", ") : String(v); return `<label class="pol-param">${esc(label(k))} <input class="slls-p2f-input pol-chip" data-pol-param="${esc(r.id)}" data-key="${esc(k)}" data-list="${Array.isArray(v) ? 1 : ""}" value="${esc(text)}" aria-label="${esc(k)}"></label>`; }).join(" ");
+        const extra = params.map((k) => { const v = r.params[k]; const text = Array.isArray(v) ? v.join(", ") : String(v); return `<label class="pol-param">${esc(label(k))} <input class="slls-p2f-input pol-chip" data-pol-param="${esc(r.id)}" data-key="${esc(k)}" data-list="${Array.isArray(v) ? 1 : ""}" value="${esc(text)}" aria-label="${esc(k)}" style="width:${Math.max(4, Math.min(Array.isArray(v) ? 44 : 24, text.length + 2))}ch"></label>`; }).join(" ");
         const refs = (r.refs || []).map((x) => /^https:\/\//.test(x) ? `<a href="${esc(x)}" target="_blank" rel="noopener noreferrer">${esc(x.replace(/^https:\/\/(www\.)?/, "").slice(0, 60))}</a>` : `<span>${esc(x)}</span>`).join(" \u00b7 ");
+        const reach = st.groups ? st.groups : (st.wins != null ? st.wins : st.applies) || 0;
+        const reachText = st.groups ? `${num(reach)} group${reach === 1 ? "" : "s"}` : `${num(reach)} change${reach === 1 ? "" : "s"}`;
+        const reachTitle = `Decided by it: ${reachText}. Matched ${num(st.matches || 0)}${st.also ? `; ${num(st.also)} more matched but a higher rule decided` : ""}${st.exceptions ? `; ${num(st.exceptions)} exception(s)` : ""}.`;
+        const open = !!(s.polWhy || {})[r.id];
+        const why = open ? `<div class="pol-why" data-testid="policy-rule-why">${r.rationale ? `<p>${esc(r.rationale)}</p>` : ""}${refs ? `<div class="slls-p2f-muted">${refs}</div>` : ""}<div class="slls-p2f-muted">${esc(reachTitle)}${st.conflicts ? ` <span class="bad">${esc(num(st.conflicts))} conflict(s).</span>` : ""}</div>${st.wins || st.exceptions ? `<button class="slls-p2f-link" data-pol-byrule="${esc(r.id)}">See what it decided</button>` : ""}</div>` : "";
+        const tags = (r.layer === "mine" ? '<span class="slls-p2f-pill">mine</span>' : r.edited ? '<span class="slls-p2f-pill warn">edited</span>' : "") + (r.safety ? '<span class="slls-p2f-pill bad" title="A safety rule: an ask, defer or hide that no settle overrides">safety</span>' : "") + (st.conflicts ? `<span class="slls-p2f-pill bad">${esc(num(st.conflicts))} conflict${st.conflicts === 1 ? "" : "s"}</span>` : "");
         return `<div class="pol-rule ${r.enabled ? "" : "off"}" data-testid="policy-rule" data-rule="${esc(r.id)}">
-            <label class="slls-p2f-check" style="margin:0" title="${r.enabled ? "On" : "Off"}"><input type="checkbox" data-pol-enabled="${esc(r.id)}" ${r.enabled ? "checked" : ""} aria-label="Rule on: ${esc(r.title)}"></label>
-            <div class="pol-sentence"><span>${polTitle(r)}</span> ${extra}
-                <div class="slls-p2f-muted pol-meta">${r.layer === "mine" ? '<span class="slls-p2f-pill">mine</span> ' : r.edited ? '<span class="slls-p2f-pill warn">edited</span> ' : ""}${r.safety ? '<span class="slls-p2f-pill bad" title="A safety rule: an ask, defer or hide that no settle overrides">safety</span> ' : ""}${st.groups ? `${esc(num(st.groups))} source group(s) or concept(s) decided by it` : `${esc(num(st.wins != null ? st.wins : st.applies))} decided by it`}${st.also ? ` (${esc(num(st.also))} more matched, a higher rule decided)` : ""} \u00b7 ${esc(num(st.matches))} match${st.exceptions ? ` \u00b7 ${esc(num(st.exceptions))} exception(s)` : ""}${st.conflicts ? ` \u00b7 <span class="bad">${esc(num(st.conflicts))} conflict(s)</span>` : ""}${st.wins || st.exceptions ? ` \u00b7 <button class="slls-p2f-link" data-pol-byrule="${esc(r.id)}">By rule</button>` : ""}${r.rationale || refs ? ` <details class="slls-p2f-inline"><summary>Why</summary>${r.rationale ? `<div>${esc(r.rationale)}</div>` : ""}${refs ? `<div>${refs}</div>` : ""}</details>` : ""}</div></div>
-            <select class="slls-p2f-input pol-out" data-pol-outcome="${esc(r.id)}" aria-label="Outcome of: ${esc(r.title)}">${POL_OUT.map((o) => `<option value="${o}" ${o === r.outcome ? "selected" : ""}>${esc(POL_OUT_TEXT[o])}</option>`).join("")}</select>
-            ${r.layer === "mine" ? `<button class="slls-p2f-caret" data-pol-del="${esc(r.id)}" aria-label="Remove the rule ${esc(r.title)}" title="Remove">\u00d7</button>` : ""}</div>`;
+            <input type="checkbox" class="p2f-switch" data-pol-enabled="${esc(r.id)}" ${r.enabled ? "checked" : ""} role="switch" aria-label="Rule on: ${esc(r.title)}" title="${r.enabled ? "On" : "Off"}">
+            <div class="pol-sentence"><span>${polTitle(r)}</span>${extra ? ` ${extra}` : ""}${tags ? ` <span class="pol-tags">${tags}</span>` : ""}</div>
+            <span class="p2f-outsel" data-tone="${POL_TONE[r.outcome] || ""}"><select data-pol-outcome="${esc(r.id)}" aria-label="Outcome of: ${esc(r.title)}">${POL_OUT.map((o) => `<option value="${o}" ${o === r.outcome ? "selected" : ""}>${esc(POL_OUT_TEXT[o])}</option>`).join("")}</select></span>
+            <span class="pol-reach" title="${esc(reachTitle)}" data-testid="policy-rule-reach">${esc(reachText)}</span>
+            <span class="pol-acts"><button class="slls-p2f-link" data-pol-why="${esc(r.id)}" aria-expanded="${open}">Why</button>${r.layer === "mine" ? `<button class="slls-p2f-caret" data-pol-del="${esc(r.id)}" aria-label="Remove the rule ${esc(r.title)}" title="Remove">\u00d7</button>` : ""}</span>${why}</div>`;
     }
     function polBuilder() {
         const p = pol();
         const b = s.polNew || {};
         const types = ['<option value="">anything</option>'].concat((p.types || []).map((x) => `<option value="${esc(x)}" ${b.type === x ? "selected" : ""}>${esc(label(x))}</option>`)).join("");
         const facts = ['<option value="">(no other condition)</option>'].concat((p.facts || []).map(([k, ty, d]) => `<option value="${esc(k)}" ${b.fact === k ? "selected" : ""}>${esc(d)}</option>`)).join("");
-        return `<div class="pol-builder" data-testid="policy-builder"><span>When</span><select class="slls-p2f-input" data-pol-new="type" aria-label="What it is">${types}</select><span>and</span><select class="slls-p2f-input" data-pol-new="fact" aria-label="Fact">${facts}</select><input class="slls-p2f-input" data-pol-new="value" placeholder="value (true, 30, tmp*)" aria-label="Value" value="${esc(b.value || "")}"><span>\u2192</span><select class="slls-p2f-input" data-pol-new="outcome" aria-label="Outcome">${POL_OUT.map((o) => `<option value="${o}" ${(b.outcome || "ask") === o ? "selected" : ""}>${esc(POL_OUT_TEXT[o])}</option>`).join("")}</select><label class="slls-p2f-check" style="margin:0"><input type="checkbox" data-pol-new="accept" ${b.accept ? "checked" : ""}><span>and accept the recommendation</span></label><button class="slls-p2f-btn" data-pol-add>Add rule</button></div>`;
+        return `<div class="pol-builder" data-testid="policy-builder"><b>Add a rule:</b><span>When</span><select class="slls-p2f-input" data-pol-new="type" aria-label="What it is">${types}</select><span>and</span><select class="slls-p2f-input" data-pol-new="fact" aria-label="Fact">${facts}</select><input class="slls-p2f-input" data-pol-new="value" placeholder="value (true, 30, tmp*)" aria-label="Value" value="${esc(b.value || "")}"><span>\u2192</span><select class="slls-p2f-input" data-pol-new="outcome" aria-label="Outcome">${POL_OUT.map((o) => `<option value="${o}" ${(b.outcome || "ask") === o ? "selected" : ""}>${esc(POL_OUT_TEXT[o])}</option>`).join("")}</select><label class="slls-p2f-check" style="margin:0"><input type="checkbox" data-pol-new="accept" ${b.accept ? "checked" : ""}><span>and accept the recommendation</span></label><button class="slls-p2f-btn" data-pol-add>Add rule</button></div>`;
     }
     function polAddRule() {
         const b = s.polNew || {};
@@ -1856,6 +1947,14 @@ function render({ model, el }) {
         s.polNew = {};
         polSimulate();
     }
+    const CONCEPT_TEXT = { defer: "Wait for Fabric", tag: "Map to tags", ignore: "Skip", label: "Sensitivity label", description: "Description" };
+    const CONCEPT_HINT = { glossary_term: "Fabric has no business glossary yet", cde: "No critical data elements in Fabric yet", classification: "Fabric has no classifications yet", data_product: "Fabric has no data products yet", native_tag: "Purview tags", global_label: "Microsoft Purview sensitivity labels", description: "Descriptions on items" };
+    const CONCEPT_NAME = { glossary_term: "Glossary terms", cde: "Critical data elements", classification: "Classifications", data_product: "Data products", native_tag: "Purview tags", global_label: "Sensitivity labels", description: "Descriptions" };
+    const familyName = (f) => label(f).replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bSql\b/g, "SQL").replace(/\bAdls\b/g, "ADLS").replace(/\bDb\b/g, "DB");
+    const LANDING_TEXT = { default: "As supported", defer: "Later", guided: "Guided task" };
+    function polSeg(attr, key, name, options, cur, texts) {
+        return `<div class="p2f-seg pol-seg" role="radiogroup" aria-label="${esc(name)}">${options.map((x) => `<label class="${x === cur ? "on" : ""}"><input type="radio" name="${esc(attr)}-${esc(key)}" ${attr}="${esc(key)}" value="${esc(x)}" ${x === cur ? "checked" : ""}><span>${esc(texts[x] || label(x))}</span></label>`).join("")}</div>`;
+    }
     function polMappings() {
         const p = pol(), d = polDraft();
         const m = p.mappings || {};
@@ -1863,20 +1962,20 @@ function render({ model, el }) {
         const conc = Object.keys(p.concept_targets || {}).map((c) => {
             const cur = ((dm.concepts || {})[c] || (m.concepts || {})[c] || {}).to || "";
             const tn = (dm.tag_names || {})[c] != null ? dm.tag_names[c] : (m.tag_names || {})[c];
-            const tagField = typeof tn === "string" ? `<input class="slls-p2f-input" data-pol-tagname="${esc(c)}" value="${esc(tn)}" aria-label="Tag name for ${esc(label(c))}">` : '<span class="slls-p2f-muted">\u2014</span>';
-            return `<tr><td>${esc(label(c))}</td><td><select class="slls-p2f-input" data-pol-concept="${esc(c)}" aria-label="${esc(label(c))} becomes">${(p.concept_targets[c] || []).map((x) => option(x, label(x), cur)).join("")}</select></td><td>${tagField}</td></tr>`;
-        });
+            const tagField = typeof tn === "string" && cur === "tag" ? `<label class="pol-tagname">Tag name <input class="slls-p2f-input pol-chip" data-pol-tagname="${esc(c)}" value="${esc(tn)}" aria-label="Tag name for ${esc(label(c))}" style="width:${Math.max(8, Math.min(28, tn.length + 2))}ch"></label>` : "<span></span>";
+            return `<div class="pol-concept"><div><b>${esc(CONCEPT_NAME[c] || label(c))}</b><small>${esc(CONCEPT_HINT[c] || "")}</small></div>${polSeg("data-pol-concept", c, `${label(c)} becomes`, p.concept_targets[c] || [], cur, CONCEPT_TEXT)}${tagField}</div>`;
+        }).join("");
         const fams = (p.families || []).map((f) => {
             const cur = (dm.landing || {})[f] || (m.landing || {})[f] || "default";
-            return `<tr><td>${esc(label(f))}</td><td><select class="slls-p2f-input" data-pol-landing="${esc(f)}" aria-label="${esc(label(f))} lands">${(p.landing_targets || []).map((x) => option(x, x === "default" ? "default (coverage contract)" : label(x), cur)).join("")}</select></td></tr>`;
-        });
+            return `<div class="pol-concept"><div><b>${esc(familyName(f))}</b></div>${polSeg("data-pol-landing", f, `${label(f)} lands`, p.landing_targets || [], cur, LANDING_TEXT)}<span></span></div>`;
+        }).join("");
         const tb = p.tag_budget || {};
-        const budget = `<div class="pol-strip" data-testid="policy-tag-budget"><span><b>${esc(num(tb.creates))}</b> new tag(s) planned (tenant limit ${esc(num(tb.tenant_limit || 10000))})</span> \u00b7 <span>${esc(num(tb.over_items))} item(s) over ${esc(num(tb.per_item || 10))} tags (the rest deferred, ranked)</span> \u00b7 <span>${esc(num(tb.too_long))} name(s) over ${esc(num(tb.name_limit || 40))} characters (blocked, never truncated)</span>${(tb.longest || []).length ? ` \u00b7 <span class="slls-p2f-muted">longest: ${tb.longest.map(([n, l]) => `${esc(n)} (${esc(l)})`).join(", ")}</span>` : ""}</div>`;
-        return `<div data-testid="policy-mappings">` + budget + card(I.workflow, "Purview concepts become", `<p class="slls-p2f-hint">A concept mapped to a tag becomes ordinary Fabric tags: names of up to 40 characters (never truncated), 10 per item (ranked), within the tenant limit. Defer keeps it in the migration record.</p>` + table(["Concept", "Becomes", "Tag name"], conc, "")) +
-            card(I.database, "Sources land as", `<p class="slls-p2f-hint">Only narrows what the coverage contract supports: a source can be deferred or made guided, never mirrored where no mirror path exists.</p>` + table(["Source", "Landing"], fams, "No sources to land yet.")) + `</div>`;
+        const budget = `<div class="pol-budget" data-testid="policy-tag-budget"><span><b>${esc(num(tb.creates))}</b> new tag${tb.creates === 1 ? "" : "s"} planned <span class="slls-p2f-muted">(tenant limit ${esc(num(tb.tenant_limit || 10000))})</span></span><span><b>${esc(num(tb.over_items))}</b> item${tb.over_items === 1 ? "" : "s"} over ${esc(num(tb.per_item || 10))} tags <span class="slls-p2f-muted">(the rest wait, ranked)</span></span><span><b>${esc(num(tb.too_long))}</b> name${tb.too_long === 1 ? "" : "s"} over ${esc(num(tb.name_limit || 40))} characters <span class="slls-p2f-muted">(blocked, never cut short)</span></span>${(tb.longest || []).length ? `<span class="slls-p2f-muted">Longest: ${tb.longest.map(([n, l]) => `${esc(n)} (${esc(l)})`).join(", ")}</span>` : ""}</div>`;
+        return `<div data-testid="policy-mappings"><section class="pol-group"><h4>Purview concepts</h4><p class="slls-p2f-hint">Concepts without a Fabric home wait in the migration record, become ordinary tags, or are skipped. Tags have names of up to 40 characters and up to 10 per item.</p><div class="pol-rules">${conc}</div>${budget}</section>` +
+            `<section class="pol-group"><h4>Sources land as</h4><p class="slls-p2f-hint">Narrows what each source supports: a source can wait or become a guided task, never mirrored where Fabric has no mirror for it.</p><div class="pol-rules">${fams || '<div class="pol-concept slls-p2f-muted">No sources to land yet.</div>'}</div></section></div>`;
     }
     function polStructure() {
-        const tr = (wlData().rows || []).find((r) => r.type === "template");
+        const tr = wlData().template || (wlData().rows || []).find((r) => r.type === "template");
         return tr ? `<div class="slls-p2f-card gl-card" data-testid="policy-structure">${wlTemplateCard(tr)}</div>` : card(I.workflow, "Structure", `<p class="slls-p2f-hint">The target architecture template appears here once the plan has governance domains.</p>`);
     }
     function polProfiles() {
@@ -1886,38 +1985,59 @@ function render({ model, el }) {
         return `<div class="pol-profiles" role="list" aria-label="Profiles">${(p.profiles || []).map((x) => {
             const o = x.outcomes || {};
             const on = x.id === pre;
-            return `<div class="pol-profile ${on ? "on" : ""}" data-testid="policy-profile" role="listitem" aria-current="${on ? "true" : "false"}" aria-label="${esc(x.name)} ${esc(x.version)}"><div class="pol-pname"><b>${esc(x.name)}</b> <span class="slls-p2f-muted">${esc(x.version)} \u00b7 ${esc(x.publisher || "")}</span>${x.id === cur ? ' <span class="slls-p2f-pill ok">adopted</span>' : ""}</div><div class="pol-pdesc" data-testid="policy-profile-summary">${esc(x.summary || x.description || "")}</div><div class="slls-p2f-muted" data-testid="policy-profile-rules" title="How many of its rules have each outcome. What they settle, defer or hide on your estate shows below once a profile is used.">Rules: ${POL_OUT.map((k) => `${num(o[k] || 0)} ${esc(POL_RULE_VERB[k])}`).join(" \u00b7 ")}</div>${x.description && x.description !== x.summary ? `<details class="slls-p2f-inline pol-pmore"><summary>Details</summary><div class="slls-p2f-muted">${esc(x.description)}</div></details>` : ""}${x.id === cur ? "" : `<button class="slls-p2f-btn ${on ? "primary" : ""}" data-pol-adopt="${esc(x.id)}" data-testid="policy-adopt" ${busyAttr()}>${x.id === "microsoft-default" && !cur ? "Use Microsoft default" : `Use ${esc(x.name)}`}</button>`}</div>`;
+            const mix = POL_OUT.filter((k) => o[k]).map((k) => `<span class="pol-mix" data-tone="${POL_TONE[k]}">${esc(num(o[k]))} ${esc(POL_RULE_VERB[k])}</span>`).join("");
+            return `<div class="pol-profile ${on ? "on" : ""}" data-testid="policy-profile" role="listitem" aria-current="${on ? "true" : "false"}" aria-label="${esc(x.name)} ${esc(x.version)}"><div class="pol-pname"><b>${esc(x.name)}</b>${x.id === cur ? ' <span class="slls-p2f-pill ok">in use</span>' : ""}</div><div class="pol-pdesc" data-testid="policy-profile-summary">${esc(x.summary || x.description || "")}</div><div class="pol-pmix" data-testid="policy-profile-rules" title="How many of its rules have each outcome.">${mix}</div><div class="pol-pfoot"><span class="slls-p2f-muted">${esc(x.version)} \u00b7 ${esc(x.publisher || "")}</span>${x.description && x.description !== x.summary ? `<details class="slls-p2f-inline pol-pmore"><summary>Details</summary><div class="slls-p2f-muted">${esc(x.description)}</div></details>` : ""}</div>${x.id === cur ? "" : `<button class="slls-p2f-btn ${on ? "primary" : ""}" data-pol-adopt="${esc(x.id)}" data-testid="policy-adopt" ${busyAttr()}>${x.id === "microsoft-default" && !cur ? "Use Microsoft default" : `Use ${esc(x.name)}`}</button>`}</div>`;
         }).join("")}</div>`;
+    }
+    // The sticky impact bar: one line until there are unsaved edits, then the change
+    // in questions and outcomes, with Save and Discard.
+    function polImpact() {
+        const p = pol();
+        const c = polCounts();
+        const dirty = s.polDirty;
+        const five = fiveOf(c);
+        const stack = K.svg.stack(five.map((o) => ({ n: o.count, tone: o.tone, label: o.label })), { h: 8, label: "Changes by outcome" });
+        let delta = "";
+        if (dirty && p.sim && p.sim.counts) {
+            const was = fiveOf(p.counts || {});
+            const before = decLeft(p.counts || {});
+            const after = p.sim.counts.decisions != null ? p.sim.counts.decisions : before;
+            const qd = after - before;
+            delta = `<span class="pol-delta" data-testid="policy-delta"><b>Questions ${esc(num(before))} \u2192 ${esc(num(after))}</b>${qd ? ` <i data-dir="${qd < 0 ? "good" : "bad"}">${qd > 0 ? "+" : "\u2212"}${esc(num(Math.abs(qd)))}</i>` : ""}${five.map((o, k) => { const d = o.count - was[k].count; return d ? `<span class="pol-dchip">${outcomeChip(o.key)} ${d > 0 ? "+" : "\u2212"}${esc(num(Math.abs(d)))}</span>` : ""; }).join("")}${p.sim.diff && p.sim.diff.decisions ? `<span class="slls-p2f-muted">${esc(num(p.sim.diff.decisions))} rule decision${p.sim.diff.decisions === 1 ? "" : "s"} change</span>` : ""}${p.sim.new_workspaces ? `<span class="slls-p2f-muted">would plan ${esc(num(p.sim.new_workspaces))} new workspace(s)</span>` : ""}${!qd && five.every((o, k) => o.count === was[k].count) && !(p.sim.diff && p.sim.diff.decisions) ? '<span class="slls-p2f-muted">No change in outcomes</span>' : ""}</span>`;
+        }
+        const acts = `<div class="pol-impact-acts" data-testid="policy-actions">${dirty ? '<span class="pol-unsaved">Unsaved draft</span>' : ""}<button class="slls-p2f-btn" data-pol-discard ${dirty ? "" : "disabled"}>Discard</button><button class="slls-p2f-btn primary" data-pol-save data-testid="policy-save" ${dirty ? busyAttr() : "disabled"}>Save</button></div>`;
+        return `<div class="pol-impact ${dirty ? "dirty" : ""}" data-testid="policy-impact"><div class="pol-impact-main">${polStrip()}<div class="pol-impact-bar">${stack}</div>${s.polSimulating ? '<span class="slls-p2f-muted pol-sim"><span class="slls-p2f-spin" aria-hidden="true"></span> Simulating\u2026</span>' : delta}</div>${acts}</div>`;
     }
     function policyHtml() {
         const p = pol();
-        if (!p.profiles) { if (!s.polAsked) { s.polAsked = true; dispatch("policy_view"); } return card(I.workflow, "Policy", '<p class="slls-p2f-hint">Loading the policy\u2026</p>'); }
-        const head = p.adopted
-            ? `<div class="slls-p2f-row" style="flex-wrap:wrap"><span>Policy: <b>${esc(p.label || "My rules")}</b></span><span class="slls-p2f-muted">${esc(num(p.edits))} edit(s) \u00b7 ${esc(num(p.mine))} rule(s) of mine \u00b7 <button class="slls-p2f-link" data-dtab-go="rules" data-testid="policy-exceptions-count">${esc(num((p.exceptions || {}).count || 0))} exception(s)</button>${p.imported ? ` \u00b7 imported from ${esc(p.imported.name)}` : ""}</span>${p.update ? `<button class="slls-p2f-btn" data-pol-update-preview data-testid="policy-update">Update available: ${esc(p.update.version)}</button>` : ""}</div>`
-            : `<p class="slls-p2f-hint">Decide recurring questions once, as rules. Rules decide; nothing is approved or written until you approve it in Run. Microsoft default makes today's recommendations explicit.</p>`;
+        if (!p.profiles) { if (!s.polAsked) { s.polAsked = true; dispatch("policy_view"); } return `<div data-testid="policy-view">${K.skeleton(4)}</div>`; }
         const upd = p.update_diff ? banner("", I.info, `Version ${esc(p.update_diff.version)} would change ${esc(num(p.update_diff.diff.decisions))} decision(s) and ${esc(num(p.update_diff.diff.outcomes))} outcome(s) (${Object.entries(p.update_diff.diff.moves || {}).slice(0, 4).map(([k, v]) => `${esc(k)}: ${esc(num(v))}`).join(", ")}). Your edits and rules stay. <button class="slls-p2f-btn" data-pol-update-adopt ${busyAttr()}>Adopt the update</button>`) : "";
         const checks = (p.checks || []).map((c) => banner("warn", I.alert, `${esc(c.text)}${c.ref ? ` <a href="${esc(c.ref)}" target="_blank" rel="noopener noreferrer">Learn more</a>` : ""}`)).join("");
         const problem = (p.problem ? banner("bad", I.alert, esc(p.problem)) : "") + (p.retired ? `<div data-testid="policy-retired">${banner("", I.info, esc(p.retired))}</div>` : "");
-        const first = !p.adopted && p.first ? `<button class="slls-p2f-btn" data-pol-skip>Not now</button>` : "";
+        const tools = `<div class="pol-tools" data-testid="policy-tools"><button class="slls-p2f-btn" data-pol-export ${p.adopted ? busyAttr() : "disabled"}>${I.download}<span>Export</span></button><label class="slls-p2f-btn" data-testid="policy-import">Import\u2026<input type="file" accept=".yaml,.yml,.json" data-pol-import hidden></label>${p.adopted && p.profile ? `<button class="slls-p2f-btn" data-pol-reset ${busyAttr()}>Reset to profile</button>` : ""}${p.adopted ? `<button class="slls-p2f-btn gl-ghost" data-pol-clear ${busyAttr()}>Stop using rules</button>` : ""}</div>`;
+        if (!p.adopted && !s.polDirty) {
+            const first = p.first ? `<button class="slls-p2f-btn" data-pol-skip>Not now</button>` : "";
+            return `<div data-testid="policy-view"><div class="pol-choose"><h3>Choose where to start</h3><p class="slls-p2f-muted">A profile is a set of rules that answer the recurring questions. You can edit every rule after choosing one. Nothing is approved or written until you approve it in Run.</p></div>${polProfiles()}<div class="pol-firstrow">${first}${tools}</div>${upd}${checks}${problem}${polImpact()}</div>`;
+        }
         const pt = s.polTab || "rules";
-        const tabs = [["rules", "Rules"], ["mappings", "Mappings"], ["structure", "Structure"]].map(([k, text]) => `<button role="tab" aria-selected="${pt === k}" class="${pt === k ? "on" : ""}" data-pol-tab="${k}">${esc(text)}</button>`).join("");
+        const prof = p.profile || {};
+        const head = `<div class="pol-current" data-testid="policy-current"><div><b>${esc(p.label || "My rules")}</b>${prof.version ? ` <span class="slls-p2f-muted">${esc(prof.version)}</span>` : ""}<span class="slls-p2f-muted"> \u00b7 ${esc(num(p.edits))} edit${p.edits === 1 ? "" : "s"} \u00b7 ${esc(num(p.mine))} rule${p.mine === 1 ? "" : "s"} of mine \u00b7 </span><button class="slls-p2f-link" data-dtab-go="rules" data-testid="policy-exceptions-count">${esc(num((p.exceptions || {}).count || 0))} exception${((p.exceptions || {}).count || 0) === 1 ? "" : "s"}</button>${p.imported ? `<span class="slls-p2f-muted"> \u00b7 imported from ${esc(p.imported.name)}</span>` : ""}</div><div class="pol-current-acts">${p.update ? `<button class="slls-p2f-btn" data-pol-update-preview data-testid="policy-update">Update available: ${esc(p.update.version)}</button>` : ""}<button class="slls-p2f-btn" data-pol-profiles aria-expanded="${!!s.polProfilesOpen}">${s.polProfilesOpen ? "Hide profiles" : "Change profile"}</button>${tools}</div></div>${s.polProfilesOpen ? polProfiles() : ""}`;
         let body = "";
         if (pt === "mappings") body = polMappings();
         else if (pt === "structure") body = polStructure();
         else {
             const rules = polRules();
-            body = POL_OUT.map((o) => {
-                const mine = rules.filter((r) => r.outcome === o);
+            body = polOutReasons(polCounts()) + (polReasons() ? `<div class="slls-p2f-card pol-left-card">${polReasons()}</div>` : "") + POL_STAGE.map(([stage, title]) => {
+                const mine = rules.filter((r) => (r.layer === "mine" ? "mine" : (r.stage || "triage")) === stage);
                 if (!mine.length) return "";
-                return `<div class="pol-group" data-testid="policy-group-${o}"><h4>${esc(POL_OUT_TEXT[o])} <span class="slls-p2f-muted">(${esc(num(mine.length))})</span></h4>${mine.map(polRuleRow).join("")}</div>`;
+                return `<section class="pol-group" data-testid="policy-group-${stage}"><h4>${esc(title)} <span class="slls-p2f-muted">${esc(num(mine.length))}</span></h4><div class="pol-rules">${mine.map(polRuleRow).join("")}</div></section>`;
             }).join("") + polBuilder();
             const conflicts = (p.conflicts || []).slice(0, 10).map((c) => `<div class="slls-p2f-note warn">${esc(c.aspect)} of ${esc(c.subject)}: '${esc(c.kept)}' applies, '${esc(c.rule)}' conflicts with it</div>`).join("");
-            if (conflicts) body += `<div class="pol-group" data-testid="policy-conflicts"><h4>${esc(num(p.conflict_count))} conflict(s)</h4>${conflicts}</div>`;
-            const manual = (p.manual || []).map((m) => `<div class="slls-p2f-row"><span>${esc(m.name)}</span><span class="slls-p2f-muted">manual rule</span><button class="slls-p2f-btn" data-pol-auto="${esc(m.id)}">Make automatic</button></div>`).join("");
-            if (manual) body += `<div class="pol-group"><h4>Manual rules</h4>${manual}</div>`;
+            if (conflicts) body += `<section class="pol-group" data-testid="policy-conflicts"><h4>${esc(num(p.conflict_count))} conflict(s)</h4>${conflicts}</section>`;
+            const manual = (p.manual || []).map((m) => `<div class="pol-rule"><span></span><div class="pol-sentence">${esc(m.name)} <span class="slls-p2f-muted">manual rule</span></div><span></span><span></span><span class="pol-acts"><button class="slls-p2f-btn" data-pol-auto="${esc(m.id)}">Make automatic</button></span></div>`).join("");
+            if (manual) body += `<section class="pol-group"><h4>Manual rules</h4><div class="pol-rules">${manual}</div></section>`;
         }
-        const foot = `<div class="slls-p2f-toolbar" data-testid="policy-actions"><button class="slls-p2f-btn primary" data-pol-save data-testid="policy-save" ${s.polDirty ? busyAttr() : "disabled"}>Save</button><button class="slls-p2f-btn" data-pol-discard ${s.polDirty ? "" : "disabled"}>Discard</button><button class="slls-p2f-btn" data-pol-export ${p.adopted ? busyAttr() : "disabled"}>${I.download}<span>Export</span></button><label class="slls-p2f-btn" data-testid="policy-import">Import\u2026<input type="file" accept=".yaml,.yml,.json" data-pol-import hidden></label>${p.adopted && p.profile ? `<button class="slls-p2f-btn" data-pol-reset ${busyAttr()}>Reset to profile</button>` : ""}${p.adopted ? `<button class="slls-p2f-btn gl-ghost" data-pol-clear ${busyAttr()}>Stop using rules</button>` : ""}</div>`;
-        return `<div data-testid="policy-view">` + card(I.workflow, "Policy", head + polProfiles() + first + upd + checks + problem + polStrip() + (p.adopted || s.polDirty ? `<div class="gl-seg" role="tablist" aria-label="Policy sections">${tabs}</div>` + body + foot : "")) + `</div>`;
+        return `<div data-testid="policy-view">${head}${upd}${checks}${problem}${body}${polImpact()}</div>`;
     }
     function byRuleHtml() {
         const p = pol();
@@ -1982,7 +2102,9 @@ function render({ model, el }) {
         let b;
         if ((b = t("[data-pol-adopt]"))) { s.polPick = b.dataset.polAdopt; polDiscard(); dispatch("policy_adopt", { profile: b.dataset.polAdopt }); return true; }
         if (t("[data-pol-skip]")) { s.policySkip = true; s.dtab = "worklist"; drawDecide(); return true; }
-        if ((b = t("[data-pol-tab]"))) { s.polTab = b.dataset.polTab; drawDecide(); return true; }
+        if ((b = t("[data-pol-tab]"))) { s.polTab = b.dataset.polTab; s.dtab = "policy"; drawDecide(); return true; }
+        if ((b = t("[data-pol-why]"))) { s.polWhy = s.polWhy || {}; s.polWhy[b.dataset.polWhy] = !s.polWhy[b.dataset.polWhy]; drawDecide(); return true; }
+        if (t("[data-pol-profiles]")) { s.polProfilesOpen = !s.polProfilesOpen; drawDecide(); return true; }
         if (t("[data-pol-save]")) { const draft = polDraft(); polDiscard(); dispatch("policy_save", { draft }); return true; }
         if (t("[data-pol-discard]")) { polDiscard(); drawDecide(); return true; }
         if (t("[data-pol-export]")) { dispatch("policy_export", {}); return true; }
@@ -2085,7 +2207,12 @@ function render({ model, el }) {
         const mine = DTABS.filter(([k]) => DTAB_STEP[k] === step);
         const side = dtab() === "worklist" ? `<span class="spacer"></span><button class="slls-p2f-btn" data-side-toggle aria-expanded="${!!s.side}">Details ${s.side ? "\u25BE" : "\u25B8"}</button>` : "";
         if (mine.length < 2) return side ? `<div class="slls-p2f-subtabs p2f-subbar" data-testid="decide-tabs">${side}</div>` : "";
-        const tabs = mine.map(([k, text]) => `<button role="tab" data-dtab="${k}" aria-selected="${dtab() === k}" ${dtab() === k ? "" : 'tabindex="-1"'}>${esc(text)}${counts[k] ? `<span class="n">${esc(num(counts[k]))}</span>` : ""}</button>`).join("");
+        const btn = (k, text, extra, on) => `<button role="tab" ${extra} aria-selected="${on}" ${on ? "" : 'tabindex="-1"'}>${esc(text)}${counts[k] ? `<span class="n">${esc(num(counts[k]))}</span>` : ""}</button>`;
+        // Policy's own sections (rules, concepts and landing, structure) sit in the same control.
+        const polSections = step === "policy" && (pol().adopted || s.polDirty);
+        const tabs = mine.map(([k, text]) => k === "policy" && polSections
+            ? [["rules", "Rules"], ["mappings", "Concepts and landing"], ["structure", "Structure"]].map(([pk, pt]) => btn(pk === "rules" ? "policy" : "", pt, `data-pol-tab="${pk}" data-testid="policy-section-${pk}"`, dtab() === "policy" && (s.polTab || "rules") === pk)).join("")
+            : btn(k, text, `data-dtab="${k}"`, dtab() === k)).join("");
         return `<div class="p2f-seg" role="tablist" aria-label="${esc(step === "plan" ? "Plan views" : "Policy views")}" data-testid="decide-tabs">${tabs}</div>`;
     }
     const SHORT_TYPE = [[/azure data lake storage gen2/i, "ADLS Gen2"], [/azure blob storage/i, "Blob"], [/azure sql database/i, "Azure SQL"], [/azure files?/i, "Files"], [/azure cosmos db/i, "Cosmos DB"], [/amazon s3/i, "S3"]];
