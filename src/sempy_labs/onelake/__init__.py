@@ -13,6 +13,10 @@ from ._items import (
 from ._catalog import (
     search_catalog,
 )
+from ._metadata import (
+    get_table_metadata,
+    set_table_metadata,
+)
 
 __all__ = [
     "export_onelake_lifecycle_policy",
@@ -24,4 +28,6 @@ __all__ = [
     "modify_default_tier",
     "modify_access_time_tracking",
     "search_catalog",
+    "get_table_metadata",
+    "set_table_metadata",
 ]

@@ -1,4 +1,5 @@
 import pytest
+from uuid import UUID
 
 from sempy_labs.onelake import _catalog
 
@@ -77,6 +78,25 @@ def test_search_catalog_paginates_with_token_and_flattens_hierarchy(monkeypatch)
     assert table["Parent Item Type"] == "Lakehouse"
     assert table["Parent Object Name"] == "dbo"
     assert df.iloc[1]["Workspace Id"] is None
+
+
+def test_build_catalog_filter_uses_workspace_ids_without_resolving(monkeypatch):
+    resolved = []
+
+    def fake_resolve(w):
+        resolved.append(w)
+        return f"id-{w}"
+
+    monkeypatch.setattr(_catalog, "resolve_workspace_id", fake_resolve)
+    ws_id = "5B218778-E7A5-4D73-8187-F10824047715"
+
+    result = _catalog._build_catalog_filter(workspaces=[ws_id, UUID(ws_id), "WS"])
+
+    assert resolved == ["WS"]
+    assert result == (
+        f"WorkspaceId eq '{ws_id.lower()}' or WorkspaceId eq '{ws_id.lower()}'"
+        " or WorkspaceId eq 'id-WS'"
+    )
 
 
 def test_search_catalog_rejects_invalid_page_size():

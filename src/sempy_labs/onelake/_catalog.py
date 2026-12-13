@@ -4,6 +4,7 @@ from uuid import UUID
 from sempy._utils._log import log
 from sempy_labs._helper_functions import (
     resolve_workspace_id,
+    _is_valid_uuid,
     _base_api,
     _create_dataframe,
 )
@@ -28,7 +29,12 @@ def _build_catalog_filter(
             raise ValueError(
                 "The catalog search filter supports at most 12 workspaces."
             )
-        workspace_ids = [resolve_workspace_id(w) for w in workspaces]
+        # IDs are used as-is: resolving them calls Get Workspace, which needs a workspace
+        # role, while the catalog also returns items shared with only item-level Read access.
+        workspace_ids = [
+            str(UUID(str(w))) if _is_valid_uuid(w) else resolve_workspace_id(w)
+            for w in workspaces
+        ]
         conditions.append(" or ".join(f"WorkspaceId eq '{w}'" for w in workspace_ids))
     if filter:
         conditions.append(filter)
