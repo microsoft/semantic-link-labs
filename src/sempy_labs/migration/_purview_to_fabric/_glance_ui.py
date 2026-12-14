@@ -1431,6 +1431,7 @@ class GlanceMixin:
     ) -> Dict[str, Any]:
         query = str(params.get("query") or "").strip().casefold()
         deferred = self._concept_deferrals()
+        change_outcomes = self._change_outcomes()
         domain_ops: Dict[str, Dict[str, Any]] = {}
         for row in self.rows or []:
             if row.get("kind") in ("create_domain", "reuse_domain"):
@@ -1451,6 +1452,9 @@ class GlanceMixin:
         for spec in glance.COMING_LATER:
             for obj in index.concept_objects(spec["kind"]):
                 pool.append((spec["kind"], spec["one"].capitalize(), spec["icon"], obj))
+        kinds: Dict[str, int] = {}
+        for p in pool:
+            kinds[p[0]] = kinds.get(p[0], 0) + 1
         if params.get("ckind"):
             pool = [p for p in pool if p[0] == params["ckind"]]
         if query:
@@ -1492,20 +1496,44 @@ class GlanceMixin:
                             )
                         ),
                         "status": op.get("status"),
+                        "outcome": change_outcomes.get(op["op_id"])
+                        or outcomes.outcome_of_status(op.get("status")),
                         "op": op["op_id"],
                         "tone": "fab",
+                        "decision_source": decision_source(op),
+                        "decision_actor": op.get("decision_actor"),
+                        "policy": op.get("policy"),
+                        "rule": op.get("rule"),
+                        "overrides_rule": op.get("overrides_rule"),
+                        "overrides_rule_title": op.get("overrides_rule_title"),
                     }
                     if op
-                    else {"i": "later", "name": "Not planned", "tone": "later"}
+                    else {
+                        "i": "later",
+                        "name": "Not planned",
+                        "tone": "later",
+                        "outcome": "later",
+                        "decision_source": "nobody",
+                    }
                 )
             else:
+                # Fabric has no place for these yet: they wait, by a person's or a
+                # rule's deferral, or by the tool's own recommendation.
+                held = deferred.get(kind) or {}
+                actor = (held.get("provenance") or {}).get("actor")
                 fabric = {
                     "i": "later",
-                    "name": (
-                        "Kept for later" if kind in deferred else "Kept for later"
-                    ),
+                    "name": "Kept for later",
                     "tone": "later",
                     "kind": kind,
+                    "outcome": "later",
+                    "decision_source": (
+                        ("you" if held.get("_at") else "profile_rules")
+                        if held
+                        else "recommendation"
+                    ),
+                    "decision_actor": actor if held.get("_at") else None,
+                    "policy": held.get("policy") if not held.get("_at") else None,
                 }
             rows.append(dict(config, kind=kind, type=type_label, i=icon, fabric=fabric))
         return {
@@ -1514,6 +1542,7 @@ class GlanceMixin:
             "rows_total": len(pool),
             "offset": offset,
             "page": OBJECT_PAGE,
+            "facets": {"ckind": kinds},
         }
 
     def _detail_object(self, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:

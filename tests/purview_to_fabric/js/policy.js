@@ -105,7 +105,7 @@ const live = require("./live.js");
   const counted = Number(lead.replace(/,/g, "").match(/\d+/)[0]);
   out(hero === counted, `the Worklist lists exactly the decisions counted (${hero} cards, ${counted} decisions)`);
   const heroSub = (($('[data-testid="decide-hero"]') || {}).textContent || "");
-  out(/open decision/.test(heroSub) && /manual task/.test(heroSub), "the Worklist hero explains what's left, including manual tasks elsewhere: " + heroSub.replace(/\s+/g, " ").slice(0, 160));
+  out(/open decision/i.test(heroSub) && /manual task/.test(heroSub), "the Worklist hero explains what's left, including manual tasks elsewhere: " + heroSub.replace(/\s+/g, " ").slice(0, 160));
   out(!$$(".gl-note").some((n) => /Manual tasks: set these up yourself/.test(n.textContent)), "guided tasks are not Worklist decisions");
   // Every account without a matching connection is one decision: a table with a
   // connection per account and bulk actions (Fabric round 12).

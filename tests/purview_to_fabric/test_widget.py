@@ -51,6 +51,34 @@ def test_widget_inserts_untrusted_values_only_through_escaping():
         assert forbidden not in js
 
 
+def test_every_collapse_uses_the_shared_chevron():
+    # No browser disclosure marker and no tiny triangle glyph: every <summary> and tree
+    # toggle draws the same 16 px chevron, which turns when open.
+    js, css = _widget._WIDGET_JS, _widget._WIDGET_CSS
+    for glyph in (
+        "\u25b8",
+        "\u25be",
+        "\u25b6",
+        "\u25bc",
+        "\\u25B8",
+        "\\u25BE",
+        "\\u25b8",
+        "\\u25be",
+    ):
+        assert glyph not in js, glyph
+    assert ".slls-p2f summary { display:block; list-style:none;" in css
+    assert ".slls-p2f summary::-webkit-details-marker { display:none; }" in css
+    assert '.slls-p2f summary::marker { content:""; }' in css
+    assert "details[open] > summary::before { transform:rotate(90deg); }" in css
+    assert "width:16px; height:16px;" in css and "background-color:currentColor;" in css
+    assert (
+        ".slls-p2f-caret { border:0; background:none; cursor:pointer; color:var(--ui-text); width:24px; height:24px;"
+        in css
+    )
+    # Nothing opts back into the native marker.
+    assert "list-style:disclosure" not in css and "list-style: disclosure" not in css
+
+
 def _stand_in():
     return SimpleNamespace(
         form={},

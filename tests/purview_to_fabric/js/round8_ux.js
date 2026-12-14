@@ -15,7 +15,7 @@ const live = require("./live.js");
 
   // 3. Approving one drops Ready to approve at once.
   const ready = tile("ready");
-  await click($$('[data-testid="ready-pick"]').find((c) => /certified/.test(c.closest("tr").textContent)));
+  await click($$('[data-testid="ready-pick"]').find((c) => /certified/.test(c.closest('[data-testid="ready-row"]').textContent)));
   await click($('[data-testid="approve-selected"]'));
   out(tile("approved") === 1 && tile("ready") === ready - 1, `after approving 1: Ready ${tile("ready")} (was ${ready}), Approved ${tile("approved")}`);
   out(new RegExp(`Approve all ${ready - 1}`).test(text('[data-testid="approve-ready"]')), "the approve-all button counts the same: " + text('[data-testid="approve-ready"]'));
