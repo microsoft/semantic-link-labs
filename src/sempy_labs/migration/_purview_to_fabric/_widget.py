@@ -482,7 +482,7 @@ _V2_CSS = r"""
 .slls-p2f .gl-ocur > * { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:0 1 auto; }
 .slls-p2f .gl-omore { font-size:12px; font-weight:600; color:var(--ui-text-secondary); padding:1px 6px; border-radius:999px; background:var(--ui-surface-2); flex:none !important; overflow:visible !important; }
 .slls-p2f .gl-olist { container-type:inline-size; container-name:olist; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg); overflow:hidden; }
-.slls-p2f .gl-ohead, .slls-p2f .gl-orow { display:grid; grid-template-columns:minmax(0,1.15fr) 18px minmax(0,1.15fr) minmax(0,1fr) 128px 118px; gap:12px; align-items:center; padding:0 16px; }
+.slls-p2f .gl-ohead, .slls-p2f .gl-orow { display:grid; grid-template-columns:minmax(0,1.15fr) 18px minmax(0,1.15fr) minmax(150px,.9fr) 128px 118px; gap:12px; align-items:center; padding:0 16px; }
 .slls-p2f .gl-ohead { min-height:36px; font-size:12px; font-weight:600; color:var(--ui-text-secondary); background:var(--ui-bg-secondary); border-bottom:1px solid var(--ui-border); }
 .slls-p2f .gl-orow { min-height:56px; border-bottom:1px solid var(--ui-border); transition:background var(--ui-dur); }
 .slls-p2f .gl-orow:last-child { border-bottom:0; }
@@ -498,6 +498,16 @@ _V2_CSS = r"""
 .slls-p2f .gl-oarr { color:var(--ui-text-tertiary); display:flex; }
 .slls-p2f .gl-oarr svg { width:14px; height:14px; }
 .slls-p2f .gl-ocur { flex-wrap:nowrap; overflow:hidden; min-width:0; }
+.slls-p2f .gl-ocur.gl-ochg { flex-direction:column; align-items:flex-start; gap:3px; overflow:visible; }
+.slls-p2f .gl-ocur.gl-ochg > .gl-kind { white-space:normal; overflow:visible; text-overflow:clip; line-height:1.3; }
+.slls-p2f .gl-by { display:flex; flex-wrap:wrap; gap:4px; max-width:100%; }
+.slls-p2f .p2f-dchip { font:inherit; font-size:11px; line-height:1.4; padding:1px 8px; cursor:default; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.slls-p2f button.p2f-dchip { cursor:pointer; border:1px solid var(--ui-border); }
+.slls-p2f button.p2f-dchip:hover { border-color:var(--ui-accent); color:var(--ui-accent); }
+.slls-p2f button.p2f-dchip:focus-visible { outline:2px solid var(--ui-accent); outline-offset:1px; }
+.slls-p2f .p2f-insp-more { position:sticky; bottom:-16px; margin:8px -18px -16px; padding:22px 18px 8px; text-align:center; font-size:12px; font-weight:600; color:var(--ui-accent); background:linear-gradient(to bottom, transparent, var(--ui-bg) 60%); pointer-events:none; }
+.slls-p2f .p2f-insp.at-end .p2f-insp-more { display:none; }
+.slls-p2f .gl-olist > .p2f-insp .p2f-insp-more { display:none; }
 .slls-p2f .gl-oout .p2f-ochip { white-space:nowrap; }
 @container olist (max-width: 760px) { .slls-p2f .gl-ohead, .slls-p2f .gl-orow { grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr) 118px; } .slls-p2f .gl-ocur, .slls-p2f .gl-oconf, .slls-p2f .gl-ohead > :nth-child(4), .slls-p2f .gl-ohead > :nth-child(6) { display:none; } }
 @container olist (max-width: 480px) { .slls-p2f .gl-ohead, .slls-p2f .gl-orow { grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr); } .slls-p2f .gl-oout, .slls-p2f .gl-ohead > :nth-child(5) { display:none; } }
@@ -827,7 +837,8 @@ _V2_CSS = r"""
 .slls-p2f .p2f-plan.with-tree.insp-inline { grid-template-columns:200px minmax(0,1fr); }
 .slls-p2f .p2f-plan.insp-inline .gl-objmain { grid-row:auto; }
 .slls-p2f .p2f-plan.insp-inline .p2f-ptree { grid-row:auto; }
-.slls-p2f .gl-olist > .p2f-insp { position:static; width:auto; margin:6px 8px 12px; max-height:min(78vh,720px); overflow:auto; overscroll-behavior:contain; box-shadow:var(--ui-shadow-md); border:1px solid var(--ui-accent); background:var(--ui-bg); }
+/* In the list flow the page scrolls, so the inspector never scrolls or clips on its own. */
+.slls-p2f .p2f-plan.insp-inline .gl-olist > .p2f-insp, .slls-p2f .gl-olist > .p2f-insp { position:static; width:auto; margin:6px 8px 12px; max-height:none; overflow:visible; overscroll-behavior:contain; box-shadow:var(--ui-shadow-md); border:1px solid var(--ui-accent); background:var(--ui-bg); }
 .slls-p2f .gl-olist > .p2f-insp:focus { outline:none; }
 .slls-p2f .gl-olist > .p2f-insp:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
 @container p2f (max-width:860px){ .slls-p2f .p2f-plan.with-tree.insp-inline { grid-template-columns:minmax(0,1fr); } }
@@ -1007,7 +1018,7 @@ _WIDGET_CSS = """
 .slls-p2f .p2f-rrow-open:hover .nm { color:var(--ui-accent); text-decoration:underline; }
 .slls-p2f .p2f-rrow-open:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
 .slls-p2f .p2f-rrow.on > td { background:var(--ui-accent-soft); }
-.slls-p2f .p2f-readylist td.by .slls-p2f-pill { max-width:220px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
+.slls-p2f .p2f-readylist td.by .slls-p2f-pill { vertical-align:middle; }
 .slls-p2f .p2f-readywrap { margin-top:8px; }
 .slls-p2f .p2f-readywrap.with-detail .p2f-readylist :is(td.kd, td.by, th:nth-child(3), th:nth-child(4)) { display:none; }
 .slls-p2f .p2f-hnotice { display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 10px; border-radius:14px; border:1px solid var(--ui-accent); background:var(--ui-accent-soft); color:var(--ui-accent); font:inherit; font-size:12px; cursor:pointer; }
@@ -2278,7 +2289,7 @@ function render({ model, el }) {
             ${sec("Before \u2192 after", beforeAfterHtml(op) + `<p class="p2f-fine" data-testid="detail-requires"><b>Requires:</b> ${esc(op.requires || "No write")}</p>`)}
             ${sec("Why", inspWhyHtml(op))}
             ${sec("Where it lands", inspPickersHtml(op))}
-            ${sec("Change", `<button class="slls-p2f-btn" data-insp-change="${esc(op.op_id)}">Change</button> <button class="slls-p2f-btn" data-pol-reset-op="${esc(op.op_id)}" ${busyAttr()}>Reset to rule</button> <button class="slls-p2f-btn" data-pol-op-rule="${esc(op.op_id)}" data-label="${esc(op.source_label || op.title)}">Make this a rule</button>${s.inspChange === op.op_id ? `<p class="slls-p2f-muted">Changing a value records your decision for this item only.</p>${opControls(op)}${landingControls(op, true)}` : ""}`)}
+            ${sec("Change", `${(op.inputs || []).some((i) => i.aspect === "connection") ? `<button class="slls-p2f-link" data-load-connections data-testid="detail-load-connections">List my connections</button><br>` : ""}<button class="slls-p2f-btn" data-insp-change="${esc(op.op_id)}">Change</button> <button class="slls-p2f-btn" data-pol-reset-op="${esc(op.op_id)}" ${busyAttr()}>Reset to rule</button> <button class="slls-p2f-btn" data-pol-op-rule="${esc(op.op_id)}" data-label="${esc(op.source_label || op.title)}">Make this a rule</button>${s.inspChange === op.op_id ? `<p class="slls-p2f-muted">Changing a value records your decision for this item only.</p>${opControls(op)}${landingControls(op, true)}` : ""}`)}
             ${sec("Agent suggestions", sugg)}
             ${sec("Its curation", curation)}
             ${sec("Later or skip", review)}
@@ -2286,7 +2297,7 @@ function render({ model, el }) {
             <details class="p2f-imore"><summary>Organize, history and comments</summary>
             ${sec("Organize", `<div class="slls-p2f-row"><input class="slls-p2f-input" data-detail-wave placeholder="Wave" aria-label="Wave" value="${esc(op.wave || "")}"><button class="slls-p2f-btn" data-detail-set="wave" ${busyAttr()}>Set wave</button></div><div class="slls-p2f-row" style="margin-top:6px"><select class="slls-p2f-input" data-detail-level aria-label="Priority">${option("", "No priority", op.priority || "")}${["critical", "high", "medium", "low"].map((l) => option(l, l, op.priority || "")).join("")}</select><button class="slls-p2f-btn" data-detail-set="priority" ${busyAttr()}>Set priority</button></div><div class="slls-p2f-row" style="margin-top:6px"><input class="slls-p2f-input" data-detail-assignee list="slls-p2f-people" placeholder="Assignee: name or email" aria-label="Assignee" value="${esc(op.assigned_actor || "")}"><button class="slls-p2f-btn" data-detail-assign="${esc(op.op_id)}" ${busyAttr()}>Assign</button></div>`)}
             ${sec("Source objects", objs)}${sec("History", hist || '<div class="slls-p2f-muted">No decisions yet.</div>')}
-            <div class="slls-p2f-dsec p2f-isec"><h4>Comments</h4>${commentsBlock(Object.assign({}, op, { comments: d.comments, comments_total: (d.comments || []).length }))}</div></details></aside>`;
+            <div class="slls-p2f-dsec p2f-isec"><h4>Comments</h4>${commentsBlock(Object.assign({}, op, { comments: d.comments, comments_total: (d.comments || []).length }))}</div></details><div class="p2f-insp-more" data-testid="insp-more" aria-hidden="true"><span>More below \u2193</span></div></aside>`;
     }
     // Before and after, one field per row.
     function beforeAfterHtml(op) {
@@ -3831,6 +3842,19 @@ function render({ model, el }) {
         const over = op.overrides_rule;
         return `<span class="slls-p2f-pill" data-testid="decision-source" data-source="${esc(source)}">${main}</span>${over ? ` <button class="slls-p2f-link slls-p2f-pill warn" data-rule-policy="${esc(over)}" data-testid="overrides-rule">overrides rule: ${esc(op.overrides_rule_title || over)}</button>` : ""}${(op.rule_exceptions || []).map((r) => ` <span class="slls-p2f-pill warn">overrides rule: ${esc(r)}</span>`).join("")}`;
     }
+    const DECISION_SHORT = { you: "You", your_rules: "Rule", profile_rules: "Rule", recommendation: "Recommendation", nobody: "Nobody yet" };
+    function decisionChip(op) {
+        const source = decisionSource(op), n = op.policy || {};
+        const ruleId = source === "your_rules" && op.rule ? "" : ["your_rules", "profile_rules"].includes(source) ? n.rule : "";
+        const ruleName = source === "your_rules" && op.rule ? op.rule : ruleId ? (n.title || n.rule) : "";
+        const who = source === "you" && op.decision_actor ? `You \u00b7 ${op.decision_actor}` : DECISION_SOURCE_TEXT[source];
+        const tip = ruleName ? `${who}: ${ruleName}` : who;
+        const text = esc(DECISION_SHORT[source] || "Nobody yet");
+        const main = ruleId ? `<button type="button" class="slls-p2f-pill p2f-dchip" data-testid="decision-source" data-source="${esc(source)}" data-rule-policy="${esc(ruleId)}" title="${esc(tip)} (open in Policy)">${text}</button>`
+            : `<span class="slls-p2f-pill p2f-dchip" data-testid="decision-source" data-source="${esc(source)}" title="${esc(tip)}">${text}</span>`;
+        const over = op.overrides_rule ? `<button type="button" class="slls-p2f-pill warn p2f-dchip" data-rule-policy="${esc(op.overrides_rule)}" data-testid="overrides-rule" title="Overrides rule: ${esc(op.overrides_rule_title || op.overrides_rule)}">overrides rule</button>` : "";
+        return main + over;
+    }
     function openPlanQuestions() {
         s.dtab = "worklist"; s.pickGid = null; s.where = false;
         openTab("decide");
@@ -3992,15 +4016,17 @@ function render({ model, el }) {
     // its outcome and confidence. The name opens the inspector.
     function objRow(o, ch) {
         const b = o.becomes || {};
-        const name = b.op ? `<button class="slls-p2f-link nm" data-detail="${esc(b.op)}" title="Open the details">${esc(o.name)}</button>` : `<span class="nm">${esc(o.name)}</span>`;
+        const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(o.name || ""));
+        const shown = isId ? (b.name || "Purview item") : shortName(o.name);
+        const name = b.op ? `<button class="slls-p2f-link nm" data-detail="${esc(b.op)}" title="Open the details${isId ? ` (ID ${esc(o.name)})` : ""}">${esc(shown)}</button>` : `<span class="nm" title="${isId ? esc(o.name) : ""}">${esc(shown)}</span>`;
         const curs = o.cur || [];
-        const cur = ch ? `<span class="gl-tag" title="${esc(o.type || "")}">${esc(KIND_LABEL[o.kind] || label(o.kind || ""))}</span>${decisionBadge(o)}` : curs.slice(0, 2).map(([c, out, n, first]) => curValue(c, out, n, first)).join("") + (curs.length > 2 ? `<span class="gl-omore" title="${esc(curs.slice(2).map(([c]) => CUR_LABEL[c] || label(c)).join(", "))}">+${curs.length - 2}</span>` : "");
+        const cur = ch ? `<span class="gl-tag gl-kind" title="${esc(o.type || "")}">${esc(KIND_LABEL[o.kind] || label(o.kind || ""))}</span><span class="gl-by">${decisionChip(o)}</span>` : curs.slice(0, 2).map(([c, out, n, first]) => curValue(c, out, n, first)).join("") + (curs.length > 2 ? `<span class="gl-omore" title="${esc(curs.slice(2).map(([c]) => CUR_LABEL[c] || label(c)).join(", "))}">+${curs.length - 2}</span>` : "");
         const sub = ch ? (o.source || "") : [o.source, o.kind].filter(Boolean).join(" \u00b7 ") || o.type || "";
         const where = (b.where || []).length ? b.where.map((w) => `${w.n}${w.new ? " (planned)" : ""}`).join(" \u203a ") : (b.type || "");
         const oc = b.outcome || STATUS_OUTCOME[b.status];
         const out = b.status ? `<span title="${esc(STATUS_TEXT[b.status] || label(b.status))}">${outcomeChip(oc || "automatic")}</span>` : '<span class="slls-p2f-muted">\u2014</span>';
         const on = s.detailOp && b.op === s.detailOp ? " on" : "";
-        return `<div class="gl-orow${on}" role="listitem" data-testid="object-row"><div class="gl-ocell">${K.ico(gi(o.i), "", "sm")}<div class="gl-otext">${name}<small title="${esc(o.type || "")}">${esc(sub)}</small></div></div><span class="gl-oarr" role="img" aria-label="becomes">${ARROW}</span><div class="gl-ocell">${K.ico(gi(b.i), b.tone || "", "sm")}<div class="gl-otext"><span class="nm" title="${esc(b.type || "")}">${esc(b.name || "")}</span><small title="${esc(where)}">${esc(where)}</small></div></div><div class="gl-chips gl-ocur">${cur || '<span class="slls-p2f-muted">\u2014</span>'}</div><div class="gl-oout">${out}</div><div class="gl-oconf">${tierPill(o.tier)}</div></div>`;
+        return `<div class="gl-orow${on}" role="listitem" data-testid="object-row"><div class="gl-ocell">${K.ico(gi(o.i), "", "sm")}<div class="gl-otext">${name}<small title="${esc(o.type || "")}">${esc(sub)}</small></div></div><span class="gl-oarr" role="img" aria-label="becomes">${ARROW}</span><div class="gl-ocell">${K.ico(gi(b.i), b.tone || "", "sm")}<div class="gl-otext"><span class="nm" title="${esc(b.type || "")}">${esc(b.name || "")}</span><small title="${esc(where)}">${esc(where)}</small></div></div><div class="gl-chips gl-ocur${ch ? " gl-ochg" : ""}">${cur || '<span class="slls-p2f-muted">\u2014</span>'}</div><div class="gl-oout">${out}</div><div class="gl-oconf">${tierPill(o.tier)}</div></div>`;
     }
     function openObjects(params, stay) {
         if (s.tab === "decide" && !stay) { s.dtab = "all"; s.where = false; s.pickGid = null; s.allMode = "objects"; }
@@ -4084,7 +4110,7 @@ function render({ model, el }) {
         s.readySel = s.readySel || {};
         // One line per change, as in Plan: what moves where, the change, who decided, the outcome.
         // Before \u2192 after and what it requires open in the shared inspector.
-        const readyRows = viewRows("ready").map((o) => `<tr class="p2f-rrow${s.detailFrom === "execute" && s.detailOp === o.op_id ? " on" : ""}" data-testid="ready-row"><td class="ck"><input type="checkbox" data-ready-pick="${esc(o.op_id)}" data-fp="${esc(o.fingerprint)}" data-testid="ready-pick" aria-label="Select ${esc(o.title || o.op_id)}" ${s.readySel[o.op_id] ? "checked" : ""}></td><td class="ob"><button type="button" class="p2f-rrow-open" data-detail="${esc(o.op_id)}" title="Open the details: before \u2192 after and what it needs">${objLine(o)}</button></td><td class="kd"><span class="gl-tag">${esc(kindText(o.kind))}</span></td><td class="by">${decisionBadge(o)}</td><td class="oc">${outcomeChip(STATUS_OUTCOME[o.status] || "automatic")} ${approvalPill(o)}</td></tr>`);
+        const readyRows = viewRows("ready").map((o) => `<tr class="p2f-rrow${s.detailFrom === "execute" && s.detailOp === o.op_id ? " on" : ""}" data-testid="ready-row"><td class="ck"><input type="checkbox" data-ready-pick="${esc(o.op_id)}" data-fp="${esc(o.fingerprint)}" data-testid="ready-pick" aria-label="Select ${esc(o.title || o.op_id)}" ${s.readySel[o.op_id] ? "checked" : ""}></td><td class="ob"><button type="button" class="p2f-rrow-open" data-detail="${esc(o.op_id)}" title="Open the details: before \u2192 after and what it needs">${objLine(o)}</button></td><td class="kd"><span class="gl-tag">${esc(kindText(o.kind))}</span></td><td class="by">${decisionChip(o)}</td><td class="oc">${outcomeChip(STATUS_OUTCOME[o.status] || "automatic")} ${approvalPill(o)}</td></tr>`);
         const progress = approved + done ? `<div class="slls-p2f-progress"><div class="slls-p2f-track"><div class="slls-p2f-fill" style="width:${Math.round(100 * done / (approved + done))}%"></div></div><div class="slls-p2f-progress-label" data-testid="run-total">In total: ${esc(num(done))} applied${approved ? `, ${esc(num(approved))} approved and ${running ? "running\u2026" : "waiting"}` : ""}${running && !approved ? " \u2013 running\u2026" : ""}</div></div>` : "";
         // This run's own outcomes, apart from earlier runs (summed over its batches).
         const rt = ex.run || null;
@@ -4673,6 +4699,14 @@ function render({ model, el }) {
     // Only the visible pane is drawn (another is drawn when its tab opens), so a large
     // estate does not redraw every tab on each message from the notebook.
     const PANE_DRAW = { connect: () => drawHome(), inventory: () => drawInventory(), decide: () => drawDecide(), tasks: () => drawRequests(), execute: () => drawExecute(), history: () => drawHistory(), readiness: () => drawReadiness() };
+    function inspMoreSync(el) {
+        (el ? [el] : [...root.querySelectorAll(".p2f-insp")]).forEach((x) => x.classList.toggle("at-end", x.scrollHeight - x.scrollTop - x.clientHeight < 8));
+    }
+    root.addEventListener("scroll", (e) => { if (e.target && e.target.classList && e.target.classList.contains("p2f-insp")) inspMoreSync(e.target); }, true);
+    if (typeof MutationObserver === "function") {
+        let inspQueued = false;
+        new MutationObserver(() => { if (inspQueued) return; inspQueued = true; Promise.resolve().then(() => { inspQueued = false; inspMoreSync(); }); }).observe(root, { childList: true, subtree: true });
+    }
     function draw() {
         s.drawQueued = false;
         if (!connected() && s.tab !== "connect") s.tab = "connect";

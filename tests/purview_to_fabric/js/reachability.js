@@ -25,9 +25,11 @@ const ROUTES = [
   ["Plan › Items", "changes: outcome, kind, source, group by rule, decided by, export", PLAN, ["[data-obj-outcome]", "[data-obj-kind]", "[data-obj-source]", "[data-obj-search]", "[data-obj-group]", "[data-obj-by]", '[data-export="objects"]']],
   ["Plan › Grouped", "queues, facets, hidden, sort, chips, select all, decide for a group", ['[data-step="plan"]', '[data-dtab="all"]', '[data-all-mode="ops"]'], ["[data-queue]", "[data-decide-search]", "[data-facet]", "[data-show-hidden]", "[data-sort]", "[data-chip]", "[data-all-matching]", "[data-group-toggle], [data-group-decide]"]],
   ["Plan › Destinations", "choose, accounts, accept High, search", ['[data-step="plan"]', '[data-dtab="where"]'], ["[data-obj-dest]", "[data-dest-choose]", "[data-where-expand]", "[data-accept-preview]", "[data-dest-search]", "[data-dest-status]"]],
+  ["Plan › Changes", "the change on its own line, who decided as a compact chip", PLAN, ['[data-testid="object-row"] .gl-ochg > .gl-kind', '[data-testid="object-row"] .gl-ochg .gl-by [data-testid="decision-source"]']],
   ["Plan › detail", "before → after, change, reset to rule, make a rule", [...PLAN, '[data-testid="object-row"] [data-detail]'], ["[data-insp-change]", "[data-pol-reset-op]", "[data-pol-op-rule]", "[data-detail-close]"]],
-  ["Plan › detail", "later until, skip with reason, wave, priority, assign", [...PLAN, '[data-testid="object-row"] [data-detail]', "[data-insp-change]"], ["[data-detail-until]", "[data-detail-defer]", "[data-detail-reason]", "[data-detail-exclude]", "[data-detail-wave]", "[data-detail-level]", "[data-detail-assign]"]],
-  ["Plan › detail", "edit value, choose, connection input (shortcut)", [...PLAN, '[data-detail^="shortcut|"]', "[data-insp-change]"], ["[data-edit]", "[data-choice]", "[data-input]", "[data-input-save]"]],
+  ["Plan › detail", "why stack and every action, with a scroll cue", [...PLAN, '[data-testid="object-row"] [data-detail]'], ['[data-testid="decision-why-stack"]', '[data-testid="detail-ask"]', "[data-insp-change]", "[data-pol-reset-op]", "[data-pol-op-rule]", '.p2f-insp [data-testid="insp-more"]']],
+  ["Plan › detail", "later until, skip with reason, wave, priority, assign", [...PLAN, '[data-testid="object-row"] [data-detail]', "[data-insp-change]"], ["[data-detail-until]", "[data-detail-defer]", "[data-detail-reason]", "[data-detail-exclude]", "[data-detail-wave]", "[data-detail-set]", "[data-detail-level]", "[data-detail-assignee]", "[data-detail-assign]", "[data-comments]"]],
+  ["Plan › detail", "edit value, choose, connection input (shortcut)", [...PLAN, '[data-detail^="shortcut|"]', "[data-insp-change]"], ["[data-edit]", "[data-choice]", "[data-input]", "[data-input-save]", "[data-load-connections]"]],
   ["Plan › detail", "mirror tables and manual prerequisites", [...PLAN, '[data-detail^="mirror|"]', "[data-insp-change]"], ["[data-multi]", "[data-prereq]"]],
   ["Policy › Exceptions & views", "saved views", ['[data-step="plan"]', '[data-dtab="all"]', "[data-views-toggle]"], ["[data-view-name]", "[data-view-save]"]],
   ["Policy › Rules", "rule on/off, outcome, why with sources, values", POLICY, ["[data-pol-enabled]", "[data-pol-outcome]", "[data-pol-why]", "[data-pol-param]"]],
@@ -76,6 +78,14 @@ const ROUTES = [
       if (process.env.P2F_REACH_DUMP) console.log("  hooks here: " + [...new Set($$("*").flatMap((e) => Object.keys(e.dataset)))].sort().join(" "));
     }
   }
+  // The who-decided chip is one short word; the full source and rule name are its tooltip.
+  await click($('[data-step="plan"]')); await click($('[data-dtab="all"]')); await click($('[data-all-mode="changes"]'));
+  const chips = $$('[data-testid="object-row"] [data-testid="decision-source"]');
+  const longChip = chips.find((c) => !["You", "Rule", "Recommendation", "Nobody yet"].includes(c.textContent.trim()) || !c.title);
+  console.log((chips.length && !longChip ? "OK   " : "LOST ") + `Plan › Changes: compact who-decided chips (${chips.length})${longChip ? `: "${longChip.textContent}"` : ""}`);
+  if (!chips.length || longChip) lost.push("compact chips");
+  const ruleChip = chips.find((c) => c.dataset.rulePolicy);
+  if (ruleChip && !/:/.test(ruleChip.title)) { console.log("LOST Plan › Changes: a rule chip names its rule in the tooltip"); lost.push("rule tooltip"); }
   console.log(t.errors.length ? "ERRORS:\n" + t.errors.join("\n") : "no errors");
   t.close(); process.exit(!lost.length && !t.errors.length ? 0 : 1);
 })().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });
