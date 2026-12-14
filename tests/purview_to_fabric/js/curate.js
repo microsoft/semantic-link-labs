@@ -10,7 +10,7 @@ const live = require("./live.js");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
   await click($('[data-step="questions"]'));
   const pick = [...doc.querySelectorAll("[data-wl-pick]")].find((b) => /^curate\./.test(b.dataset.wlPick));
-  out(!!pick && /Leave \d+ uncurated assets? in .+ for later\?/.test(pick.textContent), "the rail lists the curation question");
+  out(!!pick && /\d+ uncurated assets? in .+: can wait for later/.test(pick.textContent), "the rail lists the curation entry under Later, as a statement");
   await click(pick);
   out(/Leave \d+ uncurated assets? in Sales for later\?/.test(text('[data-testid="wl-card"] h2')), "its card says what it is");
   const sig = text('[data-testid="wl-curate-signals"]');

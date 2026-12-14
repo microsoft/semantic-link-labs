@@ -696,6 +696,9 @@ _V2_CSS = r"""
 .slls-p2f .p2f-qrow[aria-current="true"] .n { color:var(--ui-text); }
 .slls-p2f .p2f-qrec-k { color:var(--ui-text); }
 .slls-p2f .p2f-qopt.on .tx .s { color:var(--ui-text); }
+.slls-p2f .p2f-qlater { position:relative; }
+.slls-p2f .p2f-qlater .p2f-qrow { padding-right:72px; }
+.slls-p2f .p2f-qlater .p2f-qchange { position:absolute; right:12px; top:10px; font-size:12.5px; }
 """
 
 _WIDGET_CSS = """
@@ -2089,8 +2092,9 @@ function render({ model, el }) {
     // ---------------------------------------------------------------- Policy (FR-92, FR-94)
     const pol = () => model.get("policy") || {};
     const POL_OUT = ["settle", "decide", "ask", "defer", "hide"];
-    const POL_OUT_TEXT = { settle: "Automatic", decide: "Decide, I approve", ask: "Ask me", defer: "Later", hide: "Skip" };
-    const POL_RULE_VERB = { settle: "automatic", decide: "I approve", ask: "ask me", defer: "later", hide: "skip" };
+    const POL_OUT_TEXT = { settle: "Automatic", decide: "Suggest", ask: "Ask me", defer: "Later", hide: "Skip" };
+    const POL_OUT_TIP = { settle: "Automatic: the rule decides; you still approve the run", decide: "Suggest: the rule recommends; you confirm it", ask: "Ask me: it stays a question for you", defer: "Later: kept out of this migration for now", hide: "Skip: left out of the migration" };
+    const POL_RULE_VERB = { settle: "automatic", decide: "suggest", ask: "ask me", defer: "later", hide: "skip" };
     function polDraft() {
         if (!s.polDraft) {
             const v = pol().value || {};
@@ -2214,7 +2218,7 @@ function render({ model, el }) {
         return `<div class="pol-rule ${r.enabled ? "" : "off"}" data-testid="policy-rule" data-rule="${esc(r.id)}">
             <input type="checkbox" class="p2f-switch" data-pol-enabled="${esc(r.id)}" ${r.enabled ? "checked" : ""} role="switch" aria-label="Rule on: ${esc(r.title)}" title="${r.enabled ? "On" : "Off"}">
             <div class="pol-sentence"><span>${polTitle(r)}</span>${extra ? ` ${extra}` : ""}${tags ? ` <span class="pol-tags">${tags}</span>` : ""}</div>
-            <span class="p2f-outsel" data-tone="${POL_TONE[r.outcome] || ""}"><select data-pol-outcome="${esc(r.id)}" aria-label="Outcome of: ${esc(r.title)}">${POL_OUT.map((o) => `<option value="${o}" ${o === r.outcome ? "selected" : ""}>${esc(POL_OUT_TEXT[o])}</option>`).join("")}</select></span>
+            <span class="p2f-outsel" data-tone="${POL_TONE[r.outcome] || ""}"><select data-pol-outcome="${esc(r.id)}" aria-label="Outcome of: ${esc(r.title)}" title="${esc(POL_OUT_TIP[r.outcome] || "")}">${POL_OUT.map((o) => `<option value="${o}" title="${esc(POL_OUT_TIP[o])}" ${o === r.outcome ? "selected" : ""}>${esc(POL_OUT_TEXT[o])}</option>`).join("")}</select></span>
             <span class="pol-reach" title="${esc(reachTitle)}" data-testid="policy-rule-reach">${esc(reachText)}</span>
             <span class="pol-acts"><button class="slls-p2f-link" data-pol-why="${esc(r.id)}" aria-expanded="${open}">Why</button>${r.layer === "mine" ? `<button class="slls-p2f-caret" data-pol-del="${esc(r.id)}" aria-label="Remove the rule ${esc(r.title)}" title="Remove">\u00d7</button>` : ""}</span>${why}</div>`;
     }
@@ -2694,9 +2698,18 @@ function render({ model, el }) {
         const item = (r) => {
             const i = rows.indexOf(r);
             const conf = r.conf || r.tier || "";
-            const n = r.done ? "Answered" : qLater(r) ? "Can wait" : `${num(qChanges(r))} change${qChanges(r) === 1 ? "" : "s"}`;
+            if (qLater(r)) return laterItem(r, i);
+            const n = r.done ? "Answered" : `${num(qChanges(r))} change${qChanges(r) === 1 ? "" : "s"}`;
             const dot = isQ(r) && ["high", "medium", "low"].includes(conf) ? `<span class="p2f-qdot c-${esc(conf)}" aria-hidden="true"></span><span class="p2f-sr">${esc(TIER_TEXT[conf])}.</span>` : `<span class="p2f-qdot" aria-hidden="true"></span>`;
             return `<button class="slls-p2f-wl-row p2f-qrow ${r.done ? "done" : ""}" data-wl-pick="${esc(r.id)}" data-wl-type="${esc(r.type)}" data-i="${i}" aria-current="${i === at}" ${i === at ? "" : 'tabindex="-1"'} title="${esc(r.label)}"${r.title && r.type === "group" && !String(r.label).endsWith(r.title) ? ` data-object="${esc(r.title)}"` : ""}>${dot}<span class="t">${esc(qTitle(r))}${r.request && !r.request.mine ? `<span class="gl-ava sm" title="Waiting on ${esc(r.request.to)}" data-testid="wl-waiting-chip">${esc(r.request.initials)}</span>` : ""}</span><span class="n">${esc(n)}</span></button>`;
+        };
+        const laterItem = (r, i) => {
+            const st = r.done ? "kept for later" : "can wait for later";
+            const ck = LATER_CONCEPT[String(r.id).replace(/^defer\./, "")];
+            const text = r.type === "defer" ? `${CONCEPT_NAME[ck] || r.label}: ${st}` : `${num(r.count)} uncurated asset${r.count === 1 ? "" : "s"} in ${r.label}: ${st}`;
+            const hint = r.type === "defer" ? (CONCEPT_HINT[ck] || "") : "Nobody curates them in Purview";
+            const change = r.type === "defer" && pol().adopted ? `<button type="button" class="slls-p2f-link p2f-qchange" data-q-later-change="${esc(ck || "")}" data-testid="wl-later-change">Change</button>` : "";
+            return `<div class="p2f-qlater"><button class="slls-p2f-wl-row p2f-qrow ${r.done ? "done" : ""}" data-wl-pick="${esc(r.id)}" data-wl-type="${esc(r.type)}" data-i="${i}" aria-current="${i === at}" ${i === at ? "" : 'tabindex="-1"'} title="${esc(hint)}"><span class="p2f-qdot" aria-hidden="true"></span><span class="t">${esc(text)}</span><span class="n">${esc(hint)}</span></button>${change}</div>`;
         };
         const sec = (title, note, testid, list) => list.length ? `<div role="group" aria-label="${esc(title)}" data-testid="${testid}"><div class="p2f-qsec"><span>${esc(title)}</span>${note ? `<span class="note">${esc(note)}</span>` : ""}</div>${list.map(item).join("")}</div>` : "";
         const mine = rows.filter((r) => isQ(r) && r.mine), qs = rows.filter((r) => isQ(r) && !r.mine);
@@ -2705,6 +2718,7 @@ function render({ model, el }) {
         const more = (w.rows_total || 0) > (w.rows || []).length ? `<div class="slls-p2f-muted p2f-qmore">The first ${esc(num((w.rows || []).length))} of ${esc(num(w.rows_total))} are listed; the rest are in Plan.</div>` : "";
         return `<nav class="slls-p2f-wl-rail p2f-qlist" aria-label="Questions" data-testid="wl-rail">${ansHtml}${sec("Asked of you", "", "wl-assigned-tier", mine)}${sec("Questions", "largest first", "wl-questions", qs)}${sec("Later", "not questions", "wl-later-sec", rows.filter(qLater))}${sec("Manual", "done by hand", "wl-manual-sec", rows.filter(qManual))}${more}</nav>`;
     }
+    const LATER_CONCEPT = { glossary_terms: "glossary_term", classifications: "classification", data_products: "data_product", critical_data_elements: "cde" };
     const CONN_TYPES = [[/data lake storage gen2/i, ["azuredatalakestorage"]], [/blob storage/i, ["azureblobs"]], [/azure sql|sql server/i, ["sql"]], [/postgres/i, ["postgresql"]], [/mysql/i, ["mysql"]], [/cosmos/i, ["cosmosdb"]], [/oracle/i, ["oracle"]], [/snowflake/i, ["snowflake"]], [/bigquery/i, ["googlebigquery"]], [/amazon s3/i, ["amazons3"]], [/dataverse/i, ["commondataservice", "dataverse"]], [/databricks/i, ["azuredatabricksworkspace"]]];
     // What the endpoint host is, per source type, so the reason names the right thing.
     const ENDPOINT_NOUN = [[/data lake storage|blob storage/i, "storage account", 0], [/azure sql|sql server|synapse/i, "SQL server", 1], [/postgres/i, "PostgreSQL server", 1], [/mysql/i, "MySQL server", 1],
@@ -4037,6 +4051,13 @@ function render({ model, el }) {
     }
 
     root.addEventListener("click", (event) => {
+        const laterChange = event.target.closest("[data-q-later-change]");
+        if (laterChange) {
+            s.polTab = "rules";
+            openStep("policy");
+            setTimeout(() => { const g = root.querySelector('[data-testid="policy-group-concepts"]'); if (g) { g.scrollIntoView({ block: "start", behavior: "smooth" }); const f = g.querySelector("button, select"); if (f) f.focus({ preventScroll: true }); } }, 0);
+            return;
+        }
         const stepBtn = event.target.closest("[data-step]");
         if (stepBtn && !stepBtn.disabled) { openStep(stepBtn.dataset.step); return; }
         const tab = event.target.closest("[data-tab]");
