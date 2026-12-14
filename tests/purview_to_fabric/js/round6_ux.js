@@ -13,7 +13,7 @@ const live = require("./live.js");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
 
   // 1. Purview not readable (a kernel restart): Connect to Purview leads Home.
-  await click($('[data-tab="connect"]'));
+  await click($('[data-step="overview"]'));
   out(!$('[data-testid="home-connect-cta"]'), "no call to connect while Purview is readable");
   const connection = Object.assign({}, t.traits.connection, { purview_sign_in_needed: true, source_access: { available: false, detail: "Sign in again." } });
   t.apply({ connection }); await t.settle();
@@ -28,7 +28,7 @@ const live = require("./live.js");
   out(!$('[data-testid="home-connect-cta"]'), "the call to connect goes once Purview is readable");
 
   // 2. A clicked button shows that it is working, until the notebook finishes.
-  await click($('[data-tab="execute"]'));
+  await click($('[data-step="run"]'));
   const pick = $$('[data-testid="ready-pick"]');
   await click(pick[0]);
   const approve = $('[data-testid="approve-selected"]');

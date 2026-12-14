@@ -9,9 +9,9 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "").trim();
-  const tile = (name) => { const el = $$(".slls-p2f-stat").find((x) => x.textContent.includes(name)); return el ? Number(el.querySelector(".slls-p2f-stat-value").textContent.replace(/\D/g, "")) : NaN; };
+  const tile = (name) => { const el = $$(".p2f-fig").find((x) => x.textContent.includes(name)); return el ? Number(el.querySelector("b").textContent.replace(/\D/g, "")) : NaN; };
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="execute"]'));
+  await click($('[data-step="run"]'));
 
   // 3. Approving one drops Ready to approve at once.
   const ready = tile("Ready to approve");
@@ -29,16 +29,16 @@ const live = require("./live.js");
   out(!/need attention/.test(text('[data-testid="run-result"]')), "changed-in-Fabric checks are not this run's attention: " + text('[data-testid="run-result"]'));
 
   // 2. An undo run shows its own result.
-  await click($('[data-tab="history"]'));
+  await click($('[data-step="history"]'));
   await click($("[data-undo-select]"));
   await click($('[data-testid="undo-plan"]'));
   await click($('[data-testid="undo-approve"]'));
   await click($('[data-testid="undo-execute"]'));
-  await click($('[data-tab="execute"]'));
+  await click($('[data-step="run"]'));
   out(text('[data-testid="run-result"]') === "This run: 1 reversed, 0 blocked", "after the undo: " + text('[data-testid="run-result"]'));
 
   // 4. Exports never lock each other.
-  await click($('[data-tab="readiness"]'));
+  await click($('[data-step="verify"]'));
   await click($('[data-closeout]') || $('[data-testid="closeout-generate"]') || doc.createElement("i"));
   const summary = $('[data-testid="closeout-export-summary"]');
   if (summary) {

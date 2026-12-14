@@ -8,7 +8,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="execute"]'));
+  await click($('[data-step="run"]'));
   const block = $('[data-testid="run-blocked"]');
   out(!!block && /9 operations in Sales need someone with write/.test(block.textContent) && /4 ready to run/.test(block.textContent) && /You have Viewer there/.test(block.textContent), "Run says what Adi cannot run and why: " + (block ? block.textContent.trim().slice(0, 120) : ""));
   out(/Can write there: Ren/.test(block ? block.textContent : ""), "and who can");

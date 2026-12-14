@@ -18,8 +18,7 @@ const live = require("./live.js");
   await key(doc.activeElement === doc.body ? t.el.querySelector(".slls-p2f") : doc.activeElement, "Escape");
   out(!$(".ui-tour"), "#1 Esc closes the tour");
   await click($("[data-palette]")); await click([...doc.querySelectorAll(".ui-pal-list li")].find((li) => /quick tour/.test(li.textContent)));
-  await click($('[data-tab="decide"]'));
-  await click($('[data-dtab="all"]'));
+  await click($('[data-step="plan"]'));
   out(!$(".ui-tour"), "#1 switching tabs closes the tour");
   // All items opens on the Purview objects; the operation queues are one click away.
   out(!!$('[data-testid="object-row"]') || !!$("[data-obj-search]"), "All items lists Purview objects first");
@@ -58,14 +57,14 @@ const live = require("./live.js");
   await click($("[data-density-toggle]")); const d1 = rootEl.getAttribute("data-density");
   await click($("[data-density-toggle]")); const d2 = rootEl.getAttribute("data-density");
   out(d1 !== d2, `#7 density toggles both ways (${d1} -> ${d2})`);
-  await click($('[data-tab="inventory"]'));
+  await click($('[data-step="discover"]'));
   const cell = $("[data-drill-queue]") || $("[data-explore-path]");
   out(cell && cell.tagName === "BUTTON", "#7 explore cells are buttons");
   if ($("[data-explore-path]")) { await click($("[data-explore-path]")); }
   const dc = $("[data-drill-queue]");
   out(dc && /in /.test(dc.getAttribute("aria-label") || ""), "#7 drill cell accessible name: " + (dc && dc.getAttribute("aria-label")));
   // Source-level drill-down: a visible chip, which clears the Source filter.
-  await click($('[data-tab="inventory"]'));
+  await click($('[data-step="discover"]'));
   if ($("[data-explore-path='']") || !$("[data-drill-queue]")) await click($$("[data-explore-path]").find((b) => b.dataset.explorePath === "") || $("[data-explore-path]"));
   const top = $$("[data-drill-queue]").find((b) => !b.dataset.drillSub);
   if (top) {
@@ -94,8 +93,8 @@ const live = require("./live.js");
   const fs = $("[data-fullscreen]");
   const p0 = fs.getAttribute("aria-pressed"); await click(fs); const p1 = fs.getAttribute("aria-pressed"); await click(fs);
   out(p0 === "false" && p1 === "true" && fs.getAttribute("aria-pressed") === "false", "full screen has aria-pressed");
-  out(!!$('[data-testid="tab-strip"]'), "the tab strip has a test id");  // A drill-down chip shows at once, before the notebook answers.
-  await click($('[data-tab="inventory"]'));
+  out(!!$('[data-testid="journey-rail"]'), "the step rail has a test id");  // A drill-down chip shows at once, before the notebook answers.
+  await click($('[data-step="discover"]'));
   const firstSource = $$('[data-pane="inventory"] tbody [data-explore-path]').find((b) => b.dataset.explorePath);
   if (firstSource) await click(firstSource);
   const drillCell = $("[data-drill-queue]");
@@ -131,7 +130,7 @@ const live = require("./live.js");
   out(statusEl.dataset.state === "pending" && Number(statusEl.dataset.seq) > Number(statusEl.dataset.doneSeq), "and pending until the notebook answers");
   await t.settle();
   out(statusEl.dataset.state === "done", "then done");  // Without Purview access the saved snapshot is labeled as saved, with how to read Purview.
-  await click($('[data-tab="inventory"]'));
+  await click($('[data-step="discover"]'));
   out(!$('[data-testid="saved-snapshot"]'), "no saved-snapshot banner while Purview can be read");
   t.apply({ connection: Object.assign({}, t.traits.connection, { source_access: { available: false, detail: "Use Service principal (Key Vault) or Sign in (device code)." } }) });
   await t.settle();
@@ -140,7 +139,7 @@ const live = require("./live.js");
   out(/\(saved\)/.test(t.el.textContent), "the snapshot status says (saved)");
   // Suggestions from other sessions: a focus check is sent quietly, and a notice offers them.
   t.apply({ connection: Object.assign({}, t.traits.connection, { source_access: { available: true } }) });
-  await click($('[data-tab="home"]') || $('[data-tab="connect"]'));
+  await click($('[data-step="overview"]'));
   t.W.dispatchEvent(new t.W.Event("focus")); await t.settle();
   out(t.sent.some((a) => a.action === "poll_reviews" && a.seq === undefined) && !/Sent to the notebook/.test(($("[data-status]") || {}).textContent || ""), "a tab switch or focus checks for suggestions without a pending status");
   t.apply({ suggestions: Object.assign({}, t.traits.suggestions, { notice: { id: "n1", suggestions: 2, requests: 1, from: ["Test Agent"] } }) });
@@ -153,22 +152,21 @@ const live = require("./live.js");
   const realNow = Date.now; let skew = 0; Date.now = () => realNow() + skew;
   const noticeText = () => ($('[data-testid="review-notice"]') || {}).textContent || "";
   t.model.set("pending_action", { action: "__external_propose" }); await t.settle();
-  skew += 20000; await click($('[data-tab="home"]') || $('[data-tab="connect"]'));
+  skew += 20000; await click($('[data-step="overview"]'));
   out(/1 new suggestion from Test Agent/.test(noticeText()), "an external proposal is noticed by the poll on a tab switch: " + noticeText());
-  await click($('[data-tab="decide"]'));
+  await click($('[data-step="questions"]'));
   out(!!$('[data-testid="review-notice"]'), "the notice also shows on Decide");
   await click($("[data-notice-dismiss]"));
   // Seen on the tenant: an own action in between (a comment) read the suggestions again,
   // so the poll then found nothing new and showed no notice.
   t.model.set("pending_action", { action: "__external_propose" }); await t.settle();
   t.model.set("pending_action", { action: "comment", subject: "migration", text: "Looks fine." }); await t.settle();
-  skew += 20000; await click($('[data-tab="home"]') || $('[data-tab="connect"]'));
+  skew += 20000; await click($('[data-step="overview"]'));
   out(/1 new suggestion from Test Agent/.test(noticeText()), "a proposal read in by an own action in between is still noticed: " + noticeText());
   Date.now = realNow;
   // Decide redesign: the hero, the destination map, the picker and the planned create.
-  await click($('[data-tab="decide"]'));
+  await click($('[data-step="questions"]'));
   out(!!$('[data-testid="decisions-left"]') && /\d/.test($('[data-testid="decisions-left"]').textContent), "Decide shows the decisions-left hero");
-  await click($('[data-dtab="worklist"]'));
   out(!!$('[data-testid="wl-rail"]') && !!$('[data-testid="wl-card"]'), "the Worklist is a rail of decisions plus one card");
   const outside = [...doc.querySelectorAll(".slls-p2f-pane.active button, .slls-p2f-pane.active select, .slls-p2f-pane.active input, .slls-p2f-pane.active summary")].filter((e) => !e.closest('[data-testid="wl-card"]') && !e.closest(".slls-p2f-wl-rail") && !e.closest('[data-testid="decide-tabs"] [role="tablist"]')).length;
   // The Decide views (Policy, What's left, By rule, ...) are navigation, not controls of the Worklist.
@@ -227,10 +225,11 @@ const live = require("./live.js");
     await key(first || doc.body, "j");
     out(!!$('[data-wl-pick][aria-current="true"]') && $('[data-wl-pick][aria-current="true"]') !== first, "j moves to the next decision");
   }
-  await click($('[data-dtab="all"]')); await click($('[data-queue="needs"]'));
+  await click($('[data-step="plan"]')); await click($('[data-queue="needs"]'));
   out(!!$('[data-queue="needs"]') && !!$("[data-decide-search]"), "All items holds the queues and the search");
-  await click($('[data-dtab="rules"]'));
+  await click($('[data-step="policy"]')); await click($('[data-dtab="rules"]'));
   out(!!$("[data-view-name]") && !$('[data-testid="wl-card"]'), "Rules & views holds the saved views");
+  await click($('[data-step="plan"]'));
   const whereBtn = $('[data-dtab="where"]');
   if (whereBtn) {
     await click(whereBtn);

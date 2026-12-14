@@ -8,7 +8,7 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="inventory"]'));
+  await click($('[data-step="discover"]'));
   const box = $('[data-testid="visibility-banner"]');
   out(!!box && box.dataset.severity === "access", "the visibility notice is an access limit");
   out(!!box && !!box.querySelector(".slls-p2f-banner.warn") && !box.querySelector(".slls-p2f-banner.error"), "shown amber, not red");

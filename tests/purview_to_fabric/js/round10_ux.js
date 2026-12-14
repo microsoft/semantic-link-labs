@@ -8,9 +8,9 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const press = (b) => b.dispatchEvent(new W.MouseEvent("click", { bubbles: true }));
-  const tile = (name) => { const el = $$(".slls-p2f-stat").find((x) => x.textContent.includes(name)); return el ? Number(el.querySelector(".slls-p2f-stat-value").textContent.replace(/\D/g, "")) : NaN; };
+  const tile = (name) => { const el = $$(".p2f-fig").find((x) => x.textContent.includes(name)); return el ? Number((el.querySelector("b") || {}).textContent.replace(/\D/g, "")) : NaN; };
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="connect"]'));
+  await click($('[data-step="connect"]'));
 
   // 1. Sign in clicked while the notebook works, then another request before it ran.
   t.apply({ busy: true });
@@ -22,7 +22,7 @@ const live = require("./live.js");
   await t.settle();
   out(((t.traits.connection || {}).source_access || {}).available === true, "the sign-in ran: " + ((t.traits.status || {}).message || "").slice(0, 60));
   const after = t.sent.length;
-  await click($('[data-tab="execute"]'));
+  await click($('[data-step="run"]'));
   out(!t.sent.slice(after).some((m) => (m._requests || []).length), "finished requests are not sent again");
 
   // 2. Approving one updates the tiles with the approval itself.

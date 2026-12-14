@@ -9,7 +9,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "").trim();
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="connect"]'));
+  await click($('[data-step="overview"]'));
 
   // 1. Home's Sign in to Purview starts the sign-in itself.
   // Seen in Fabric: Home loads the saved plan's summary right after connecting, so
@@ -23,7 +23,7 @@ const live = require("./live.js");
   out(((t.traits.connection || {}).source_access || {}).available === true && !$('[data-testid="home-connect-cta"]'), "and Purview is readable afterwards: " + ((t.traits.status || {}).message || "").slice(0, 60));
 
   // 3. A tick made while a redraw of Run is still arriving is kept.
-  await click($('[data-tab="execute"]'));
+  await click($('[data-step="run"]'));
   const first = $$('[data-testid="ready-pick"]')[0];
   const id = first.dataset.readyPick;
   await click(first);

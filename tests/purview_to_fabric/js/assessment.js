@@ -11,7 +11,7 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="connect"]'));
+  await click($('[data-step="overview"]'));
   for (let i = 0; i < 20 && !$('[data-assessment="html"]'); i++) await t.settle();
   const btn = $('[data-assessment="html"]');
   out(!!btn && /writes nothing/.test(($('[data-testid="home-assessment"]') || {}).textContent || ""), "Home offers a read-only assessment");

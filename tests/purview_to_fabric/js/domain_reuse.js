@@ -10,8 +10,7 @@ const live = require("./live.js");
   const text = (s) => (($(s) || {}).textContent || "");
   const status = () => ((t.traits.status || {}).message || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="decide"]'));
-  await click($('[data-dtab="worklist"]'));
+  await click($('[data-step="questions"]'));
   // Rail rows are redrawn on each click: look them up again every time.
   const visit = async (re, done) => {
     const ids = $$("[data-wl-pick]").filter((b) => re.test(b.textContent)).map((b) => b.dataset.wlPick);
@@ -37,13 +36,13 @@ const live = require("./live.js");
   let granted = await visit(/Sales/, () => /gov-sales-admins/.test(text('[data-testid="wl-rec"]')));
   if (granted) await click($('[data-wl-apply][data-rec]'));
   out(granted, "the administrators setting recommends gov-sales-admins and is approved for granting");
-  await click($('[data-tab="execute"]'));
+  await click($('[data-step="run"]'));
   const pick = $$('[data-testid="ready-pick"]').find((c) => /assign domain role/i.test(c.closest("tr").textContent));
   out(!!pick, "the setting is ready to run (no longer waiting for the domain)");
   if (pick) {
     await click(pick);
     await click($('[data-testid="approve-selected"]'));
-    out(/including 1 ready operation\(s\) they depend on/.test(status()), "approving it adds the reused domain: " + status().slice(0, 90));
+    out(/including 1 ready (?:operation|change)\(s\) they depend on/.test(status()), "approving it adds the reused domain: " + status().slice(0, 90));
     await click($("[data-execute]"));
     for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) await t.settle();
     out(((t.traits.execution || {}).applied || 0) >= 2 && !((t.traits.execution || {}).blocked || 0), "both ran: " + JSON.stringify(t.traits.execution || {}).slice(0, 80));

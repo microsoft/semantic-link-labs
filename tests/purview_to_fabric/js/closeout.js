@@ -12,7 +12,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="readiness"]'));
+  await click($('[data-step="verify"]'));
   out(/Generate closeout/.test(text('[data-closeout]')), "Readiness offers the closeout");
   await click($("[data-closeout]"));
   const card = text('[data-testid="closeout-card"]');

@@ -8,7 +8,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="execute"]'));
+  await click($('[data-step="run"]'));
   out(/9 operations in Sales need someone with write/.test(text('[data-testid="run-blocked"]')), "Run groups the Sales work: " + text('[data-testid="run-blocked"] b'));
   out(/5 still need a decision \(connection, guided setup\)/.test(text('[data-testid="run-left"]')) && /4 wait for those/.test(text('[data-testid="run-left"]')), "and says what is left: " + text('[data-testid="run-left"]'));
   await click($('[data-testid="run-ask"]'));

@@ -8,8 +8,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-tab="decide"]'));
-  await click($('[data-dtab="worklist"]'));
+  await click($('[data-step="questions"]'));
   out(!!$('[data-testid="wl-card"] [data-testid="wl-ask"]'), "every card offers Ask someone…");
   await click($('[data-wl-pick="defer.glossary_terms"]'));
   out(!!$('[data-testid="wl-card"] [data-testid="wl-ask"]'), "a deferral card too");
@@ -41,7 +40,8 @@ const live = require("./live.js");
   await click($('[data-testid="wl-card"] [data-testid="wl-ask"]'));
   out(!!form() && !form().querySelector('[data-ask-mode="decide"]') && /Already decided/.test(form().textContent), "a decided card offers Ask for review only");
   await click(form().querySelector("[data-ask-cancel]"));
-  // A destination already chosen, from Where it goes.
+  // A destination already chosen, from Plan > Destinations.
+  await click($('[data-step="plan"]'));
   await click($('[data-dtab="where"]'));
   if (!$('[data-testid="dest-ask"]') && $("[data-dest-use]")) await click($("[data-dest-use]"));
   const destAsk = $('[data-testid="dest-ask"]');
