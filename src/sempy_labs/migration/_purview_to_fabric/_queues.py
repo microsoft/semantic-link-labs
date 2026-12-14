@@ -100,7 +100,7 @@ _NOT_A_QUESTION = (
 DECISION_BLOCKERS = (
     "Choose ",
     "Provide ",
-    "Guided setup pending",
+    "Manual setup pending",
     "Waiting for its prerequisite",
 )
 
@@ -655,7 +655,7 @@ def in_group(
 
 STAGES = (
     "Where it goes",
-    "Guided landing",
+    "Manual landing",
     "Connections",
     "Mirrored databases",
     "Hive backing storage",
@@ -668,7 +668,7 @@ def stage_of(row: Dict[str, Any]) -> str:
     kind = str(row.get("kind") or "")
     source = str(row.get("source") or "").casefold()
     if kind == "guided_landing":
-        return "Guided landing"
+        return "Manual landing"
     if "hive" in source:
         return "Hive backing storage"
     if "shortcut" in kind:

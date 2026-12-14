@@ -256,7 +256,7 @@ def test_objects_show_their_curation_and_concepts_their_configuration():
     controller.handle({"action": "objects", "mode": "concepts", "ckind": ""})
     rows = widget.objects["rows"]
     assert {c["fabric"]["name"] for c in rows if c["kind"] == "glossary_terms"} == {
-        "Deferred \u2014 coming later"
+        "Kept for later"
     }
     sales = next(c for c in rows if c["name"] == "Sales")
     assert sales["fabric"]["how"] == "exists"

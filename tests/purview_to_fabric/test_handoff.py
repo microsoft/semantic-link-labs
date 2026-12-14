@@ -445,7 +445,7 @@ def test_a_run_that_cannot_lock_the_state_changes_nothing_and_can_simply_run_aga
     store.claim = no_lock
     _ren_decides_and_runs(ren, rw, fabric)
     assert not [w for w in fabric.writes if w[0] == "create_shortcut"]
-    assert rw.status["kind"] == "error" and "run Execute again" in rw.status["message"]
+    assert rw.status["kind"] == "error" and "run again" in rw.status["message"]
     assert "Py4J" not in rw.status["message"]
     tasks = [ren.session.state.get("tasks", o) for o in asked_ops(ren)]
     pending = [t for t in tasks if t]

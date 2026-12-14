@@ -193,7 +193,7 @@ _FABRIC_TYPES = {
     "reuse_mirror": ("Mirrored database", "Mirrored databases"),
     "create_domain": ("Fabric domain", "Fabric domains"),
     "reuse_domain": ("Fabric domain", "Fabric domains"),
-    "guided_landing": ("Landed by hand", "Landed by hand"),
+    "guided_landing": ("Set up manually", "Set up manually"),
 }
 
 
@@ -428,7 +428,7 @@ TIERS = (
     ("high", "Quick wins", "High confidence"),
     ("medium", "Check these", "Medium confidence"),
     ("low", "Your call", "Low confidence"),
-    ("guided", "Done by hand", "Guided"),
+    ("guided", "Manual", "Manual"),
 )
 TIER_ORDER = {t: i for i, (t, _, _) in enumerate(TIERS)}
 TIER_NAME = {t: name for t, name, _ in TIERS}

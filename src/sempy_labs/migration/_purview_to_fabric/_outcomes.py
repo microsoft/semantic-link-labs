@@ -30,7 +30,7 @@ OUTCOMES: List[Dict[str, Any]] = [
         "key": "manual",
         "label": "Manual",
         "tone": "guided",
-        "text": "A task someone does by hand in Fabric",
+        "text": "A task someone does manually in Fabric",
         "buckets": ["guided"],
     },
     {

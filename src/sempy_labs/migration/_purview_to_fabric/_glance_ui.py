@@ -383,7 +383,7 @@ class GlanceMixin:
         destination = op.get("destination") or {}
         dest = destination.get("name") or (op.get("after") or {}).get("name")
         if row.get("kind") == "guided_landing":
-            dest = "by hand"
+            dest = "set up manually"
         return {
             "o": row["op_id"],
             "n": glance.short_text(str(name), 90) or "",
@@ -657,11 +657,11 @@ class GlanceMixin:
         lands = row.get("lands") or {}
         where = glance.crumb_of_entry(lands.get("entry"))
         if row.get("guided"):
-            tier, ask = "guided", "Land it by hand"
+            tier, ask = "guided", "Set it up manually"
             to = {
                 "i": "guided",
-                "type": "Done by hand",
-                "name": "Guided landing",
+                "type": "Manual",
+                "name": "Manual landing",
                 "sub": "follow the steps, then acknowledge",
                 "tone": "guided",
             }
@@ -739,7 +739,9 @@ class GlanceMixin:
                     "i": "fabric_domain",
                     "type": "Fabric domain",
                     "name": first.get("destination_label") or single,
-                    "sub": "exists: reuse it, rename or defer" if reuse else "",
+                    "sub": (
+                        "exists: reuse it, rename or keep for later" if reuse else ""
+                    ),
                     "tone": "fab",
                 }
             if (
@@ -911,7 +913,7 @@ class GlanceMixin:
             "i": glance.fabric_icon(primary.get("kind")),
             "type": glance.fabric_type(primary.get("kind")),
             "name": (
-                "Landed by hand"
+                "Set up manually"
                 if primary.get("kind") == "guided_landing"
                 else glance.short_text(str(dest or ""), 90)
             ),
@@ -1340,7 +1342,7 @@ class GlanceMixin:
                 names = [str(c.get("n") or "") for c in crumb if c.get("n")]
                 crumbs[gid] = tuple(names[:2])
             path = crumbs[gid] or (
-                ("Landed by hand",)
+                ("Set up manually",)
                 if primary.get("kind") == "guided_landing"
                 else ("No Fabric place yet",)
             )
@@ -1439,9 +1441,7 @@ class GlanceMixin:
                 fabric = {
                     "i": "later",
                     "name": (
-                        "Deferred — coming later"
-                        if kind in deferred
-                        else "Kept for later"
+                        "Kept for later" if kind in deferred else "Kept for later"
                     ),
                     "tone": "later",
                     "kind": kind,
@@ -1531,7 +1531,7 @@ class GlanceMixin:
         self._status(
             (
                 (
-                    f"{spec['label']} are kept for later: deferred, coming later. Nothing is "
+                    f"{spec['label']} are kept for later until Fabric supports them. Nothing is "
                     "written to Fabric, and the plan is unchanged."
                 )
                 if value

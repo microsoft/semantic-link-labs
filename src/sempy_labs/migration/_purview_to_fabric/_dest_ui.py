@@ -598,7 +598,7 @@ class DestinationsMixin(GlanceMixin):
             },
             "where_is": "none",
             "why": "No Fabric connection you can use names these accounts in its "
-            "endpoint. Choose one per account, defer them, or make guided tasks to "
+            "endpoint. Choose one per account, keep them for later, or make manual tasks to "
             "create them; the tool never creates connections or reuses source "
             "credentials.",
         }
@@ -820,7 +820,7 @@ class DestinationsMixin(GlanceMixin):
                 "stage": "Scope",
                 "gid": gid,
                 "label": label,
-                "title": f"{label}: defer what nobody curates",
+                "title": f"{label}: keep what nobody curates for later",
                 "count": items,
                 "ops": len(open_rows),
                 "digest": queues.digest(open_rows),
@@ -836,7 +836,7 @@ class DestinationsMixin(GlanceMixin):
                 },
                 "to": {
                     "i": "later",
-                    "type": "Deferred",
+                    "type": "Later",
                     "name": "Not migrated now",
                     "sub": "Comes back when its source changes, or with Undo",
                     "tone": "later",
@@ -903,7 +903,7 @@ class DestinationsMixin(GlanceMixin):
         if not rows or queues.digest(rows) != data.get("digest"):
             self._publish_plan()
             self._status(
-                "These assets changed since they were shown, so nothing was deferred. "
+                "These assets changed since they were shown, so nothing moved to Later. "
                 "Check the card again.",
                 "error",
             )
@@ -923,7 +923,7 @@ class DestinationsMixin(GlanceMixin):
     def curation_undo(self, data: Dict[str, Any]) -> None:
         rows = self._curation_ops(str(data.get("gid") or ""), deferred=True)
         if not rows:
-            self._status("Nothing deferred here to bring back.", "error")
+            self._status("Nothing in Later here to bring back.", "error")
             return
         self.bulk({"op": "reopen", "selection": {"op_ids": [r["op_id"] for r in rows]}})
 

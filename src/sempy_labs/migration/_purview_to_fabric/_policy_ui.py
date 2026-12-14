@@ -464,7 +464,7 @@ class PolicyMixin:
         self._publish_policy(approve=None)
         self._status(
             f"Approved {approved:,} change(s) settled by policy, under your identity. "
-            "Execute runs them.",
+            "Run them from Run.",
             "success",
         )
 

@@ -105,7 +105,7 @@ const live = require("./live.js");
   out(hero === counted, `the Worklist lists exactly the decisions counted (${hero} cards, ${counted} decisions)`);
   const heroSub = (($('[data-testid="decide-hero"]') || {}).textContent || "");
   out(/question/.test(heroSub) && /manual task/.test(heroSub), "the Worklist hero explains what's left, including manual tasks elsewhere: " + heroSub.replace(/\s+/g, " ").slice(0, 160));
-  out(!$$(".gl-note").some((n) => /Guided work: land these by hand/.test(n.textContent)), "guided tasks are not Worklist decisions");
+  out(!$$(".gl-note").some((n) => /Manual tasks: set these up yourself/.test(n.textContent)), "guided tasks are not Worklist decisions");
   // Every account without a matching connection is one decision: a table with a
   // connection per account and bulk actions (Fabric round 12).
   const connsPick = $('[data-wl-pick="conns"]');

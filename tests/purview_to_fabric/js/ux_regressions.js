@@ -119,7 +119,7 @@ const live = require("./live.js");
   f2.querySelector("[data-rule-name]").value = "Into wave 7";
   await click(f2.querySelector("[data-rule-preview]"));
   await click($("[data-rule-save]"));
-  out(/Decide lists them/.test($('[data-testid="status"]').textContent), "the status says where the covered operations are");
+  out(/Plan lists them/.test($('[data-testid="status"]').textContent), "the status says where the covered operations are");
   out($$('[data-testid="scope-chip"]').some((c) => /Covered by rule: Into wave 7/.test(c.textContent)), "Decide is filtered to the rule");
   out($$('[data-testid="rule-covered"]').length >= 1 && $$('[data-testid="rule-chip"]').length >= 1, "groups show they are covered by a rule");
   if (!$("[data-sub-expand]")) await click($("[data-group-toggle]"));

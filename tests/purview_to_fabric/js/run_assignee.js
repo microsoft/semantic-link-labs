@@ -7,7 +7,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   await click($('[data-step="overview"]'));
-  out(/9 operations were handed to you to run/.test(text('[data-testid="home-run-asked"]')) && /adi@contoso.com/.test(text('[data-testid="home-run-asked"]')), "Home: " + text('[data-testid="home-run-asked"]').trim());
+  out(/9 changes were handed to you to run/.test(text('[data-testid="home-run-asked"]')) && /adi@contoso.com/.test(text('[data-testid="home-run-asked"]')), "Home: " + text('[data-testid="home-run-asked"]').trim());
   out(!$(".ui-tour"), "no tour covers it");
   await click($('[data-testid="home-run-asked"] [data-home-go="execute"]'));
   const mine = $('[data-testid="run-asked"]');
@@ -18,7 +18,7 @@ const live = require("./live.js");
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) { const b = $("[data-execute]"); await settle(); }
   out(((t.traits.execution || {}).applied || 0) === 4, "and runs them: " + JSON.stringify((t.traits.execution || {}).applied));
   await click($('[data-step="questions"]'));
-  out(/ran 4 operations in Sales: 4 applied, 5 still open/.test(text('[data-testid="wl-answered"]')), "the request is answered with the outcome: " + text('[data-testid="wl-answered"]').trim().slice(0, 120));
+  out(/ran 4 changes in Sales: 4 applied, 5 still open/.test(text('[data-testid="wl-answered"]')), "the request is answered with the outcome: " + text('[data-testid="wl-answered"]').trim().slice(0, 120));
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
 })().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });
