@@ -5,7 +5,7 @@ mirrored database (a replicated copy) or a OneLake shortcut (a reference), or
 need guided setup outside this tool. Each landing unit becomes one reviewable
 operation that states what is replicated or referenced, its ongoing load and
 cost, the source protections that do not carry across, and the prerequisites
-a person must complete. The tool never creates connections, never reuses
+a person must complete. The tool creates a connection only when a person asks, never reuses
 source credentials, and never widens a mirror's table scope or a shortcut's
 path on its own. Nothing here writes to Fabric.
 """
@@ -584,8 +584,8 @@ class LandingPlanner:
             _block(
                 op,
                 NEEDS_DECISION,
-                "Choose the Fabric connection to use. The tool never creates connections "
-                "or reuses source credentials.",
+                "Choose the Fabric connection to use, or create one. Source credentials are never "
+                "reused.",
             )
             return None
         connection, error = self.p._read(

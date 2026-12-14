@@ -55,7 +55,7 @@ const live = require("./live.js");
     await click($('[data-step="overview"]'));
     const journey = $('[data-testid="overview-journey"]').textContent;
     assert.match(journey, /6,728 changes need you/);
-    assert.ok(!/Questions[^]*Answered/.test(journey), journey);
+    assert.ok(!/Open decisions[^]*Answered/.test(journey), journey);
 
     // A real failed policy still exposes every configuration section for recovery.
     apply({ policy: { ...healthy, adopted: false, problem: "Custom profile hash mismatch" } });

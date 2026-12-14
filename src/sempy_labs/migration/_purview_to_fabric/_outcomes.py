@@ -23,7 +23,7 @@ OUTCOMES: List[Dict[str, Any]] = [
         "key": "needs",
         "label": "Needs you",
         "tone": "needs",
-        "text": "A question only you can answer, or a blocker",
+        "text": "A decision only you can make, or a blocker",
         "buckets": ["left", "blocked"],
     },
     {
@@ -56,7 +56,7 @@ SUB_NOTES: Dict[str, str] = {
     "waiting": "waiting on other work",
     "done": "done",
     "blocked": "blocked",
-    "uncovered": "not part of a question yet",
+    "uncovered": "not part of an open decision yet",
 }
 
 

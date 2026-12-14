@@ -77,7 +77,7 @@ CONFIRM_OVER = 500
 FACTS: Dict[str, Tuple[str, str]] = {
     "type": ("text", "What it is (domain, shortcut, mirror, description, ...)"),
     "kind": ("text", "Operation kind"),
-    "aspect": ("text", "The open question (reuse, connection, grant, ...)"),
+    "aspect": ("text", "The open decision (reuse, connection, grant, ...)"),
     "status": ("text", "Plan status (ready, needs_decision, blocked, ...)"),
     "disposition": ("text", "Coverage disposition"),
     "recommended": ("bool", "Has a recommendation"),
@@ -134,7 +134,7 @@ FACTS: Dict[str, Tuple[str, str]] = {
     "concept": ("text", "Governance concept (glossary_term, cde, classification, ...)"),
     "governance_role": ("text", "Exact source governance role of an access mapping"),
     "fabric_role": ("text", "Proposed Fabric domain or workspace role"),
-    "access_target": ("text", "Exact target name for a governance access question"),
+    "access_target": ("text", "Exact target name for a governance access decision"),
     "item_count": ("number", "Items of the concept"),
 }
 OPERATORS = ("not", "glob", "contains", "tokens", "min", "max", "in")
@@ -2284,7 +2284,7 @@ def evaluate(
         )
         if tasks:
             # What is done by hand instead of decided: guided steps, or creating the
-            # connection the landing needs (the tool never creates connections).
+            # connection the landing needs (the tool creates one only when a person asks).
             entry["task"] = tasks
         # AC-92.9: the facts that made the deciding rule match, for "why".
         entry["matched"] = [
@@ -2868,7 +2868,7 @@ def suggestions(reason: Dict[str, Any], policy: Optional["Policy"]) -> List[Dict
                 "rule": {
                     "id": "my-connection-tasks",
                     "title": "Ask someone to create the missing connections (a guided "
-                    "task per storage account; the tool never creates connections)",
+                    "task per storage account)",
                     "outcome": "settle",
                     "stage": "landing",
                     "when": {"type": ["shortcut", "mirror"], "connection_found": False},

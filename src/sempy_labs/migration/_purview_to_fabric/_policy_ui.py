@@ -767,11 +767,11 @@ def automatic_rule(rule: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _left_text(counts: Dict[str, Any]) -> str:
-    """ "N questions left (M changes)": questions, not changes."""
+    """ "N open decisions (M changes)": decisions, not changes."""
 
     decisions = counts.get("decisions", counts.get("left", 0)) or 0
     ops = counts.get("left", 0) or 0
-    text = f"{decisions:,} question{'' if decisions == 1 else 's'} left"
+    text = f"{decisions:,} open decision{'' if decisions == 1 else 's'}"
     if ops:
         text += f" ({ops:,} change{'' if ops == 1 else 's'})"
     return text

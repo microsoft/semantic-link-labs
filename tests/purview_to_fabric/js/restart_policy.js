@@ -20,7 +20,7 @@ const live = require("./live.js");
   await click($('[data-step="plan"]'));
   const hero = ($('[data-testid="decide-hero"]') || {}).textContent || "";
   const left = ($('[data-testid="decisions-left"]') || {}).textContent || "";
-  out(/^\d+$/.test(left.trim()) && /questions? left/.test(hero), "Questions shows the questions left: " + left.trim() + " / " + hero.trim().slice(0, 60));
+  out(/^\d+$/.test(left.trim()) && /open decisions?/.test(hero), "Questions shows the questions left: " + left.trim() + " / " + hero.trim().slice(0, 60));
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
 })().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });

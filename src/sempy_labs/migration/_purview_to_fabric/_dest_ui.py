@@ -644,8 +644,8 @@ class DestinationsMixin(GlanceMixin):
             "where_is": "none",
             "why": "No Fabric connection you can use names these accounts in its "
             "endpoint. Choose one per account, keep them for later, or make manual tasks to "
-            "create them; the tool never creates connections or reuses source "
-            "credentials.",
+            "create them, or create one here; source credentials are never reused and "
+            "nothing is created until you choose Create.",
         }
         members[row["id"]] = all_members
         keysets.append((items, {queues.item_key(r) for r in all_members}))

@@ -50,6 +50,8 @@ NO_PLAN_EFFECT = frozenset(
         "defer",
         "policy",
         "policy_exception",
+        # Receipts of connections created from the notebook (Undo reads them).
+        "connection_receipt",
     }
 )
 # The policy and the person's exceptions to it: planning does not read them, but the

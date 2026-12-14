@@ -732,6 +732,26 @@ class FabricAdapter:
 
         raise NotImplementedError
 
+    # Creating connections from the notebook (FR-82 as amended): only on the person's
+    # request, with credentials they enter or reference.
+    def create_connection(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Connections - Create Connection; returns the created connection."""
+
+        raise NotImplementedError
+
+    def delete_connection(self, connection_id: str) -> None:
+        raise NotImplementedError
+
+    def supported_credential_types(self, connection_type: str) -> Optional[List[str]]:
+        """Credential types Fabric supports for a connection type, or None when unknown."""
+
+        return None
+
+    def list_gateways(self) -> List[Dict[str, Any]]:
+        """``[{id, name, type}]`` of the gateways the identity can use."""
+
+        return []
+
     def list_lakehouse_tables(self, workspace_id: str, lakehouse_id: str) -> List[str]:
         raise NotImplementedError
 
@@ -1828,6 +1848,62 @@ class SemanticLinkFabricAdapter(FabricAdapter):
                 request=f"/v1/connections/{connection_id}", client="fabric_sp"
             ).json()
         )
+
+    def create_connection(self, payload):
+        from sempy_labs._helper_functions import _base_api
+
+        # Posted directly: Semantic Link Labs' create_*_connection helpers take the
+        # secret as an argument of a logged function, print, and cannot use a
+        # workspace identity or a Key Vault reference.
+        return self._call(
+            lambda: _base_api(
+                request="/v1/connections",
+                method="post",
+                payload=payload,
+                status_codes=201,
+                client="fabric_sp",
+            ).json(),
+            write=True,
+        )
+
+    def delete_connection(self, connection_id):
+        from sempy_labs.connection import delete_connection
+
+        self._call(lambda: delete_connection(connection_id), write=True)
+
+    def supported_credential_types(self, connection_type):
+        from sempy_labs._helper_functions import _base_api
+
+        cache = self.__dict__.setdefault("_credential_types", {})
+        if connection_type not in cache:
+            try:
+                responses = self._call(
+                    lambda: _base_api(
+                        request="/v1/connections/supportedConnectionTypes",
+                        client="fabric_sp",
+                        uses_pagination=True,
+                    )
+                )
+            except FabricOperationError:
+                return None
+            for r in responses:
+                for v in r.get("value", []):
+                    cache[v.get("type")] = list(v.get("supportedCredentialTypes") or [])
+            cache.setdefault(connection_type, None)
+        return cache.get(connection_type)
+
+    def list_gateways(self):
+        from sempy_labs.gateway import list_gateways
+
+        frame = self._call(list_gateways)
+        return [
+            {
+                "id": str(row.get("Gateway Id")),
+                "name": row.get("Gateway Name"),
+                "type": row.get("Type"),
+            }
+            for row in frame.to_dict(orient="records")
+        ]
 
     def list_lakehouse_tables(self, workspace_id, lakehouse_id):
         from sempy_labs._helper_functions import _base_api

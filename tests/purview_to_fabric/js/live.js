@@ -16,11 +16,13 @@ module.exports = async function live() {
   for (const k of ["window", "document", "navigator", "HTMLElement", "Node", "Event", "KeyboardEvent", "MouseEvent", "getComputedStyle", "requestAnimationFrame", "localStorage", "CustomEvent", "Blob", "URL"]) { try { global[k] = k === "window" ? dom.window : dom.window[k]; } catch (e) {} }
   global.requestAnimationFrame = dom.window.requestAnimationFrame ? dom.window.requestAnimationFrame.bind(dom.window) : (f) => setTimeout(f, 0);
   console.error = (...a) => errors.push("console.error: " + a.join(" "));
-  const listeners = {}, queue = [], sent = [];
+  const listeners = {}, queue = [], sent = [], customs = [];
   const model = {
     get: (k) => traits[k],
     set: (k, v) => { traits[k] = v; if (k === "pending_action") { queue.push(v); sent.push(v); } (listeners["change:" + k] || []).forEach((f) => f()); },
-    on: (e, f) => { (listeners[e] = listeners[e] || []).push(f); }, off() {}, save_changes() {}, send() {},
+    on: (e, f) => { (listeners[e] = listeners[e] || []).push(f); }, off() {}, save_changes() {},
+    // Custom messages (the one-shot secret message) reach the controller in order with actions.
+    send: (content) => { customs.push(content); queue.push({ action: "__custom", content }); },
   };
   const apply = (changed) => { for (const [k, v] of Object.entries(changed)) { traits[k] = v; (listeners["change:" + k] || []).forEach((f) => f()); } };
   const mod = await import("file:///" + esm.path.replace(/\\/g, "/"));
@@ -45,5 +47,5 @@ module.exports = async function live() {
   const key = async (target, k, opts = {}) => { const e = new W.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, opts)); target.dispatchEvent(e); await settle(); return e; };
   const type = async (n, v) => { n.focus(); n.value = v; n.dispatchEvent(new W.Event("input", { bubbles: true })); await settle(); };
   const close = () => { py.stdin.end(); py.kill(); };
-  return { dom, W, el, $: (s) => el.querySelector(s), $$: (s) => [...el.querySelectorAll(s)], model, traits, sent, errors, step, settle, click, key, type, close, apply };
+  return { dom, W, el, $: (s) => el.querySelector(s), $$: (s) => [...el.querySelectorAll(s)], model, traits, sent, customs, errors, step, settle, click, key, type, close, apply };
 };

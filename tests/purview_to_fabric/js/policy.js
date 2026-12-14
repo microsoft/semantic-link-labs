@@ -27,7 +27,7 @@ const live = require("./live.js");
   out($$('[data-testid="decide-tabs"] [role="tab"]').map((b) => b.textContent.trim()).join("|") === "Rules|Structure|People and access|Concepts", "Policy has the four approved tabs");
   const strip = () => (($('[data-testid="policy-strip"]') || {}).textContent || "").replace(/\s+/g, " ");
   const stripChips = () => { const el = $('[data-testid="policy-strip"]'); return el ? [...el.querySelectorAll(".pol-ochip")] : []; };
-  out(/\d+ questions? left/.test(strip()) && stripChips().length >= 4, "the simulation strip shows questions left, then the outcome counts: " + strip().slice(0, 160));
+  out(/\d+ open decisions?/.test(strip()) && stripChips().length >= 4, "the simulation strip shows open decisions, then the outcome counts: " + strip().slice(0, 160));
   const lead = ($('[data-testid="policy-decisions-left"]') || {}).textContent || "";
   out(/\(\d+ changes?\)/.test(lead), "questions left say how many changes they cover: " + lead.trim());
   // Why work is left, each reason with "Make a rule from this" (FR-94).
@@ -105,7 +105,7 @@ const live = require("./live.js");
   const counted = Number(lead.replace(/,/g, "").match(/\d+/)[0]);
   out(hero === counted, `the Worklist lists exactly the decisions counted (${hero} cards, ${counted} decisions)`);
   const heroSub = (($('[data-testid="decide-hero"]') || {}).textContent || "");
-  out(/question/.test(heroSub) && /manual task/.test(heroSub), "the Worklist hero explains what's left, including manual tasks elsewhere: " + heroSub.replace(/\s+/g, " ").slice(0, 160));
+  out(/open decision/.test(heroSub) && /manual task/.test(heroSub), "the Worklist hero explains what's left, including manual tasks elsewhere: " + heroSub.replace(/\s+/g, " ").slice(0, 160));
   out(!$$(".gl-note").some((n) => /Manual tasks: set these up yourself/.test(n.textContent)), "guided tasks are not Worklist decisions");
   // Every account without a matching connection is one decision: a table with a
   // connection per account and bulk actions (Fabric round 12).

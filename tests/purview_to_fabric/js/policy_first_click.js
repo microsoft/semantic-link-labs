@@ -31,7 +31,7 @@ const live = require("./live.js");
     assert(!t.$('.slls-p2f-pane.active').textContent.includes("Loading the saved plan"));
 
     for (const [step, text] of [
-      ["plan", "Preparing your questions"],
+      ["plan", "Preparing your open decisions"],
       ["run", "Checking changes ready to approve"],
       ["verify", "Customer"], // Verify always has its own checklist/closeout content.
       ["requests", "Asked of you"],

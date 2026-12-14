@@ -269,3 +269,10 @@ def test_every_pre_redesign_capability_is_reachable():
         "reachability.js",
         P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
     )
+
+
+def test_create_a_connection_keeps_the_secret_out_of_widget_state():
+    _run(
+        "conn_create.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":policy_first",
+    )

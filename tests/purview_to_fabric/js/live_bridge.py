@@ -92,7 +92,9 @@ def main():
     for line in sys.stdin:
         recorder.changed.clear()
         data = json.loads(line)
-        if data.get("action") == "__external_propose":
+        if data.get("action") == "__custom":
+            controller.on_custom_message(None, data.get("content"), None)
+        elif data.get("action") == "__external_propose":
             _external_propose(controller.session)
         else:
             controller.handle(data)

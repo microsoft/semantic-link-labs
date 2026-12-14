@@ -90,7 +90,7 @@ rules:
     rationale: Cleaning only; the full text stays in the migration record and in Purview.
     refs: [R29, https://learn.microsoft.com/en-us/rest/api/fabric/core/items/update-item]
   - id: guided-as-tasks
-    title: Work done by hand becomes a manual task in Run, not a question
+    title: Work done by hand becomes a manual task in Run, not an open decision
     outcome: settle
     stage: landing
     priority: 5

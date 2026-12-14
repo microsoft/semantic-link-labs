@@ -13,7 +13,7 @@ const live = require("./live.js");
   // The rail is sectioned (no more confidence tiers): Questions, then Later, then Manual.
   const sections = $$('[data-testid="wl-rail"] > [data-testid]').map((g) => g.dataset.testid);
   out(sections.includes("wl-questions") && sections.indexOf("wl-later-sec") > sections.indexOf("wl-questions") && sections.indexOf("wl-manual-sec") > sections.indexOf("wl-later-sec"), "the rail lists Questions, then Later, then Manual: " + sections.join(", "));
-  out(/questions? left/.test(text('[data-testid="decide-hero"]')) && /% decided/.test(text('[data-testid="decide-hero"]')), "the hero counts the questions left and the percent decided");
+  out(/open decisions?/.test(text('[data-testid="decide-hero"]')) && /% decided/.test(text('[data-testid="decide-hero"]')), "the hero counts the open decisions and the percent decided");
   const card = () => $('[data-testid="wl-card"]');
   out(!!card().querySelector('[data-testid="mapping-row"]') && /In Purview/.test(card().textContent) && /In Fabric/.test(card().textContent), "the card shows what becomes what");
   out(card().querySelectorAll(".ui-crumb .c").length === 3 && /lh_sales/.test(card().querySelector(".ui-crumb").textContent), "and where: Domain › Workspace › Lakehouse");

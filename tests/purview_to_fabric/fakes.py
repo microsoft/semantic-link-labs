@@ -8,6 +8,7 @@ nothing here needs a tenant. Tokens built here are unsigned test strings.
 
 import base64
 import json
+import uuid
 from typing import Any, Dict, List, Optional
 
 from sempy_labs.migration._purview_to_fabric._fabric import (
@@ -805,6 +806,52 @@ class FakeFabric(FabricAdapter):
         if connection_id not in self.connections:
             raise fabric_error("not_found", 404)
         return json.loads(json.dumps(self.connections[connection_id]))
+
+    def create_connection(self, payload):
+        # Only that a connection was created is recorded: like Fabric, the fake never
+        # returns the credentials it was given.
+        self.created_payloads = getattr(self, "created_payloads", [])
+        self.created_payloads.append(payload)
+        self.writes.append(("create_connection", payload.get("displayName")))
+        self._maybe_fail("create_connection")
+        if any(
+            c.get("displayName") == payload.get("displayName")
+            for c in self.connections.values()
+        ):
+            raise FabricOperationError(
+                "conflict", "DuplicateConnectionName: the name is in use", 409
+            )
+        cid = str(uuid.uuid4())
+        details = payload["connectionDetails"]
+        record = {
+            "id": cid,
+            "displayName": payload["displayName"],
+            "connectivityType": payload["connectivityType"],
+            "connectionDetails": {
+                "type": details["type"],
+                "path": ";".join(p["value"] for p in details["parameters"]),
+            },
+            "credentialDetails": {
+                "credentialType": payload["credentialDetails"]["credentials"][
+                    "credentialType"
+                ]
+            },
+        }
+        if payload.get("gatewayId"):
+            record["gatewayId"] = payload["gatewayId"]
+        self.connections[cid] = record
+        return json.loads(json.dumps(record))
+
+    def delete_connection(self, connection_id):
+        self.writes.append(("delete_connection", connection_id))
+        self._maybe_fail("delete_connection")
+        self.connections.pop(connection_id, None)
+
+    def supported_credential_types(self, connection_type):
+        return getattr(self, "credential_types", {}).get(connection_type)
+
+    def list_gateways(self):
+        return list(getattr(self, "gateways", []))
 
     def list_lakehouse_tables(self, workspace_id, lakehouse_id):
         return sorted(self.lakehouse_tables.get((workspace_id, lakehouse_id), set()))
