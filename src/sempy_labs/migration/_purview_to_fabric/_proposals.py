@@ -1334,7 +1334,17 @@ def resolve_review_request(session: Any, comment_id: str) -> Dict[str, Any]:
 # Asking a person to decide, or to review a choice (FR-44)
 # ---------------------------------------------------------------------------
 ASK_MODES = ("decide", "review", "run")
-ASK_ACTIONS = ("decided", "confirmed", "withdrawn", "ran", "done")
+ASK_ACTIONS = (
+    "decided",
+    "confirmed",
+    "withdrawn",
+    "ran",
+    "done",
+    "sent_back",
+    "declined",
+)
+# Hand off (run mode): who decides what is still open before the run.
+HANDOFF_DECIDE = ("me", "them")
 
 
 def ask_person(
@@ -1347,6 +1357,9 @@ def ask_person(
     label: Optional[str] = None,
     value: Any = None,
     value_label: Optional[str] = None,
+    due: Optional[str] = None,
+    decide: Optional[str] = None,
+    extra: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """Ask a person to make one decision, or to review the asker's choice.
 
@@ -1375,6 +1388,13 @@ def ask_person(
         What the decision is about, in words.
     value, value_label : default=None
         The asker's choice (``review``), as recorded and in words.
+    due : str, default=None
+        When the asker needs it by (an ISO date), shown to both.
+    decide : str, default=None
+        A hand off (``run``) with open decisions: ``me`` (the asker decides them
+        first, then the person runs) or ``them`` (the person decides and runs).
+    extra : dict, default=None
+        More fields recorded on the request (for example what it returns).
 
     Returns
     -------
@@ -1394,6 +1414,9 @@ def ask_person(
     op_ids = [str(o) for o in op_ids or []]
     if mode == "run" and not op_ids:
         raise ValueError("Say which operations to run.")
+    if decide is not None and decide not in HANDOFF_DECIDE:
+        raise ValueError(f"decide must be one of {', '.join(HANDOFF_DECIDE)}.")
+    due = str(due).strip()[:10] if due else None
     plan = None
     if op_ids:
         plan = session.assign(
@@ -1435,6 +1458,9 @@ def ask_person(
             "note": bool((note or "").strip()),
             # What to run (the operations are only kept for a run).
             **({"op_ids": op_ids} if mode == "run" else {}),
+            **({"due": due} if due else {}),
+            **({"decide": decide} if decide and mode == "run" else {}),
+            **(extra or {}),
         },
         save=False,
     )
@@ -1480,11 +1506,13 @@ def resolve_ask(
     value_label: Optional[str] = None,
     save: bool = True,
     outcomes: Optional[Dict[str, int]] = None,
+    note: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Record that a delegated decision was answered: ``decided`` (a value was
     applied), ``confirmed`` (the asker's choice was accepted), ``ran`` (the asked
     operations were run; ``outcomes`` counts them by outcome), ``done`` (the person
-    asked marked it done) or ``withdrawn``."""
+    asked marked it done), ``withdrawn``, or, for a hand off, ``sent_back`` or
+    ``declined`` (see :func:`return_ask`; ``note`` says why)."""
 
     if action not in ASK_ACTIONS:
         raise ValueError(f"action must be one of {', '.join(ASK_ACTIONS)}.")
@@ -1511,6 +1539,7 @@ def resolve_ask(
             or (ask.get("value_label") if action == "confirmed" else None),
             "provenance": session.provenance,
             **({"outcomes": outcomes} if outcomes else {}),
+            **({"note": redact_text(note.strip())[0]} if (note or "").strip() else {}),
         },
     )
     session._event(
@@ -1525,6 +1554,161 @@ def resolve_ask(
     if save:
         _save(session, "The answer")
     return record
+
+
+def _assignee(
+    session: Any, assignee: Dict[str, Any]
+) -> Tuple[str, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """``(name, principal, recorded identity)`` of whom a request is for."""
+
+    principal = assignee.get("principal") or None
+    actor = assignee.get("actor") or (principal_label(principal) if principal else None)
+    if not actor:
+        raise ValueError("Say who is asked.")
+    identity = None
+    if principal:
+        identity = {
+            k: principal.get(k)
+            for k in ("tenant_id", "object_id", "type", "name", "upn")
+        }
+        identity["tenant_id"] = identity.get("tenant_id") or (
+            session.connection or {}
+        ).get("tenant_id")
+    return actor, principal, identity
+
+
+def _open_ask(session: Any, comment_id: str) -> Dict[str, Any]:
+    record = _refresh(session).get("comments", comment_id)
+    if record is None or not record.get("ask"):
+        raise ValueError(f"No request {comment_id!r}.")
+    if record.get("resolved_by"):
+        raise ValueError("That request is already closed.")
+    return record
+
+
+def reassign_ask(
+    session: Any,
+    comment_id: str,
+    assignee: Dict[str, Any],
+    note: Optional[str] = None,
+) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """Give an open request to someone else: its operations are assigned to them
+    (an ordinary assignment: no access, no approval) and the request records who had
+    it. Returns the request and the plan after the assignment (None without
+    operations)."""
+
+    record = _open_ask(session, comment_id)
+    actor, principal, identity = _assignee(session, assignee)
+    ask = record["ask"]
+    op_ids = list(ask.get("op_ids") or [])
+    plan = None
+    if op_ids:
+        plan = session.assign(
+            op_ids,
+            actor=actor if principal is None else None,
+            principal=principal,
+            reason=note,
+        )
+    before = (ask.get("assignee") or {}).get("actor")
+    record = session.state.update(
+        "comments",
+        comment_id,
+        ask=dict(
+            ask,
+            assignee={"actor": actor, "principal": identity},
+            reassigned=list(ask.get("reassigned") or [])
+            + [{"from": before, "at": contract.utc_now()}],
+        ),
+    )
+    session._event(
+        "delegation_reassigned",
+        {"comment_id": comment_id, "from": before, "to": actor},
+    )
+    _save(session, "The request")
+    return record, plan
+
+
+def return_ask(
+    session: Any,
+    comment_id: str,
+    action: str,
+    note: Optional[str] = None,
+    op_ids: Optional[Iterable[str]] = None,
+) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """The person a hand off was given to sends it back (``sent_back``, optionally
+    naming the changes) or declines it (``declined``, with a reason).
+
+    The hand off is closed with the note, and what was not applied (or the named
+    changes) goes back to the person who handed it off: assigned to them, under
+    their Asked of you. Returns the new request back and the plan after it."""
+
+    if action not in ("sent_back", "declined"):
+        raise ValueError("action must be sent_back or declined.")
+    record = _open_ask(session, comment_id)
+    ask = record["ask"]
+    if ask.get("mode") != "run":
+        raise ValueError("Only a hand off to run can be sent back or declined.")
+    if action == "declined" and not (note or "").strip():
+        raise ValueError("Say why you decline it.")
+    state = session.state
+    asked = list(ask.get("op_ids") or [])
+    left = [
+        o
+        for o in asked
+        if (state.get("tasks", o) or {}).get("status") != contract.APPLIED
+    ]
+    wanted = {str(o) for o in op_ids or []}
+    back = [o for o in left if o in wanted] if wanted else left
+    resolve_ask(session, comment_id, action, save=False, note=note)
+    author = record.get("author_identity") or {}
+    principal = (
+        {
+            "object_id": author.get("object_id"),
+            "tenant_id": author.get("tenant_id"),
+            "type": "User",
+            "name": record.get("author"),
+        }
+        if author.get("object_id")
+        else None
+    )
+    by, _ = _author(session)
+    verb = "sent back" if action == "sent_back" else "declined"
+    new, plan = ask_person(
+        session,
+        record["subject"],
+        {"actor": record.get("author") or "Someone", "principal": principal},
+        mode="decide",
+        note=(note or "").strip() or None,
+        op_ids=back,
+        label=f"{by or 'Someone'} {verb} {ask.get('label') or 'your hand off'}",
+        extra={
+            "op_ids": back,
+            "returned": {"action": action, "from": comment_id, "by": by},
+        },
+    )
+    return new, plan
+
+
+def migration_owner(state: contract.MigrationState) -> Dict[str, Any]:
+    """Who runs the migration: recorded when it was created, else (older state) the
+    creator's name."""
+
+    migration = state.migration or {}
+    owner = dict(migration.get("owner") or {})
+    owner["actor"] = owner.get("actor") or migration.get("created_by")
+    return owner
+
+
+def is_owner(state: contract.MigrationState, identity: Dict[str, Any]) -> bool:
+    owner = migration_owner(state)
+    if owner.get("object_id") and identity.get("object_id"):
+        return assignment_matches(
+            {"actor": owner.get("actor"), "principal": owner}, identity
+        )
+    return (
+        bool(owner.get("actor"))
+        and str(owner["actor"]).lower() == str(identity.get("name") or "").lower()
+    )
 
 
 def comment_view(comment: Dict[str, Any]) -> Dict[str, Any]:

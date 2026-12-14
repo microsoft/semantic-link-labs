@@ -1,4 +1,5 @@
-// Ren was asked to decide the Finance connection Adi left open, then approve and run it.
+// Ren was handed the Finance work with its connection still open: he decides first (a
+// temporary step in run mode), then approves and runs it from Your requests.
 const live = require("./live.js");
 (async () => {
   const t = await live();
@@ -6,10 +7,11 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
-  await click($('[data-step="run"]'));
-  for (let i = 0; i < 10 && !$('[data-testid="run-asked"]'); i++) await settle();
-  out(/2 still needs? your decision \(connection/.test(text('[data-testid="run-asked"]')), "Run says what is left for Ren: " + text('[data-testid="run-asked"]').trim().slice(0, 160));
-  await click($('[data-testid="run-asked-decide"]'));
+  for (let i = 0; i < 10 && !$('[data-testid="your-requests"]'); i++) await settle();
+  out(/2 still need a decision \(connection/.test(text('[data-testid="req-step-decide"]')), "Your requests says what is left for Ren: " + text('[data-testid="req-step-decide"]').trim().slice(0, 160));
+  await click($('[data-testid="req-decide"]'));
+  const steps = $$("[data-rail] [data-step]").map((b) => b.dataset.step);
+  out(steps.includes("plan") && steps.length === 3, "Decide first adds a step to the run-mode rail: " + steps.join(", "));
   for (let i = 0; i < 10 && !$("[data-wl-apply]"); i++) await settle();
   out(!!$('[data-testid="wl-assigned-tier"]'), "the Worklist leads with what is assigned to Ren");
   const card = text('[data-testid="wl-card"]');
@@ -21,8 +23,8 @@ const live = require("./live.js");
   if (apply.dataset.rec === undefined && field && fin) await type(field, fin.id);
   await click($("[data-wl-apply]"));
   for (let i = 0; i < 10 && !$("[data-ask-approve]:not([disabled])"); i++) await settle();
-  await click($('[data-step="run"]'));
-  out(/Approve these 2/.test(text('[data-testid="run-asked"]')), "after Apply, Run offers: " + text('[data-testid="run-asked"] [data-ask-approve]'));
+  await click($('[data-step="requests"]'));
+  out(/Approve 2/.test(text('[data-testid="req-approve"]')), "after Apply, Your requests offers: " + text('[data-testid="req-approve"]'));
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
 })().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });

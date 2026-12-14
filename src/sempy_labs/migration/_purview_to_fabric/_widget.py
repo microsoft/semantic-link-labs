@@ -1658,6 +1658,48 @@ _WIDGET_CSS += r"""
 .slls-p2f .p2f-act-oc { display:flex; align-items:center; justify-content:flex-end; gap:8px; white-space:nowrap; }
 .slls-p2f .p2f-act-more { display:flex; align-items:center; gap:12px; justify-content:center; padding:12px 0 0; }
 .slls-p2f .p2f-act-end { text-align:center; margin:12px 0 0; }
+/* Hand off (FR-44): the hand off form, progress of what was handed off, and the receiver's Your requests. */
+.slls-p2f .gl-askmodal:has(.p2f-handform) { width:min(680px, 94vw); max-height:84vh; overflow:auto; margin-top:8vh; }
+.slls-p2f .p2f-handwss { list-style:none; margin:4px 0 0; padding:0; border:1px solid var(--ui-border); border-radius:10px; }
+.slls-p2f .p2f-handws { display:flex; align-items:center; gap:12px; padding:10px 12px; border-bottom:1px solid var(--ui-border); }
+.slls-p2f .p2f-handws:last-child { border-bottom:0; }
+.slls-p2f .p2f-handws .tx { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
+.slls-p2f .p2f-handws .tx span { font-size:12.5px; overflow-wrap:anywhere; }
+.slls-p2f .p2f-handdec { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.slls-p2f .p2f-handdec .k { font-size:13px; font-weight:600; }
+.slls-p2f .p2f-handrow { display:grid; grid-template-columns:minmax(0,1fr) 180px; gap:12px; align-items:start; }
+@container p2f (max-width: 620px) { .slls-p2f .p2f-handrow { grid-template-columns:minmax(0,1fr); } }
+.slls-p2f .p2f-handprog { height:6px; border-radius:999px; background:var(--ui-bg-secondary); overflow:hidden; margin:6px 0 2px; max-width:320px; }
+.slls-p2f .p2f-handprog span { display:block; height:100%; background:var(--ui-c-ready-bar, var(--ui-accent)); border-radius:inherit; transition:width .3s ease; }
+@media (prefers-reduced-motion: reduce) { .slls-p2f .p2f-handprog span { transition:none; } }
+.slls-p2f .p2f-rail-full { padding:8px 10px 0; font-size:12.5px; }
+.slls-p2f .p2f-fullwarn { display:flex; flex-wrap:wrap; align-items:center; gap:8px; max-width:640px; }
+.slls-p2f .p2f-reqhead { display:flex; align-items:flex-start; gap:12px; }
+.slls-p2f .p2f-reqhead .tx { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1; }
+.slls-p2f .p2f-reqkinds { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+.slls-p2f .p2f-reqsteps { list-style:none; margin:12px 0 0; padding:0; display:flex; flex-direction:column; gap:8px; }
+.slls-p2f .p2f-reqstep { display:grid; grid-template-columns:28px minmax(0,1fr) auto; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--ui-border); border-radius:10px; }
+.slls-p2f .p2f-reqstep > b { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:999px; background:var(--ui-bg-secondary); font-size:13px; }
+.slls-p2f .p2f-reqstep .tx { display:flex; flex-direction:column; gap:2px; min-width:0; }
+@container p2f (max-width: 620px) { .slls-p2f .p2f-reqstep { grid-template-columns:28px minmax(0,1fr); } .slls-p2f .p2f-reqstep > button { grid-column:2; justify-self:start; } }
+.slls-p2f .p2f-reqres { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:12px; }
+.slls-p2f .p2f-reqres .k, .slls-p2f .p2f-reqinsp .k { font-size:12px; font-weight:600; color:var(--ui-text-secondary); margin-right:4px; }
+.slls-p2f .p2f-reqacts { display:flex; gap:8px; flex-wrap:wrap; }
+.slls-p2f .p2f-reqform { display:flex; flex-direction:column; gap:8px; padding:12px; margin:0 0 12px; border:1px solid var(--ui-border); border-radius:10px; background:var(--ui-bg-secondary); }
+.slls-p2f .p2f-reqchgs { list-style:none; margin:0; padding:0; }
+.slls-p2f .p2f-reqdones { list-style:none; margin:0; padding:0; }
+.slls-p2f .p2f-reqdone { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--ui-border); }
+.slls-p2f .p2f-reqdone:first-child { border-top:0; }
+.slls-p2f .p2f-reqdone .tx { flex:1; min-width:0; display:flex; flex-direction:column; }
+.slls-p2f .p2f-reqdone .p2f-reqres { margin-top:0; }
+.slls-p2f .p2f-reqchg { display:grid; grid-template-columns:auto auto minmax(0,1.4fr) minmax(0,1fr) minmax(0,auto) auto; align-items:center; gap:10px; padding:8px 4px; border-bottom:1px solid var(--ui-border); }
+.slls-p2f .p2f-reqchg:not(:has(.p2f-xchk)) { grid-template-columns:auto minmax(0,1.4fr) minmax(0,1fr) minmax(0,auto) auto; }
+.slls-p2f .p2f-reqchg:last-child { border-bottom:0; }
+.slls-p2f .p2f-reqchg.on { background:var(--ui-bg-secondary); }
+.slls-p2f .p2f-reqchg .nm { text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.slls-p2f .p2f-reqchg .p2f-xdest, .slls-p2f .p2f-reqchg .gl-by { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; font-size:12.5px; }
+.slls-p2f .p2f-reqinsp { grid-column:1 / -1; display:flex; flex-direction:column; gap:4px; padding:8px 12px; margin:4px 0 0; border-left:3px solid var(--ui-accent); font-size:13px; }
+@container p2f (max-width: 760px) { .slls-p2f .p2f-reqchg, .slls-p2f .p2f-reqchg:not(:has(.p2f-xchk)) { grid-template-columns:auto minmax(0,1fr) auto; } .slls-p2f .p2f-reqchg .p2f-xdest, .slls-p2f .p2f-reqchg .gl-by { display:none; } }
 @media (max-width: 900px) { .slls-p2f .p2f-act { grid-template-columns:28px minmax(0,1fr) auto; } .slls-p2f .p2f-act-meta { grid-column:2; grid-row:2; flex-direction:row; gap:8px; align-items:center; justify-content:flex-start; text-align:left; } .slls-p2f .p2f-act-oc { grid-column:3; grid-row:1 / span 2; } }
 """
 
@@ -2308,7 +2350,7 @@ function render({ model, el }) {
         // Open asks addressed to me; what others answered and what I wait on is activity.
         const askLinesOf = (ak) => askOpenLines(ak) + askActivityLines(ak);
         const askOpenLines = (ak) => (ak.run_for_me ? `<div class="gl-homeask" data-testid="home-run-asked">${I.play}<span><b>${esc(num(ak.run_for_me))} change${ak.run_for_me === 1 ? " was" : "s were"} handed to you to run</b> (asked by ${esc((ak.run_from || []).join(", ") || "a colleague")}).</span><button class="slls-p2f-btn primary" data-home-go="execute">Open Run</button></div>` : "") + (ak.for_me ? `<div class="gl-homeask" data-testid="home-asked">${I.users}<span><b>${esc(num(ak.for_me))} decision${ak.for_me === 1 ? " was" : "s were"} assigned to you</b> by ${esc((ak.from || []).join(", ") || "a colleague")}.</span><button class="slls-p2f-btn primary" data-home-go="decide" data-ask-open>Open them</button></div>` : "");
-        const askActivityLines = (ak) => (ak.answered || []).map((a) => `<div class="gl-homeask" data-testid="home-answered">${ava(a.answer.by, "sm")}<span>${esc(answerText(a))} <span class="slls-p2f-muted">\u00b7 ${esc(ago(a.answer.at))}</span></span></div>`).join("")
+        const askActivityLines = (ak) => (hfData().waiting ? `<div class="gl-homeask" data-testid="home-handed">${I.play}<span><b>${esc(num(hfData().waiting))} handed-off change${hfData().waiting === 1 ? "" : "s"} waiting</b> on ${esc((hfData().waiting_people || []).join(", ") || "someone")} to run.</span><button class="slls-p2f-btn" data-step="requests">See progress</button></div>` : "") + (ak.answered || []).map((a) => `<div class="gl-homeask" data-testid="home-answered">${ava(a.answer.by, "sm")}<span>${esc(answerText(a))} <span class="slls-p2f-muted">\u00b7 ${esc(ago(a.answer.at))}</span></span></div>`).join("")
             + (ak.waiting || []).map((a) => `<div class="gl-homeask">${ava(a.to, "sm")}<span>Waiting on ${esc(a.to)}: \u201c${esc(a.label || "a decision")}\u201d <span class="slls-p2f-muted">\u00b7 asked ${esc(ago(a.at))}</span></span></div>`).join("");
         if (ok && h.partial) {
             if (s.kernelHeard && h.plan_state === "stale") requestSavedPlan();
@@ -2667,7 +2709,7 @@ function render({ model, el }) {
         if (needs.length) html += `<ul class="p2f-ineeds">${needs.map((x) => `<li>${I.info || ""}<span>${esc(x)}</span></li>`).join("")}</ul>`;
         if ((op.irreversible || []).length) html += `<ul class="p2f-ineeds warn">${op.irreversible.map((x) => `<li>${I.alert || ""}<span>${esc(x)}</span></li>`).join("")}</ul>`;
         if (op.requires) html += `<p class="p2f-fine">Needs: ${esc(op.requires)}</p>`;
-        html += `<div class="p2f-iacts"><button class="slls-p2f-btn" data-ask-op="${esc(op.op_id)}" data-testid="detail-ask">${I.users}<span>${op.status === "needs_decision" ? "Ask someone\u2026" : "Ask someone to review\u2026"}</span></button>${op.run_blocked && ["run", "decide", "waits"].includes(op.run_blocked.need) && ["blocked", "needs_decision"].includes(op.status) ? ` <button class="slls-p2f-btn" data-ask-run-op="${esc(op.op_id)}" data-testid="detail-ask-run">${I.play}<span>Ask someone to run\u2026</span></button>` : ""}</div>`;
+        html += `<div class="p2f-iacts"><button class="slls-p2f-btn" data-ask-op="${esc(op.op_id)}" data-testid="detail-ask">${I.users}<span>${op.status === "needs_decision" ? "Ask someone\u2026" : "Ask someone to review\u2026"}</span></button>${op.run_blocked && ["run", "decide", "waits"].includes(op.run_blocked.need) && ["blocked", "needs_decision"].includes(op.status) ? ` <button class="slls-p2f-btn" data-ask-run-op="${esc(op.op_id)}" data-testid="detail-ask-run">${I.play}<span>Hand off to run\u2026</span></button>` : op.outcome !== "applied" && !op.handed && !["deferred", "excluded"].includes(op.status) ? ` <button class="slls-p2f-btn" data-hand-op="${esc(op.op_id)}" data-testid="detail-hand">${I.play}<span>Hand off to run\u2026</span></button>` : ""}${op.handed ? ` <span class="ui-chip" data-tone="info" data-testid="detail-handed">Handed to ${esc(op.handed)}</span>` : ""}</div>`;
         return html;
     }
     // Workspace, lakehouse and connection are chosen by name (SLL search-select, mounted
@@ -3665,10 +3707,10 @@ function render({ model, el }) {
     const timeTag = (iso) => iso ? `<time datetime="${esc(iso)}" title="${esc(iso)}">${esc(when(iso))}</time>` : "";
     const initials = (name) => (String(name || "").split(" (")[0].replace(/^([^\s@]+)@\S+$/, "$1").replace(/[@._-]/g, " ").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
     const ava = (name, cls) => `<span class="gl-ava ${cls || ""}" aria-hidden="true">${esc(initials(name))}</span>`;
-    const ASK_DONE = { confirmed: "confirmed", decided: "decided", withdrawn: "withdrew", ran: "ran", done: "marked done" };
+    const ASK_DONE = { confirmed: "confirmed", decided: "decided", withdrawn: "withdrew", ran: "ran", done: "marked done", sent_back: "sent back", declined: "declined" };
     const ranCount = (a) => Object.entries(a.answer.outcomes || {}).reduce((n, [k, v]) => n + (k === "still open" ? 0 : v), 0);
     const answerText = (a) => a.answer.action === "ran" ? `${a.answer.by} ran ${num(ranCount(a))} change${ranCount(a) === 1 ? "" : "s"}${((a.label || "").match(/ in .+$/) || [""])[0]}: ${a.answer.value_label || "done"}`
-        : `${a.answer.by} ${ASK_DONE[a.answer.action] || a.answer.action} \u201c${a.label || "a decision"}\u201d${a.answer.value_label ? ` \u2192 ${a.answer.value_label}` : ""}`;
+        : `${a.answer.by} ${ASK_DONE[a.answer.action] || a.answer.action} \u201c${a.label || "a decision"}\u201d${a.answer.value_label ? ` \u2192 ${a.answer.value_label}` : ""}${a.answer.note ? `: ${a.answer.note}` : ""}`;
     function destLabel(v) {
         const part = (x) => x ? (x.name || (x.new || {}).name || "") : "";
         return [part((v || {}).workspace), part((v || {}).lakehouse)].filter(Boolean).join(" \u203a ");
@@ -3730,6 +3772,7 @@ function render({ model, el }) {
     // One form for every way of asking: a Worklist card, a destination already chosen
     // (Where it goes) or one operation (its details). Decided work can only be reviewed.
     function askFormBody(target) {
+        if (target.run && typeof handFormBody === "function") return handFormBody(target);
         const a = s.ask || {};
         const people = (model.get("tasks") || {}).people || [];
         const choice = target.choice;
@@ -4550,7 +4593,7 @@ function render({ model, el }) {
         const shown = isId ? (b.name || "Purview item") : shortName(o.name);
         const name = b.op ? `<button class="slls-p2f-link nm" data-detail="${esc(b.op)}" title="Open the details${isId ? ` (ID ${esc(o.name)})` : ""}">${esc(shown)}</button>` : `<span class="nm" title="${isId ? esc(o.name) : ""}">${esc(shown)}</span>`;
         const curs = o.cur || [];
-        const cur = ch ? `<span class="gl-tag gl-kind" title="${esc(o.type || "")}">${esc(KIND_LABEL[o.kind] || label(o.kind || ""))}</span><span class="gl-by">${decisionChip(o)}</span>` : curs.slice(0, 2).map(([c, out, n, first]) => curValue(c, out, n, first)).join("") + (curs.length > 2 ? `<span class="gl-omore" title="${esc(curs.slice(2).map(([c]) => CUR_LABEL[c] || label(c)).join(", "))}">+${curs.length - 2}</span>` : "");
+        const cur = ch ? `<span class="gl-tag gl-kind" title="${esc(o.type || "")}">${esc(KIND_LABEL[o.kind] || label(o.kind || ""))}</span><span class="gl-by">${decisionChip(o)}${o.handed ? ` <span class="ui-chip" data-tone="info" title="Handed off to run" data-testid="x-handed">Handed to ${esc(o.handed)}</span>` : ""}</span>` : curs.slice(0, 2).map(([c, out, n, first]) => curValue(c, out, n, first)).join("") + (curs.length > 2 ? `<span class="gl-omore" title="${esc(curs.slice(2).map(([c]) => CUR_LABEL[c] || label(c)).join(", "))}">+${curs.length - 2}</span>` : "");
         const sub = ch ? (o.source || "") : [o.source, o.kind].filter(Boolean).join(" \u00b7 ") || o.type || "";
         const where = (b.where || []).length ? b.where.map((w) => `${w.n}${w.new ? " (planned)" : ""}`).join(" \u203a ") : (b.type || "");
         const oc = b.outcome || STATUS_OUTCOME[b.status];
@@ -4935,7 +4978,7 @@ function render({ model, el }) {
         }).join("")}</div>`;
         const writersCard = blockedN ? `<div class="p2f-writers" data-testid="run-need-writer">${I.users}<div class="tx"><b>${esc(num(blockedN))} change${blockedN === 1 ? "" : "s"} in ${esc(num(blockedGroups.length))} workspace${blockedGroups.length === 1 ? "" : "s"} need someone with write</b><span class="slls-p2f-muted">They are not in what you approve. Hand them to someone who can write there; they approve and run them under their own identity.</span></div>${typeof handoffWritersBtn === "function" ? handoffWritersBtn() : `<button class="slls-p2f-btn" data-run-writers>Who can write there</button>`}</div>` : "";
         const approveBar = `<div class="slls-p2f-card p2f-apcard" data-testid="run-approve"><div class="p2f-apnum"><b>${esc(num(toApprove))}</b><span>change${toApprove === 1 ? " is" : "s are"} ready to approve${approved ? ` \u00b7 ${esc(num(approved))} approved` : ""}</span></div>
-            <div class="p2f-apacts"><button class="slls-p2f-btn primary" data-approve data-testid="approve-ready" ${toApprove && !running ? busyAttr() : "disabled"}>${I.check}<span>Approve all ${esc(num(toApprove))}</span></button><button class="slls-p2f-btn" data-run-choose ${ready ? "" : "disabled"}>Choose individual changes</button>${approved ? `<button class="slls-p2f-btn" data-run-tab="run" data-testid="run-next">Next: run ${esc(num(approved))} approved \u2192</button>` : ""}</div>
+            <div class="p2f-apacts"><button class="slls-p2f-btn primary" data-approve data-testid="approve-ready" ${toApprove && !running ? busyAttr() : "disabled"}>${I.check}<span>Approve all ${esc(num(toApprove))}</span></button><button class="slls-p2f-btn" data-run-choose ${ready ? "" : "disabled"}>Choose individual changes</button><button class="slls-p2f-btn" data-hand-ready data-testid="run-hand-ready" ${toApprove && !running ? "" : "disabled"}>${I.play}<span>Hand off\u2026</span></button>${approved ? `<button class="slls-p2f-btn" data-run-tab="run" data-testid="run-next">Next: run ${esc(num(approved))} approved \u2192</button>` : ""}</div>
             ${qLeft ? `<p class="p2f-fine"><button class="slls-p2f-link" data-plan-questions data-testid="run-open-questions">${esc(num(qLeft))} decision${qLeft === 1 ? "" : "s"} still open</button> (their ${esc(num(qLeftChanges))} change${qLeftChanges === 1 ? "" : "s"} aren't included) \u2192 Plan</p>` : ""}${byKind}
             <p class="p2f-fine">Approval is yours and exact. A later change to a source, destination or plan entry voids it; nothing is written until you run it.</p>${polApproveDialog()}</div>`;
         const approvePanel = sourceCards + writersCard + approveBar + handoffHtml() + chooseCard;
@@ -5009,6 +5052,153 @@ function render({ model, el }) {
         }).join("");
         return `<div data-testid="run-guided">${card(I.guided, "Manual tasks", `<p class="slls-p2f-hint">Do the setup outside this tool, then check it off here. Confirming records your acknowledgement only; it creates no Fabric resources and runs no migration changes.</p>${confirm}${chips}${pager("manual", true, "Search manual tasks")}<ul class="p2f-mlist">${items || `<li class="p2f-mempty">${K.empty("check", show === "mine" ? "Nothing assigned to you" : show === "done" ? "Nothing done yet" : "Nothing left to do", "Change the filter to see the other tasks.")}</li>`}</ul>${pagerFoot("manual")}`, `<button class="slls-p2f-btn" data-home-go="decide" data-home-queue="needs" data-home-kind="guided_landing" data-testid="run-guided-open">Open in Plan</button>`)}</div>`;
     }
+    // ---------------------------------------------------------------- Hand off (FR-44, AC-44.12, AC-45.7, AC-46.6)
+    // Proactive: any selection, destination or change can be handed to someone to
+    // approve and run under their own identity. It is not access control: Fabric still
+    // checks their permissions, and nothing is sent (Copy instructions).
+    const hfData = () => (model.get("tasks") || {}).handoff || {};
+    const HAND_ICON = () => I.play;
+    function handoffSelBtn() { return `<button class="slls-p2f-btn" data-x-hand data-testid="x-hand">${HAND_ICON()}<span>Hand off to run\u2026</span></button>`; }
+    function handoffDestBtn(c) {
+        if (!c || c.nowhere || c.manual || !c.path || !c.changes) return "";
+        return `<button class="slls-p2f-btn" data-hand-dest="${esc(c.path)}" data-n="${esc(c.changes)}" data-label="${esc(c.name || c.path)}" data-testid="x-hand-dest">${HAND_ICON()}<span>Hand off\u2026</span></button>`;
+    }
+    function handoffWritersBtn() { return `<button class="slls-p2f-btn primary" data-hand-blocked data-testid="run-hand-off">${HAND_ICON()}<span>Hand off\u2026</span></button><button class="slls-p2f-link" data-run-writers>Who can write there</button>`; }
+    function handedWaiting() { const h = hfData(); return h.waiting ? { count: h.waiting, who: (h.waiting_people || []).join(", ") || "someone" } : null; }
+    function openHand(payload, info) {
+        const key = JSON.stringify(payload);
+        s.askFor = null; s.ask = { mode: "run", decide: "them" };
+        s.askTarget = Object.assign({ run: true, decide: false, payload, key, n: 0 }, info || {});
+        dispatch("handoff_suggest", Object.assign({ key }, payload));
+        draw();
+        const i = root.querySelector('[data-ask-field="person"]'); if (i) i.focus();
+    }
+    function notebookLink() {
+        try { if (window.top && window.top.location && window.top.location.href && window.top.location.href !== "about:blank") return window.top.location.href; } catch (e) { /* another origin */ }
+        try { if (document.referrer) return document.referrer; } catch (e) { /* none */ }
+        return "";
+    }
+    function launchLines() {
+        const c = model.get("connection") || {};
+        const f = Object.assign({}, s.form, model.get("form") || {});
+        const acct = c.purview_account || f.purview_account || "<purview account>";
+        const lh = c.lakehouse_name || f.lakehouse_name || "";
+        const mid = c.migration_id || f.migration_id || "";
+        const args = [`"${acct}"`].concat(lh ? [`lakehouse="${lh}"`] : []).concat(mid ? [`migration_id="${mid}"`] : []).concat(['mode="requests"']);
+        return `from sempy_labs.migration import purview_to_fabric\npurview_to_fabric(${args.join(", ")})`;
+    }
+    function handInstructions(who, n, ws, note, due, by) {
+        const link = notebookLink();
+        const first = who ? String(who).split(" (")[0].split("@")[0] : "";
+        return [
+            `${first ? `Hi ${first}, ` : ""}${by ? `${by} handed` : "I handed"} you ${num(n)} change${n === 1 ? "" : "s"} to approve and run in the Purview to Fabric migration${ws ? ` (${ws})` : ""}.`,
+            due ? `Needed by: ${due}.` : "",
+            note ? `Note: ${note}` : "",
+            "",
+            link ? `Open the notebook: ${link}` : "Open the migration notebook.",
+            "In a new cell, run:",
+            launchLines(),
+            "",
+            "You approve and run them under your own identity; Fabric checks your permissions. Nothing was sent by the tool.",
+        ].filter((x, i, all) => x !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
+    }
+    function handFormBody(target) {
+        const a = s.ask || {};
+        const h = hfData();
+        const sug = h.suggest && h.suggest.key === target.key ? h.suggest : null;
+        const groups = sug ? sug.groups || [] : [];
+        const n = sug ? sug.total : target.n || 0;
+        const open = sug ? sug.open || 0 : 0;
+        const writers = new Set(groups.flatMap((g) => g.writers || []));
+        const people = (model.get("tasks") || {}).people || [];
+        const pnote = (p) => [writers.has(p.value) ? "can write there" : "", p.role || ""].filter(Boolean).join(" \u00b7 ");
+        const gRows = groups.map((g) => {
+            const who = g.writers_known ? (g.writers.length ? `Can write: ${g.writers.slice(0, 3).join(", ")}${g.writers.length > 3 ? ` +${num(g.writers.length - 3)}` : ""}` : "Nobody listed can write there") : g.workspace_id === "tenant" ? "Needs a Fabric administrator" : "Who can write is unknown";
+            const use = g.suggested ? `<button type="button" class="slls-p2f-link" data-hand-use="${esc(g.suggested)}" data-testid="hand-use">Suggest ${esc(String(g.suggested).split(" (")[0])}</button>` : "";
+            return `<li class="p2f-handws" data-testid="hand-ws"><div class="tx"><b>${esc(g.workspace || "A workspace")}</b><span class="slls-p2f-muted">${esc(num(g.count))} change${g.count === 1 ? "" : "s"}${g.open ? ` \u00b7 ${esc(num(g.open))} need${g.open === 1 ? "s" : ""} a decision` : ""} \u00b7 ${esc(who)}${g.owner_hint ? ` \u00b7 Purview owner: ${esc(g.owner_hint)}` : ""}</span></div>${use}</li>`;
+        }).join("");
+        const loading = !sug ? `<div class="slls-p2f-muted" data-testid="hand-loading">${K.skeleton ? K.skeleton(1) : "Reading who can write there\u2026"}</div>` : !n ? `<div class="slls-p2f-note warn" data-testid="hand-none">Nothing here can be handed off: it is applied or already handed to someone.</div>` : "";
+        const decide = a.decide === "me" ? "me" : "them";
+        const decideSeg = open ? `<div class="p2f-handdec"><span class="k">${esc(num(open))} still need${open === 1 ? "s" : ""} a decision</span><div class="gl-seg" role="radiogroup" aria-label="Who decides first"><button type="button" role="radio" aria-checked="${decide === "me"}" class="${decide === "me" ? "on" : ""}" data-ask-decide="me" data-testid="hand-decide-me">I decide first, they run</button><button type="button" role="radio" aria-checked="${decide === "them"}" class="${decide === "them" ? "on" : ""}" data-ask-decide="them" data-testid="hand-decide-them">They decide and run</button></div></div>` : "";
+        const suggested = groups.filter((g) => g.suggested);
+        const bulk = groups.length > 1 && suggested.length ? `<button type="button" class="slls-p2f-btn" data-hand-bulk data-testid="hand-bulk" ${busyAttr()}>Hand off each workspace to its suggested owner</button>` : "";
+        return `<div class="gl-askform p2f-handform" data-testid="hand-form" role="group" aria-label="Hand off to run">
+            <div class="gl-askform-h">${HAND_ICON()}<b>${esc(target.title || "Hand off to run")}</b></div>
+            <p class="slls-p2f-muted">They approve and run ${n ? `these ${esc(num(n))} change${n === 1 ? "" : "s"}` : "these changes"} under their own identity. They leave your approval list until they run them, send them back or decline.</p>
+            ${loading}${gRows ? `<ul class="p2f-handwss" data-testid="hand-groups">${gRows}</ul>` : ""}
+            <label class="gl-field"><span>Who</span><input class="slls-p2f-input" data-ask-field="person" list="slls-p2f-hand-people" placeholder="A name or email from the migration workspace" aria-label="Who runs them" autocomplete="off" value="${esc(a.person || "")}"></label><datalist id="slls-p2f-hand-people">${people.map((p) => `<option value="${esc(p.value)}" label="${esc(pnote(p))}">`).join("")}</datalist>
+            ${decideSeg}
+            <div class="p2f-handrow"><label class="gl-field"><span>Note (optional)</span><textarea class="slls-p2f-input" data-ask-field="note" rows="2" placeholder="For example: the Sales lakehouse needs the finance connection" aria-label="Note">${esc(a.note || "")}</textarea></label><label class="gl-field p2f-handdue"><span>Needed by (optional)</span><input type="date" class="slls-p2f-input" data-ask-field="due" aria-label="Needed by" value="${esc(a.due || "")}"></label></div>
+            <div class="slls-p2f-muted">Nothing is sent: use Copy instructions to tell them. Handing off grants no access and is no approval.</div>
+            <div class="slls-p2f-wl-actions"><button class="slls-p2f-btn primary" data-ask-send data-testid="hand-send" ${n ? busyAttr() : "disabled"}>${HAND_ICON()}<span>Hand off${n ? ` ${esc(num(n))}` : ""}</span></button><button type="button" class="slls-p2f-btn" data-hand-copy data-testid="hand-copy">Copy instructions</button>${bulk}<button class="slls-p2f-btn" data-ask-cancel>Cancel</button></div></div>`;
+    }
+    // Requests > You asked: the hand offs this person made, with their progress.
+    function handedOutHtml() {
+        const list = hfData().by_me || [];
+        if (!list.length) return "";
+        const rows = list.map((v) => {
+            const pct = v.total ? Math.round((100 * v.applied) / v.total) : 0;
+            const state = v.open ? (v.due ? K.chip(`Due ${v.due}`, "warn") : K.chip("Waiting", "warn")) : K.chip(label((v.answer && ASK_DONE[v.answer.action]) || (v.answer && v.answer.action) || "closed"), v.answer && ["sent_back", "declined", "withdrawn"].includes(v.answer.action) ? "" : "good");
+            const reassign = s.handReassign === v.id ? `<div class="p2f-xassign"><input class="slls-p2f-input" data-hand-reassign-who list="slls-p2f-hand-people2" placeholder="Give it to" aria-label="Give it to" autocomplete="off" value="${esc(s.handReassignWho || "")}"><datalist id="slls-p2f-hand-people2">${(((model.get("tasks") || {}).people) || []).map((p) => `<option value="${esc(p.value)}">`).join("")}</datalist><button class="slls-p2f-btn primary" data-hand-reassign-send="${esc(v.id)}" ${busyAttr()}>Reassign</button><button class="slls-p2f-link" data-hand-reassign="">Cancel</button></div>` : "";
+            const acts = v.open ? `<button class="slls-p2f-btn" data-hand-remind="${esc(v.id)}" data-testid="hand-remind">Copy reminder</button><button class="slls-p2f-btn" data-hand-reassign="${esc(v.id)}" aria-expanded="${s.handReassign === v.id}" data-testid="hand-reassign">Reassign\u2026</button><button class="slls-p2f-link" data-ask-withdraw="${esc(v.id)}" data-testid="hand-withdraw" ${busyAttr()}>Withdraw</button>` : "";
+            const back = v.answer && v.answer.value_label ? `<div class="slls-p2f-muted">${esc(v.answer.value_label)}</div>` : "";
+            return `<li class="p2f-req p2f-handout" data-testid="hand-out">${ava(v.to, "sm")}<div class="p2f-req-main"><div class="p2f-req-t"><span class="p2f-req-mode">Run</span><b>${esc(v.label || `${num(v.total)} change(s)`)}</b></div><div class="slls-p2f-muted">To ${esc(v.to || "someone")} \u00b7 ${esc(ago(v.at))}${v.note ? ` \u00b7 \u201c${esc(v.note)}\u201d` : ""}</div><div class="p2f-handprog" role="img" aria-label="${esc(num(v.applied))} of ${esc(num(v.total))} run"><span style="width:${pct}%"></span></div><div class="slls-p2f-muted" data-testid="hand-progress">${esc(num(v.applied))} of ${esc(num(v.total))} run${v.open && v.waiting ? ` \u00b7 ${esc(num(v.waiting))} waiting` : ""}</div>${back}${reassign}</div>${state}<div class="p2f-req-acts">${acts}</div></li>`;
+        }).join("");
+        return `<div data-testid="hand-outbox">${card(HAND_ICON(), `Handed off to run \u00b7 ${num(list.filter((v) => v.open).length)} open`, `<ul class="p2f-reqs">${rows}</ul>`)}</div>`;
+    }
+    // Receiver run mode: someone handed this person work to run and they do not run
+    // the migration (or the notebook asked for mode="requests"). Only Your requests
+    // and History are shown; the full tool is one click away (with a warning).
+    function runMode() {
+        if (!connected() || s.fullTool) return false;
+        const h = hfData();
+        if (h.run_mode) s.runLatched = true;
+        return !!(h.run_mode || s.runLatched);
+    }
+    const RUN_STEPS = [["requests", "Your requests", I.users, "tasks"], ["history", "History", I.history, "history"]];
+    function fullToolHtml(by) {
+        if (!s.fullAsk) return `<button class="slls-p2f-link" data-run-full data-testid="run-full">Open the full tool</button>`;
+        return `<div class="slls-p2f-note warn p2f-fullwarn" role="alert" data-testid="run-full-warn"><b>Open the full tool?</b> There, what you change becomes your decision${by ? ` and voids ${esc(by)}\u2019s approval of those changes` : ""}. Fabric still checks your permissions either way. <button class="slls-p2f-btn primary" data-run-full-yes data-testid="run-full-yes">Open the full tool</button> <button class="slls-p2f-btn" data-run-full-no>Stay here</button></div>`;
+    }
+    function reqChangeRow(a, c) {
+        const open = s.reqOp === c.op;
+        const by = c.decision_source === "you" || c.decision_actor ? `Decided by ${c.decision_actor || "someone"}` : c.decision_source === "rules" || c.rule ? `Rule: ${c.rule || "a rule"}` : c.decision_source === "recommendation" ? "Recommended" : c.status === "needs_decision" ? "Nobody yet" : "Decided";
+        const st = c.outcome ? K.chip(label(c.outcome), c.outcome) : c.status === "needs_decision" ? K.chip("Needs a decision", "needs") : c.blocked ? K.chip("Blocked", "bad") : c.approval === "approved" ? K.chip("Approved", "approved") : K.chip("Ready", "automatic");
+        const tick = s.reqBack ? `<label class="p2f-xchk"><input type="checkbox" data-req-tick="${esc(c.op)}" ${(s.reqTicks || {})[c.op] ? "checked" : ""} aria-label="Send back ${esc(c.title || kindText(c.kind))}"></label>` : "";
+        const insp = open ? `<div class="p2f-reqinsp" data-testid="req-insp"><div><span class="k">Who decided</span> ${esc(by)}</div>${c.why ? `<div><span class="k">Why it is not ready</span> ${esc(c.why)}</div>` : ""}${c.dest ? `<div><span class="k">Where it lands</span> ${esc(c.dest)}</div>` : ""}<div class="slls-p2f-muted">Read only here. To change it, send it back or open the full tool.</div></div>` : "";
+        return `<li class="p2f-reqchg${open ? " on" : ""}" data-testid="req-change">${tick}<span class="gl-tag gl-kind">${esc(kindText(c.kind))}</span><button type="button" class="slls-p2f-link nm" data-req-op="${esc(c.op)}" aria-expanded="${open}" title="${esc(c.title || "")}">${esc(c.title || kindText(c.kind))}</button><span class="slls-p2f-muted p2f-xdest">${c.dest ? `${ARROW} ${esc(c.dest)}` : ""}</span><span class="gl-by">${esc(by)}</span>${st}${insp}</li>`;
+    }
+    function yourRequestsHtml() {
+        const h = hfData();
+        const list = h.for_me || [];
+        const head = pageHead("Your requests", "Changes handed to you to approve and run under your own identity.", fullToolHtml(((list[0] || (h.done_for_me || [])[0]) || {}).by));
+        const done = (h.done_for_me || []).map((d) => `<li class="p2f-reqdone" data-testid="req-done">${ava(d.by)}<div class="tx"><b>${esc(num(d.total))} change${d.total === 1 ? "" : "s"} from ${esc(d.by)}</b><span class="slls-p2f-muted">${esc(ago((d.answer || {}).at || d.at))}${d.label ? ` \u00b7 ${esc(d.label)}` : ""}</span></div><span class="p2f-reqres" data-testid="req-results">${Object.entries(d.results || {}).map(([k, n]) => K.chip(`${num(n)} ${k === "still open" ? "still open" : label(k).toLowerCase()}`, k === "applied" ? "approved" : k === "still open" ? "" : k)).join(" ")}</span></li>`).join("");
+        const doneCard = done ? card(I.history, "Finished", `<ul class="p2f-reqdones" role="list">${done}</ul><p class="p2f-fine">${esc((h.done_for_me[0] || {}).by || "They")} sees these results too. What is still open went back to them.</p>`) : "";
+        if (!list.length) return `<div data-testid="your-requests">${head}${K.empty(I.check, "Nothing is waiting for you", "When someone hands you changes to run, they appear here. Your History shows what you ran.")}${doneCard}</div>`;
+        const a = list.find((x) => x.id === s.reqId) || list[0];
+        const pick = list.length > 1 ? `<div class="p2f-xpresets" role="tablist" aria-label="Requests">${list.map((x) => `<button type="button" role="tab" aria-selected="${x.id === a.id}" class="p2f-xpreset${x.id === a.id ? " on" : ""}" data-req-pick="${esc(x.id)}"><span>From ${esc(x.by)}</span><b>${esc(num(x.total))}</b></button>`).join("")}</div>` : "";
+        const kinds = (a.kinds || []).map(([k, n]) => K.chip(`${num(n)} ${(KIND_LABEL[k] || label(k)).toLowerCase()}`, "")).join(" ");
+        const perm = a.no_write ? `<div class="slls-p2f-note warn" data-testid="req-perm">You can\u2019t write to ${esc((a.no_write_ws || []).join(", ") || "where some of these land")}: ${esc(num(a.no_write))} change${a.no_write === 1 ? "" : "s"} will be refused by Fabric. Ask for access, or send them back.</div>`
+            : `<div class="p2f-quiet" data-testid="req-perm">${I.check}<span>You can write where these land.</span></div>`;
+        const ex = model.get("execution") || {};
+        const running = !!ex.running && !s.paused;
+        const toApprove = Math.max(0, a.ready - a.approved);
+        const decideStep = a.decide ? (a.decide_by === "me"
+            ? `<li class="p2f-reqstep" data-testid="req-step-decide"><b>1</b><div class="tx"><b>Waiting for ${esc(a.by)} to decide ${esc(num(a.decide))}</b><span class="slls-p2f-muted">${esc(a.by)} decides these first; then they are ready for you.</span></div></li>`
+            : `<li class="p2f-reqstep" data-testid="req-step-decide"><b>1</b><div class="tx"><b>Decide first</b><span class="slls-p2f-muted">${esc(num(a.decide))} still need${a.decide === 1 ? "s" : ""} a decision (${esc((a.open || []).map((k) => OPEN_TEXT[k] || label(k).toLowerCase()).join(", "))}).</span></div><button class="slls-p2f-btn primary" data-req-decide data-testid="req-decide">Decide first (${esc(num(a.decide))})</button></li>`) : "";
+        const stepN = a.decide ? 2 : 1;
+        const approveStep = `<li class="p2f-reqstep"><b>${stepN}</b><div class="tx"><b>Approve</b><span class="slls-p2f-muted">${esc(num(a.ready))} ready for you${a.approved ? ` \u00b7 ${esc(num(a.approved))} approved` : ""}. Your approval is your own.</span></div><button class="slls-p2f-btn ${toApprove ? "primary" : ""}" data-ask-approve="${esc(a.id)}" data-digest="${esc(a.digest)}" data-testid="req-approve" ${toApprove && !running ? busyAttr() : "disabled"}>${I.check}<span>${toApprove ? `Approve ${esc(num(toApprove))}` : a.approved ? `${esc(num(a.approved))} approved` : "Nothing ready yet"}</span></button></li>`;
+        const runStep = `<li class="p2f-reqstep"><b>${stepN + 1}</b><div class="tx"><b>Run</b><span class="slls-p2f-muted" data-testid="req-run-state">${running ? `Running\u2026 ${esc(ex.text || "")}` : a.approved ? `${esc(num(a.approved))} approved and waiting to run.` : "Approve first."}</span></div><button class="slls-p2f-btn ${a.approved && !running ? "primary" : ""}" data-execute data-testid="req-run" ${a.approved && !running ? busyAttr() : "disabled"}>${I.play}<span>Run ${a.approved ? `${esc(num(a.approved))} approved` : "approved"}</span></button></li>`;
+        const res = Object.entries(a.results || {});
+        const results = res.length ? `<div class="p2f-reqres" data-testid="req-results"><span class="k">Results</span> ${res.map(([k, n]) => K.chip(`${num(n)} ${label(k)}`, k === "applied" ? "approved" : k)).join(" ")}<span class="slls-p2f-muted"> \u00b7 ${esc(a.by)} sees them too.</span></div>` : "";
+        const backForm = s.reqBack ? `<div class="p2f-reqform" data-testid="req-back-form"><label class="gl-field"><span>Note for ${esc(a.by)}</span><textarea class="slls-p2f-input" data-req-note rows="2" aria-label="Note" placeholder="What needs to change first">${esc(s.reqNote || "")}</textarea></label><div class="slls-p2f-muted">Tick the changes to send back (blocked ones are ticked); none ticked sends back everything not run yet.</div><div class="slls-p2f-wl-actions"><button class="slls-p2f-btn primary" data-req-back-send data-testid="req-back-send" ${busyAttr()}>Send back</button><button class="slls-p2f-btn" data-req-back>Cancel</button></div></div>` : "";
+        const declineForm = s.reqDecline ? `<div class="p2f-reqform" data-testid="req-decline-form"><label class="gl-field"><span>Why you decline (needed)</span><textarea class="slls-p2f-input" data-req-reason rows="2" aria-label="Reason">${esc(s.reqReason || "")}</textarea></label><div class="slls-p2f-wl-actions"><button class="slls-p2f-btn primary" data-req-decline-send data-testid="req-decline-send" ${busyAttr()}>Decline</button><button class="slls-p2f-btn" data-req-decline>Cancel</button></div></div>` : "";
+        const more = a.changes_total > (a.changes || []).length ? `<p class="slls-p2f-hint">The first ${esc(num((a.changes || []).length))} of ${esc(num(a.changes_total))}.</p>` : "";
+        const summary = `<div class="p2f-reqhead">${ava(a.by)}<div class="tx"><b>${esc(a.by)} handed you ${esc(num(a.total))} change${a.total === 1 ? "" : "s"} to run</b><span class="slls-p2f-muted">${esc(ago(a.at))}${a.due ? ` \u00b7 needed by ${esc(a.due)}` : ""}</span>${a.note ? `<blockquote class="gl-asknote">${esc(a.note)}</blockquote>` : ""}<div class="p2f-reqkinds" data-testid="req-kinds">${kinds}</div></div>${a.due ? K.chip(`Due ${a.due}`, "warn") : ""}</div>`;
+        const steps = `<ol class="p2f-reqsteps" data-testid="req-steps">${decideStep}${approveStep}${runStep}</ol>`;
+        const actions = `<div class="p2f-reqacts"><button class="slls-p2f-btn" data-req-back aria-expanded="${!!s.reqBack}" data-testid="req-back">Send back\u2026</button><button class="slls-p2f-btn" data-req-decline aria-expanded="${!!s.reqDecline}" data-testid="req-decline">Decline\u2026</button></div>`;
+        return `<div data-testid="your-requests" data-req-id="${esc(a.id)}">${head}${pick}${card(I.users, "The request", summary + perm + steps + results)}${card(I.listTree, `Its changes \u00b7 ${num(a.changes_total || a.total)}`, `${backForm}${declineForm}<ul class="p2f-reqchgs" role="list">${(a.changes || []).map((c) => reqChangeRow(a, c)).join("")}</ul>${more}`, actions)}${doneCard}<p class="p2f-fine">Not access control: Fabric checks your permissions when you run. Approvals and identity rules are unchanged.</p></div>`;
+    }
     // Work handed to someone who can run it (FR-30, FR-44): what was asked of this person,
     // and what this person cannot run, by workspace, with who can.
     const OPEN_TEXT = { connection: "connection", guided: "manual setup", workspace_id: "workspace", lakehouse_id: "lakehouse", representation: "files or tables" };
@@ -5029,7 +5219,7 @@ function render({ model, el }) {
             const kinds = Object.entries(g.kinds || {}).map(([k, n]) => `${num(n)} ${(KIND_LABEL[k] || label(k)).toLowerCase()}`).join(", ");
             const writers = g.writers == null ? "" : g.writers.length ? `Can write there: ${g.writers.slice(0, 4).join(", ")}${g.writers.length > 4 ? ` and ${num(g.writers.length - 4)} more` : ""}.` : "Nobody listed on it can write there.";
             const ask = g.request ? `<div class="gl-askband" data-testid="run-waiting">${ava(g.request.to)}<div class="tx"><b>Waiting on ${esc(g.request.to)} to run</b> <span class="slls-p2f-muted">\u00b7 asked ${esc(ago(g.request.at))}${g.request.ran ? ` \u00b7 ${esc(g.request.to)} ran ${esc(num(g.request.ran))} of ${esc(num(g.request.asked))} so far` : ""}</span>${g.request.note ? `<blockquote class="gl-asknote">${esc(g.request.note)}</blockquote>` : ""}</div>${g.request.by_me ? `<button class="slls-p2f-link" data-ask-withdraw="${esc(g.request.id)}" ${busyAttr()}>Withdraw</button>` : ""}</div>`
-                : `<button class="slls-p2f-btn primary" data-ask-run="${esc(g.workspace_id)}" data-ws="${esc(g.workspace)}" data-n="${esc(g.count)}" data-testid="run-ask">${I.users}<span>Ask someone\u2026</span></button>`;
+                : `<button class="slls-p2f-btn primary" data-ask-run="${esc(g.workspace_id)}" data-ws="${esc(g.workspace)}" data-n="${esc(g.count)}" data-testid="run-ask">${I.play}<span>Hand off\u2026</span></button>`;
             const left = [g.ready ? `${num(g.ready)} ready to run` : "", g.decide ? `${num(g.decide)} still need${g.decide === 1 ? "s" : ""} a decision (${openText(g.open)})` : "", g.waits ? `${num(g.waits)} wait${g.waits === 1 ? "s" : ""} for ${g.decide ? "those" : "other work"}` : ""].filter(Boolean);
             return `<div class="gl-runblock" data-testid="run-blocked"><div class="tx"><b>${esc(num(g.count))} change${g.count === 1 ? "" : "s"} in ${isGuid(g.workspace) ? `<span title="Workspace ID ${esc(g.workspace)}">a workspace you can\u2019t open</span>` : esc(g.workspace)} need${g.count === 1 ? "s" : ""} someone with write</b>${left.length ? `<div data-testid="run-left">${left.map(esc).join(" \u00b7 ")}</div>` : ""}<div class="slls-p2f-muted">You have ${esc(g.role)} there. ${esc(kinds)}. ${esc(writers)}</div></div>${ask}</div>`;
         }).join("");
@@ -5096,22 +5286,27 @@ function render({ model, el }) {
         const what = a.mode === "run" ? `Run ${num(a.ops || 0)} change${a.ops === 1 ? "" : "s"}${a.label ? `: ${a.label}` : ""}` : a.label || "A decision";
         const ans = a.answer;
         const state = a.open ? (inbox ? "" : K.chip("Waiting", "warn")) : K.chip(`${label(ASK_DONE[ans && ans.action] || "answered")}${ans && ans.value_label ? `: ${ans.value_label}` : ""}`, ans && ans.action === "withdrawn" ? "" : "good");
-        const open = a.mode === "run" ? `<button class="slls-p2f-btn primary" data-home-go="execute" data-run-tab="approve" data-testid="req-open">Open Run</button>` : a.row ? `<button class="slls-p2f-btn primary" data-wl-go="${esc(a.row)}" data-testid="req-open">${inbox ? "Answer" : "Open"}</button>` : "";
+        const open = a.mode === "run" || a.returned ? `<button class="slls-p2f-btn primary" data-home-go="execute" data-run-tab="approve" data-testid="req-open">Open Run</button>` : a.row ? `<button class="slls-p2f-btn primary" data-wl-go="${esc(a.row)}" data-testid="req-open">${inbox ? "Answer" : "Open"}</button>` : "";
         const acts = inbox ? `${open}<button class="slls-p2f-btn" data-ask-done="${esc(a.id)}" data-testid="req-done" ${busyAttr()}>Mark done</button>` : a.open ? `${open}<button class="slls-p2f-link" data-ask-withdraw="${esc(a.id)}" data-testid="req-withdraw" ${busyAttr()}>Withdraw</button>` : open;
         return `<li class="p2f-req" data-testid="${inbox ? "req-in" : "req-out"}">${ava(who, "sm")}<div class="p2f-req-main"><div class="p2f-req-t"><span class="p2f-req-mode">${esc(ASK_MODE[a.mode] || "Decision")}</span><b>${esc(what)}</b></div><div class="slls-p2f-muted">${inbox ? `From ${esc(a.by)}` : `To ${esc(a.to || "someone")}`} \u00b7 ${esc(ago(a.at))}${a.note ? ` \u00b7 \u201c${esc(a.note)}\u201d` : ""}</div>${!inbox && !a.open && ans && ans.action !== "withdrawn" ? `<div class="slls-p2f-muted" data-testid="req-answer">${esc(answerText(a))} \u00b7 ${esc(ago(ans.at))}</div>` : ""}</div>${state}<div class="p2f-req-acts">${acts}</div></li>`;
     }
     function drawRequests() {
         const box = pane("tasks");
         if (!connected()) { box.innerHTML = `<div class="slls-p2f-empty">Connect to a Purview account first.</div>`; return; }
+        if (runMode()) { box.innerHTML = yourRequestsHtml(); return; }
         const ak = (model.get("home") || {}).asks || {};
         const reading = !(model.get("home") || {}).asks || ak.loading;
-        const inbox = ak.inbox || [], outbox = ak.outbox || [];
+        const inbox = ak.inbox || [];
+        // Hand offs to run are listed with their progress (Handed off to run).
+        const outbox = (ak.outbox || []).filter((a) => a.mode !== "run" || !(hfData().by_me || []).length);
         const empty = (text) => `<div class="p2f-quiet">${I.check}<span>${esc(text)}</span></div>`;
         const list = (items, inb) => items.length ? `<ul class="p2f-reqs">${items.map((a) => askRow(a, inb)).join("")}</ul>` : "";
         const inCard = card(I.users, `Asked of you${inbox.length ? ` \u00b7 ${num(inbox.length)}` : ""}`, list(inbox, true) || (reading ? K.skeleton(2) : empty("Nothing is waiting for you.")));
-        const outCard = card(I.users, `You asked${outbox.length ? ` \u00b7 ${num(outbox.filter((a) => a.open).length)} waiting` : ""}`, list(outbox, false) || (reading ? K.skeleton(2) : `<p class="slls-p2f-hint">Use <b>Ask someone\u2026</b> on an open decision to hand it to a colleague. Their answer is recorded under their name.</p>`));
+        const handOut = handedOutHtml();
+        const backToReq = ((hfData().for_me || []).length || (hfData().done_for_me || []).length || s.runLatched) && s.fullTool ? `<p class="p2f-fine"><button class="slls-p2f-link" data-run-back data-testid="run-back">Back to your requests</button></p>` : "";
+        const outCard = handOut + card(I.users, `You asked${outbox.length ? ` \u00b7 ${num(outbox.filter((a) => a.open).length)} waiting` : ""}`, list(outbox, false) || (reading ? K.skeleton(2) : `<p class="slls-p2f-hint">Use <b>Ask someone\u2026</b> on an open decision to hand it to a colleague. Their answer is recorded under their name.</p>`));
         const loading = reading ? `<p class="slls-p2f-hint">${I.info} Reading requests\u2026</p>` : "";
-        box.innerHTML = `<div data-testid="requests">${pageHead("Requests", "Decisions and runs people asked of you, and what you asked of them.")}${loading}${inCard}${outCard}<p class="p2f-fine">Assigning changes, waves and priorities are in <button class="slls-p2f-link" data-run-organize>Run \u203a Organize</button>.</p></div>`;
+        box.innerHTML = `<div data-testid="requests">${pageHead("Requests", "Decisions and runs people asked of you, and what you asked of them.")}${backToReq}${loading}${inCard}${outCard}<p class="p2f-fine">Assigning changes, waves and priorities are in <button class="slls-p2f-link" data-run-organize>Run \u203a Organize</button>.</p></div>`;
     }
     // Run > Organize: assignment, waves and priorities of changes (FR-44, FR-52, FR-53).
     function drawTasks() {
@@ -5669,7 +5864,11 @@ function render({ model, el }) {
         };
         const c = model.get("connection") || {};
         const foot = ok ? `<div class="p2f-rail-foot" title="${esc(c.purview_account || "")}"><span class="p2f-live" aria-hidden="true"></span><span>${esc(c.purview_account || "Connected")}</span></div>` : "";
-        $("[data-rail]").innerHTML = STEPS.map(item).join("") + foot;
+        const rm = runMode();
+        const steps = rm ? RUN_STEPS.concat(s.runDecide ? [["plan", "Decide first", I.listTree, "decide", "worklist"]] : []) : STEPS;
+        const runFoot = rm ? `<div class="p2f-rail-full"><button type="button" class="slls-p2f-link" data-run-full data-testid="rail-run-full">Open the full tool</button></div>` : "";
+        $("[data-rail]").innerHTML = steps.map(item).join("") + runFoot + foot;
+        root.classList.toggle("p2f-runmode", rm);
         root.querySelectorAll("[data-pane]").forEach((p) => p.classList.toggle("active", p.dataset.pane === s.tab));
         const cp = pane("connect");
         if (cp) cp.dataset.view = s.tab === "connect" ? cur : "";
@@ -5699,6 +5898,7 @@ function render({ model, el }) {
     function draw() {
         s.drawQueued = false;
         if (!connected() && s.tab !== "connect") s.tab = "connect";
+        if (runMode() && !["tasks", "history"].includes(s.tab) && !(s.runDecide && s.tab === "decide")) s.tab = "tasks";
         const restore = keepFocus();
         applyTheme(); drawThemeButton(); drawTabs(); drawStatus(); drawDeviceCode(); drawPickers(); drawAuth();
         drawConnection(); drawPreflight();
@@ -6230,11 +6430,100 @@ function render({ model, el }) {
             const wsId = op ? (op.run_blocked || {}).workspace_id : d.askRun;
             const g = ((model.get("tasks") || {}).handoff || {}).blocked || [];
             const grp = g.find((x) => x.workspace_id === wsId) || {};
-            s.askFor = null; s.ask = { mode: "run" };
-            s.askTarget = { run: true, run_ws: wsId, op_id: op ? op.op_id : null, ws, writers: grp.writers == null ? null : grp.writers, n: op ? 1 : Number(d.n || 0), decide: false,
-                left: op ? ((op.run_blocked || {}).open || []).map((k) => OPEN_TEXT[k] || label(k).toLowerCase()).join(", ") : openText(grp.open),
-                label: op ? (op.title || "A change") : `${num(Number(d.n || 0))} change(s) in ${ws}`, title: op ? `Ask someone to run \u201c${op.title || "this change"}\u201d` : grp.decide ? `Ask someone to decide and run the work in ${ws}` : `Ask someone to approve and run the work in ${ws}` };
-            draw(); const i = root.querySelector('[data-ask-field="person"]'); if (i) i.focus();
+            openHand(op ? { op_id: op.op_id } : { run_ws: wsId }, { ws, n: op ? 1 : Number(d.n || 0),
+                label: op ? (op.title || "A change") : `${num(Number(d.n || 0))} change(s) in ${ws}`, title: op ? `Hand off \u201c${op.title || "this change"}\u201d to run` : grp.decide ? `Hand off the work in ${ws}: they decide and run` : `Hand off the work in ${ws} to run` });
+            return;
+        }
+        const handOp = event.target.closest("[data-hand-op]");
+        if (handOp) {
+            const op = (model.get("detail") || {}).operation || {};
+            openHand({ op_id: handOp.dataset.handOp }, { n: 1, label: op.title || "A change", title: `Hand off \u201c${op.title || "this change"}\u201d to run` });
+            return;
+        }
+        const handDest = event.target.closest("[data-hand-dest]");
+        if (handDest) {
+            const d = handDest.dataset;
+            openHand({ dest_path: d.handDest }, { n: Number(d.n || 0), label: `Changes landing in ${d.label}`, title: `Hand off what lands in ${d.label}` });
+            return;
+        }
+        if (event.target.closest("[data-hand-blocked]")) { openHand({ blocked: true }, { label: "Work that needs someone who can write", title: "Hand off work you can\u2019t write" }); return; }
+        if (event.target.closest("[data-hand-ready]")) { openHand({ all_ready: true }, { label: "Changes ready to approve", title: "Hand off what\u2019s ready to run" }); return; }
+        if (event.target.closest("[data-x-hand]")) {
+            const n = xSelCount ? xSelCount() : 0;
+            openHand({ selection: xSelection() }, { n, label: `${num(n)} selected change${n === 1 ? "" : "s"}`, title: `Hand off ${num(n)} change${n === 1 ? "" : "s"} to run` });
+            return;
+        }
+        const handUse = event.target.closest("[data-hand-use]");
+        if (handUse) {
+            s.ask = Object.assign(s.ask || {}, { person: handUse.dataset.handUse });
+            // The focused field keeps what was typed across a redraw: set it too.
+            const i = root.querySelector('[data-ask-field="person"]'); if (i) i.value = handUse.dataset.handUse;
+            draw(); return;
+        }
+        const askDecide = event.target.closest("[data-ask-decide]");
+        if (askDecide) { s.ask = Object.assign(s.ask || {}, { decide: askDecide.dataset.askDecide }); draw(); return; }
+        if (event.target.closest("[data-hand-copy]")) {
+            const tg = s.askTarget || {}, a = s.ask || {};
+            const sug = hfData().suggest || {};
+            const n = sug.key === tg.key ? sug.total : tg.n || 0;
+            copyText(handInstructions(String(a.person || "").trim(), n, tg.ws || ((sug.groups || []).length === 1 ? sug.groups[0].workspace : ""), String(a.note || "").trim(), a.due || "", ""), "Instructions copied. Nothing was sent.");
+            return;
+        }
+        if (event.target.closest("[data-hand-bulk]")) {
+            const tg = s.askTarget || {}, a = s.ask || {};
+            dispatch("handoff_bulk", Object.assign({ note: String(a.note || "").trim(), due: a.due || "", decide: a.decide || "them" }, tg.payload || {}));
+            if ((tg.payload || {}).selection) xClearPick();
+            s.askFor = null; s.ask = null; s.askTarget = null; draw();
+            return;
+        }
+        const handRemind = event.target.closest("[data-hand-remind]");
+        if (handRemind) {
+            const v = (hfData().by_me || []).find((x) => x.id === handRemind.dataset.handRemind);
+            if (v) copyText(`Reminder: ${handInstructions("", v.waiting || v.total, "", v.note || "", v.due || "", "")}`, "Reminder copied. Nothing was sent.");
+            return;
+        }
+        const handReassign = event.target.closest("[data-hand-reassign]");
+        if (handReassign) { s.handReassign = handReassign.dataset.handReassign || null; s.handReassignWho = ""; draw(); const i = root.querySelector("[data-hand-reassign-who]"); if (i) i.focus(); return; }
+        const handReassignSend = event.target.closest("[data-hand-reassign-send]");
+        if (handReassignSend) {
+            if (!String(s.handReassignWho || "").trim()) { K.toast("Choose who to give it to."); return; }
+            dispatch("ask_reassign", { ask_id: handReassignSend.dataset.handReassignSend, person: String(s.handReassignWho).trim() });
+            s.handReassign = null; s.handReassignWho = ""; draw();
+            return;
+        }
+        // Your requests (receiver run mode).
+        if (event.target.closest("[data-run-full]")) { s.fullAsk = true; s.tab = "tasks"; draw(); const b = root.querySelector("[data-run-full-yes]"); if (b) b.focus(); return; }
+        if (event.target.closest("[data-run-full-no]")) { s.fullAsk = false; draw(); return; }
+        if (event.target.closest("[data-run-full-yes]")) { s.fullAsk = false; s.fullTool = true; s.runDecide = false; s.tab = "connect"; s.connectView = null; draw(); return; }
+        if (event.target.closest("[data-run-back]")) { s.fullTool = false; s.runDecide = false; s.tab = "tasks"; draw(); return; }
+        const reqPick = event.target.closest("[data-req-pick]");
+        if (reqPick) { s.reqId = reqPick.dataset.reqPick; s.reqOp = null; s.reqBack = false; s.reqDecline = false; draw(); return; }
+        const reqOp = event.target.closest("[data-req-op]");
+        if (reqOp) { s.reqOp = s.reqOp === reqOp.dataset.reqOp ? null : reqOp.dataset.reqOp; draw(); return; }
+        const reqTick = event.target.closest("[data-req-tick]");
+        if (reqTick) { s.reqTicks = s.reqTicks || {}; s.reqTicks[reqTick.dataset.reqTick] = reqTick.checked; return; }
+        if (event.target.closest("[data-req-decide]")) { s.runDecide = true; openPlanQuestions(); return; }
+        if (event.target.closest("[data-req-back]")) {
+            s.reqBack = !s.reqBack; s.reqDecline = false;
+            if (s.reqBack) {
+                const list = hfData().for_me || [];
+                const a = list.find((x) => x.id === s.reqId) || list[0] || {};
+                s.reqTicks = {}; (a.changes || []).forEach((c) => { if (c.blocked) s.reqTicks[c.op] = true; });
+            }
+            draw(); return;
+        }
+        if (event.target.closest("[data-req-decline]")) { s.reqDecline = !s.reqDecline; s.reqBack = false; draw(); return; }
+        if (event.target.closest("[data-req-back-send]")) {
+            const id = (root.querySelector("[data-req-id]") || {}).dataset.reqId;
+            dispatch("handoff_send_back", { ask_id: id, note: String(s.reqNote || "").trim(), op_ids: Object.keys(s.reqTicks || {}).filter((k) => s.reqTicks[k]) });
+            s.reqBack = false; s.reqNote = ""; s.reqTicks = {}; draw();
+            return;
+        }
+        if (event.target.closest("[data-req-decline-send]")) {
+            if (!String(s.reqReason || "").trim()) { K.toast("Say why you decline it."); return; }
+            const id = (root.querySelector("[data-req-id]") || {}).dataset.reqId;
+            dispatch("handoff_decline", { ask_id: id, note: String(s.reqReason).trim() });
+            s.reqDecline = false; s.reqReason = ""; draw();
             return;
         }
         const askApprove = event.target.closest("[data-ask-approve]");
@@ -6268,8 +6557,8 @@ function render({ model, el }) {
             const choice = review ? tg.choice : null;
             if (review && !choice) { K.toast("Choose your answer on the card first."); return; }
             dispatch("ask", Object.assign({ person: String(a.person).trim(), note: String(a.note || "").trim(), mode: tg.run ? "run" : review ? "review" : "decide", label: tg.label, value: choice ? choice.value : null, value_label: choice ? choice.label : null },
-                tg.run ? (tg.op_id ? { op_id: tg.op_id } : { run_ws: tg.run_ws }) : tg.selection ? { selection: tg.selection } : tg.gid ? { gid: tg.gid } : tg.op_id ? { op_id: tg.op_id } : { row: tg.row }));
-            if (tg.selection) xClearPick();
+                tg.run ? Object.assign({ due: a.due || "", decide: a.decide || "them" }, tg.payload || (tg.op_id ? { op_id: tg.op_id } : { run_ws: tg.run_ws })) : tg.selection ? { selection: tg.selection } : tg.gid ? { gid: tg.gid } : tg.op_id ? { op_id: tg.op_id } : { row: tg.row }));
+            if (tg.selection || (tg.payload && tg.payload.selection)) xClearPick();
             s.askFor = null; s.ask = null; s.askTarget = null;
             draw();
             return;
@@ -6827,6 +7116,9 @@ function render({ model, el }) {
     root.addEventListener("input", (event) => {
         if (event.target.matches("input[data-org]")) { s.org = s.org || {}; s.org[event.target.dataset.org] = event.target.value; }
         if (event.target.matches("[data-ask-field]")) { s.ask = s.ask || {}; s.ask[event.target.dataset.askField] = event.target.value; return; }
+        if (event.target.matches("[data-req-note]")) { s.reqNote = event.target.value; return; }
+        if (event.target.matches("[data-req-reason]")) { s.reqReason = event.target.value; return; }
+        if (event.target.matches("[data-hand-reassign-who]")) { s.handReassignWho = event.target.value; return; }
         if (event.target.matches("[data-sug-reason]")) { s.sugReason = event.target.value; }
         if (event.target.matches("[data-bulk-reason]")) { s.bulkReason = event.target.value; }
         if (event.target.matches("[data-bulk-wave]")) { s.bulkWave = event.target.value; }
@@ -7202,6 +7494,8 @@ def _ask_item(view: Dict[str, Any]) -> Dict[str, Any]:
             "value_label",
             "open",
             "answer",
+            "returned",
+            "due",
         )
     }
 
@@ -7491,8 +7785,13 @@ def proposal_digest(rows: Iterable[Dict[str, Any]]) -> str:
 
 
 def is_ready(row: Dict[str, Any]) -> bool:
-    """Ready to approve: what 'Approve N ready operation(s)' covers."""
+    """Ready to approve: what 'Approve N ready operation(s)' covers. Work handed to
+    someone else to run (``handed``) leaves this person's approval list."""
 
+    return _ready_raw(row) and not row.get("handed")
+
+
+def _ready_raw(row: Dict[str, Any]) -> bool:
     return ready_to_approve(row) and row.get("outcome") != contract.APPLIED
 
 
@@ -8352,8 +8651,12 @@ class MigrationController(
             self._status("Choose who to ask.", "error")
             return
         ops = (getattr(self, "_wl_ops", None) or {}).get(row_id)
-        if data.get("mode") == "run":
-            # Approve and run: work this person cannot run (no write on its workspace).
+        if data.get("mode") == "run" and (
+            data.get("run_ws")
+            or (data.get("op_id") and not isinstance(data.get("selection"), dict))
+        ):
+            # Hand off to run: what this person cannot run (no write on its
+            # workspace), or anything picked proactively (a workspace, a change).
             ws = str(data.get("run_ws") or "")
             wanted = {str(data["op_id"])} if data.get("op_id") else None
             ops = [
@@ -8365,6 +8668,13 @@ class MigrationController(
                 )
                 or (wanted is not None and r["op_id"] in wanted)
             ] or None
+            if ops is None:
+                ops = [
+                    r["op_id"]
+                    for r in self._handoff_candidates()
+                    if (wanted is None and r.get("scope") == ws)
+                    or (wanted is not None and r["op_id"] in wanted)
+                ] or None
             row_id = f"run.{data['op_id']}" if wanted else f"run.{ws}"
             if ops is None:
                 self._publish_plan()
@@ -8372,6 +8682,18 @@ class MigrationController(
                     "Nothing here is waiting for someone who can run it any more.",
                     "error",
                 )
+                return
+        elif data.get("mode") == "run" and (
+            data.get("dest_path") or data.get("blocked") or data.get("all_ready")
+        ):
+            # Hand off a destination (Explore), everything that needs someone who
+            # can write, or everything ready (Run > Approve).
+            found = self._handoff_rows(data) or []
+            ops = [r["op_id"] for r in found] or None
+            row_id = f"run.{queues.digest(found)[:16]}" if found else "run.none"
+            if ops is None:
+                self._publish_plan()
+                self._status("Nothing here can be handed off any more.", "error")
                 return
         elif isinstance(data.get("selection"), dict):
             # Plan > Explore: the selected changes (picked, or all matching).
@@ -8391,6 +8713,21 @@ class MigrationController(
             op_id = str(data["op_id"])
             ops = [op_id] if any(r["op_id"] == op_id for r in self.rows) else None
             row_id = f"op.{op_id}"
+        if (
+            data.get("mode") == "run"
+            and ops is not None
+            and not row_id.startswith("run.")
+        ):
+            # Only what can still be handed off: not applied, not handed already.
+            open_ = {r["op_id"] for r in self._handoff_candidates()}
+            ops = [o for o in ops if o in open_] or None
+            if ops is None:
+                self._status(
+                    "Nothing here can be handed off: it is applied or already handed "
+                    "to someone.",
+                    "error",
+                )
+                return
         if ops is None and not row_id.startswith("defer."):
             self._publish_view("groups")
             self._status(
@@ -8418,6 +8755,12 @@ class MigrationController(
             label=str(data.get("label") or "") or None,
             value=value,
             value_label=str(data.get("value_label") or "") or None,
+            due=(str(data.get("due") or "") or None) if mode == "run" else None,
+            decide=(
+                data.get("decide")
+                if mode == "run" and data.get("decide") in ("me", "them")
+                else None
+            ),
         )
         if plan is not None:
             self._publish_plan(plan)
@@ -8452,6 +8795,54 @@ class MigrationController(
             + note,
             "success",
         )
+
+    def _mark_handed(self) -> None:
+        """Mark the changes this person handed to someone else to run (``handed``:
+        the first name of who has them); they leave this person's approval list."""
+
+        from sempy_labs.migration._purview_to_fabric._glance_ui import _first_name
+        from sempy_labs.migration._purview_to_fabric._proposals import asked_of, asks
+
+        handed: Dict[str, str] = {}
+        session = self.session
+        if session is not None and session.state is not None:
+            me = session._actor_identity()
+            for c in asks(session.state):
+                ask = c.get("ask") or {}
+                if ask.get("mode") != "run" or c.get("resolved_by"):
+                    continue
+                if asked_of(c, me):
+                    continue
+                to = _first_name((ask.get("assignee") or {}).get("actor")) or "someone"
+                for o in ask.get("op_ids") or []:
+                    handed[o] = to
+        before = getattr(self, "_handed_seen", None)
+        for r in self.rows or []:
+            if r["op_id"] in handed:
+                r["handed"] = handed[r["op_id"]]
+            else:
+                r.pop("handed", None)
+        self._handed_seen = handed
+        # The Explore list shows "Handed to X": when that changed, its page is read again.
+        if (
+            before is not None
+            and before != handed
+            and getattr(self, "_objects_params", None)
+            and (getattr(self.widget, "objects", None) or {}).get("params")
+        ):
+            self.objects_view({})
+
+    def _handoff_candidates(self) -> List[Dict[str, Any]]:
+        """What can be handed off to run: not applied, not handed to someone already
+        and not skipped or left for later."""
+
+        return [
+            r
+            for r in self.rows
+            if r.get("outcome") != contract.APPLIED
+            and not r.get("handed")
+            and r.get("status") not in ("deferred", "excluded", "skipped")
+        ]
 
     def _run_blocked_rows(self) -> List[Dict[str, Any]]:
         """Work this person cannot run (no write role on its workspace) that someone
@@ -8522,11 +8913,19 @@ class MigrationController(
             g["writers"] = self._writers(ws)
         by_id = {r["op_id"]: r for r in self.rows}
         for ws, g in groups.items():
+            g_ops = {
+                r["op_id"]
+                for r in self._run_blocked_rows()
+                if r["run_blocked"]["workspace_id"] == ws
+            }
+            # The open hand off covering this workspace's work (a request made for the
+            # workspace, or any hand off that includes its changes).
             request = next(
                 (
                     c
                     for c in open_runs
                     if str(c.get("subject") or "").endswith(f"|run.{ws}")
+                    or g_ops & set((c.get("ask") or {}).get("op_ids") or [])
                 ),
                 None,
             )
@@ -8571,11 +8970,130 @@ class MigrationController(
                     applied=sum(1 for r in rows if r.get("outcome") == "applied"),
                     digest=selection_digest(ready),
                     titles=[r.get("title") for r in rows[:5]],
+                    **self._request_detail(c, rows),
                 )
             )
+        # Finished requests this person ran: their results stay on Your requests.
+        done_for_me = []
+        for c in sorted(
+            (c for c in records if c.get("resolved_by")),
+            key=lambda c: str(c.get("resolved_at") or ""),
+            reverse=True,
+        ):
+            view = self._ask_view(c, me)
+            if not view["mine"]:
+                continue
+            op_ids = (c.get("ask") or {}).get("op_ids") or []
+            outcomes = dict((c.get("resolution") or {}).get("outcomes") or {})
+            if not outcomes:
+                for o in op_ids:
+                    st = (session.state.get("tasks", o) or {}).get("status")
+                    if st:
+                        outcomes[st] = outcomes.get(st, 0) + 1
+            done_for_me.append(dict(view, total=len(op_ids), results=outcomes))
+            if len(done_for_me) >= 5:
+                break
+        by_me = []
+        for c in records:
+            view = self._ask_view(c, me)
+            if not view["by_me"] or view["mine"]:
+                continue
+            ask = c.get("ask") or {}
+            op_ids = ask.get("op_ids") or []
+            applied = sum(
+                1
+                for o in op_ids
+                if (session.state.get("tasks", o) or {}).get("status")
+                == contract.APPLIED
+            )
+            if not view["open"] and len(by_me) >= 20:
+                continue
+            by_me.append(
+                dict(
+                    view,
+                    total=len(op_ids),
+                    applied=applied,
+                    waiting=len(op_ids) - applied if view["open"] else 0,
+                    due=ask.get("due"),
+                    decide=ask.get("decide"),
+                    workspace=str(c.get("subject") or "").rsplit("|run.", 1)[-1],
+                )
+            )
+        by_me.sort(key=lambda v: v["at"] or "", reverse=True)
+        by_me.sort(key=lambda v: not v["open"])
+        from sempy_labs.migration._purview_to_fabric._proposals import (
+            is_owner,
+            migration_owner,
+        )
+
+        owner = migration_owner(session.state)
+        mine = is_owner(session.state, me)
+        forced = (getattr(self.widget, "form", None) or {}).get("view_mode") == (
+            "requests"
+        )
         return {
             "blocked": sorted(groups.values(), key=lambda g: -g["count"]),
             "for_me": for_me,
+            "done_for_me": done_for_me,
+            "by_me": by_me[:40],
+            # Handed off and not yet applied (Verify > waiting on someone else).
+            "waiting": sum(v["waiting"] for v in by_me if v["open"]),
+            "waiting_people": sorted({v["to"] for v in by_me if v["waiting"]})[:5],
+            "owner": owner.get("actor"),
+            "is_owner": mine,
+            # Run mode: someone handed work to this person, who does not run the
+            # migration; or the notebook asked for it (mode="requests").
+            "run_mode": forced or (bool(for_me) and not mine),
+            "forced": forced,
+        }
+
+    def _request_detail(
+        self, record: Dict[str, Any], rows: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """A hand off as the person given it sees it: by kind, the changes (read
+        only), what this person cannot write, what is blocked, and the results."""
+
+        from sempy_labs.migration._purview_to_fabric._decision_flow import (
+            decision_source,
+        )
+
+        ask = record.get("ask") or {}
+        kinds: Dict[str, int] = {}
+        for r in rows:
+            kinds[r.get("kind") or ""] = kinds.get(r.get("kind") or "", 0) + 1
+        results: Dict[str, int] = {}
+        for r in rows:
+            if r.get("outcome"):
+                results[r["outcome"]] = results.get(r["outcome"], 0) + 1
+        no_write = [r for r in rows if r.get("run_blocked")]
+        return {
+            "due": ask.get("due"),
+            "decide_by": ask.get("decide"),
+            "kinds": sorted(kinds.items(), key=lambda kv: -kv[1])[:8],
+            "changes": [
+                {
+                    "op": r["op_id"],
+                    "kind": r.get("kind"),
+                    "title": r.get("title"),
+                    "dest": r.get("destination_label"),
+                    "status": r.get("status"),
+                    "outcome": r.get("outcome"),
+                    "approval": r.get("approval"),
+                    "decision_source": decision_source(r),
+                    "decision_actor": r.get("decision_actor"),
+                    "rule": r.get("rule"),
+                    "blocked": r.get("status") == "blocked"
+                    or (r.get("outcome") in ("failed", "blocked")),
+                    "why": (r.get("blockers") or [None])[0],
+                }
+                for r in rows[:200]
+            ],
+            "changes_total": len(rows),
+            "no_write": len(no_write),
+            "no_write_ws": sorted(
+                {(r["run_blocked"] or {}).get("workspace_name") or "" for r in no_write}
+            )[:5],
+            "results": results,
         }
 
     def _publish_handoff(self) -> None:
@@ -8649,7 +9167,7 @@ class MigrationController(
             if any(
                 tasks[o] is None
                 and (
-                    is_ready(by_id.get(o) or {})
+                    _ready_raw(by_id.get(o) or {})
                     or (by_id.get(o) or {}).get("approval") == "approved"
                 )
                 for o in op_ids
@@ -8706,10 +9224,272 @@ class MigrationController(
     def ask_withdraw(self, data: Dict[str, Any]) -> None:
         from sempy_labs.migration._purview_to_fabric._proposals import resolve_ask
 
-        resolve_ask(self._require_session(), str(data.get("ask_id") or ""), "withdrawn")
-        self._annotate()
-        self._publish_asks()
+        record = resolve_ask(
+            self._require_session(), str(data.get("ask_id") or ""), "withdrawn"
+        )
+        if (record.get("ask") or {}).get("mode") == "run" and self.rows:
+            # Handed-off changes come back to this person's approval list.
+            self._publish_plan()
+        else:
+            self._annotate()
+            self._publish_asks()
         self._status("Request withdrawn; the work stays assigned until you change it.")
+
+    # -- hand off (FR-44, AC-44.12, AC-45.7, AC-46.6, AC-13.4) ---------------------------
+    def _handoff_rows(self, data: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+        """The changes a hand off is about: a workspace (``run_ws``), the Explore
+        selection, a destination (``gid``) or one change (``op_id``); only what can
+        still be handed off."""
+
+        open_ = self._handoff_candidates()
+        if data.get("run_ws"):
+            ws = str(data["run_ws"])
+            blocked = {
+                r["op_id"]
+                for r in self._run_blocked_rows()
+                if (r["run_blocked"] or {}).get("workspace_id") == ws
+            }
+            return [r for r in open_ if r["op_id"] in blocked or r.get("scope") == ws]
+        if data.get("blocked"):
+            blocked = {r["op_id"] for r in self._run_blocked_rows()}
+            return [r for r in open_ if r["op_id"] in blocked]
+        if data.get("dest_path"):
+            path = str(data["dest_path"])
+            crumbs: Dict[Any, Any] = {}
+            under = []
+            for r in open_:
+                text = " \u203a ".join(self._dest_path(r, crumbs))
+                if text == path or text.startswith(path + " \u203a "):
+                    under.append(r)
+            return under
+        if isinstance(data.get("selection"), dict):
+            found = self._selection_rows(data)
+            if found is None:
+                return None
+            wanted = {r["op_id"] for r in found}
+        elif data.get("gid"):
+            gid = str(data["gid"])
+            group = next((g for g in self._dest_groups() if g["gid"] == gid), None)
+            wanted = {m["op_id"] for m in (group or {}).get("_members") or []}
+        elif data.get("op_id"):
+            wanted = {str(data["op_id"])}
+        else:
+            wanted = {r["op_id"] for r in open_ if is_ready(r)}
+        return [r for r in open_ if r["op_id"] in wanted]
+
+    def _owner_hint(self, rows: List[Dict[str, Any]]) -> Optional[str]:
+        """The Purview owner most of these changes' sources name, if any."""
+
+        index = self._glance_index() if hasattr(self, "_glance_index") else None
+        if index is None or self._ctx is None:
+            return None
+        import re
+
+        from sempy_labs.migration._purview_to_fabric import _glance as glance
+
+        guid = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-", re.I)
+        try:
+            people = self._people().get("people") or []
+        except Exception:
+            people = []
+        counts: Dict[str, int] = {}
+        for r in rows[:500]:
+            op = self._ctx.ops.get(r["op_id"]) or {}
+            for key in op.get("source_keys") or []:
+                for relation, to_key, props in index.out.get(key, []):
+                    if glance._RELATION_CODE.get(relation) != "owner":
+                        continue
+                    if str(props.get("role") or "Owner").lower() != "owner":
+                        continue
+                    if to_key not in index.by_key:
+                        # Only an object ID: named when it is someone in the list.
+                        oid = to_key.rsplit(":", 1)[-1]
+                        name = next(
+                            (
+                                p.get("value") or p.get("name")
+                                for p in people
+                                if str(p.get("object_id") or "").lower() == oid.lower()
+                            ),
+                            "",
+                        )
+                    else:
+                        name = str(index._name(to_key))
+                    if name and not guid.match(name):
+                        counts[name] = counts.get(name, 0) + 1
+        return max(counts, key=lambda k: counts[k]) if counts else None
+
+    def _handoff_groups(self, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """By workspace: how many, how many still need a decision, who can write
+        there, the Purview owner hint and whom to suggest."""
+
+        by_ws: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            by_ws.setdefault(str(r.get("scope") or TENANT_SCOPE), []).append(r)
+        groups = []
+        for ws, members in by_ws.items():
+            tenant = ws == TENANT_SCOPE
+            writers = None if tenant else self._writers(ws)
+            hint = self._owner_hint(members)
+            suggested = None
+            if writers:
+                suggested = next(
+                    (
+                        w
+                        for w in writers
+                        if hint and str(hint).split("@")[0].lower() in w.lower()
+                    ),
+                    writers[0],
+                )
+            elif hint:
+                suggested = hint
+            groups.append(
+                {
+                    "workspace_id": ws,
+                    "workspace": "Tenant" if tenant else members[0].get("scope_name"),
+                    "count": len(members),
+                    "open": sum(1 for r in members if open_decisions(r)),
+                    "ready": sum(1 for r in members if is_ready(r)),
+                    "writers": (writers or [])[:8],
+                    "writers_known": writers is not None,
+                    "owner_hint": hint,
+                    "suggested": suggested,
+                    "op_ids": [r["op_id"] for r in members],
+                }
+            )
+        return sorted(groups, key=lambda g: -g["count"])
+
+    def handoff_suggest(self, data: Dict[str, Any]) -> None:
+        """What a hand off would cover, by workspace, with whom to suggest."""
+
+        rows = self._handoff_rows(data)
+        tasks = dict(getattr(self.widget, "tasks", None) or {})
+        handoff = dict(tasks.get("handoff") or {})
+        if rows is None:
+            handoff["suggest"] = {"key": data.get("key"), "groups": [], "total": 0}
+        else:
+            groups = self._handoff_groups(rows)
+            for g in groups:
+                g.pop("op_ids", None)
+            handoff["suggest"] = {
+                "key": data.get("key"),
+                "groups": groups,
+                "total": len(rows),
+                "open": sum(g["open"] for g in groups),
+            }
+        tasks["handoff"] = handoff
+        self.widget.tasks = tasks
+
+    def handoff_bulk(self, data: Dict[str, Any]) -> None:
+        """Hand each workspace's changes to its suggested owner (one request each)."""
+
+        from sempy_labs.migration._purview_to_fabric._glance_ui import ASK_PREFIX
+        from sempy_labs.migration._purview_to_fabric._proposals import ask_person
+
+        session = self._require_session()
+        rows = self._handoff_rows(data)
+        if not rows:
+            self._publish_plan()
+            self._status("Nothing here can be handed off any more.", "error")
+            return
+        sent, skipped = [], 0
+        for g in self._handoff_groups(rows):
+            if not g["suggested"]:
+                skipped += g["count"]
+                continue
+            person = self._resolve_assignee(g["suggested"])
+            ask_person(
+                session,
+                ASK_PREFIX + f"run.{g['workspace_id']}",
+                {"principal": person} if person else {"actor": g["suggested"]},
+                mode="run",
+                note=str(data.get("note") or "").strip() or None,
+                op_ids=g["op_ids"],
+                label=f"{g['count']:,} change(s) in {g['workspace'] or 'a workspace'}",
+                due=str(data.get("due") or "") or None,
+                decide=(
+                    data.get("decide") if data.get("decide") in ("me", "them") else None
+                ),
+            )
+            sent.append(principal_label(person) if person else g["suggested"])
+        self._publish_plan()
+        self._status(
+            f"Handed off to {len(sent)} person(s): {', '.join(sent)}."
+            + (
+                f" {skipped:,} change(s) have nobody to suggest; hand them off yourself."
+                if skipped
+                else ""
+            )
+            + " Nothing was sent; copy the instructions to tell them. It grants no "
+            "access and is no approval.",
+            "success" if sent else "error",
+        )
+
+    def ask_reassign(self, data: Dict[str, Any]) -> None:
+        from sempy_labs.migration._purview_to_fabric._proposals import reassign_ask
+
+        text = str(data.get("person") or "").strip()
+        if not text:
+            self._status("Choose who to give it to.", "error")
+            return
+        person = self._resolve_assignee(text)
+        _, plan = reassign_ask(
+            self._require_session(),
+            str(data.get("ask_id") or ""),
+            {"principal": person} if person else {"actor": text},
+            note=str(data.get("note") or "").strip() or None,
+        )
+        if plan is not None:
+            self._publish_plan(plan)
+        else:
+            self._annotate()
+            self._publish_asks()
+        self._status(
+            f"Given to {principal_label(person) if person else text} instead. It grants "
+            "no access and is no approval.",
+            "success",
+        )
+
+    def _return_handoff(self, data: Dict[str, Any], action: str) -> None:
+        from sempy_labs.migration._purview_to_fabric._proposals import return_ask
+
+        session = self._require_session()
+        ask_id = str(data.get("ask_id") or "")
+        record = session.state.get("comments", ask_id) or {}
+        try:
+            new, plan = return_ask(
+                session,
+                ask_id,
+                action,
+                note=str(data.get("note") or "").strip() or None,
+                op_ids=[str(o) for o in data.get("op_ids") or []] or None,
+            )
+        except ValueError as exc:
+            self._status(str(exc), "error")
+            return
+        if plan is not None:
+            self._publish_plan(plan)
+        else:
+            self._publish_plan()
+        who = record.get("author") or "the person who handed it off"
+        n = (new.get("ask") or {}).get("ops") or 0
+        self._status(
+            (
+                f"Sent {n:,} change(s) back to {who}"
+                if action == "sent_back"
+                else f"Declined; {n:,} change(s) went back to {who}"
+            )
+            + ". It is under their Asked of you.",
+            "success",
+        )
+
+    def handoff_send_back(self, data: Dict[str, Any]) -> None:
+        self._return_handoff(data, "sent_back")
+
+    def handoff_decline(self, data: Dict[str, Any]) -> None:
+        if not str(data.get("note") or "").strip():
+            self._status("Say why you decline it.", "error")
+            return
+        self._return_handoff(data, "declined")
 
     def _answer_ask(self, data: Dict[str, Any], before: Any) -> None:
         """A decision recorded on a card someone was asked about answers the request."""
@@ -10266,6 +11046,11 @@ class MigrationController(
             "ask_answer": self.ask_answer,
             "ask_approve": self.ask_approve,
             "ask_withdraw": self.ask_withdraw,
+            "ask_reassign": self.ask_reassign,
+            "handoff_suggest": self.handoff_suggest,
+            "handoff_bulk": self.handoff_bulk,
+            "handoff_send_back": self.handoff_send_back,
+            "handoff_decline": self.handoff_decline,
             "ask_done": self.ask_done,
             "policy_adopt": self.policy_adopt,
             "policy_save": self.policy_save,
@@ -10722,6 +11507,7 @@ class MigrationController(
         )
         self.rows = operations
         self._annotate_rules()
+        self._mark_handed()
         self.widget.plan = {
             "plan_id": plan["plan_id"],
             "revision": plan["revision"],
@@ -11893,6 +12679,7 @@ def purview_to_fabric(
     purview_credential: Optional[Any] = None,
     dark_mode: bool = False,
     purview_auth: Optional[str] = None,
+    mode: Optional[str] = None,
 ):
     """
     Displays the interactive Purview to Fabric migration tool.
@@ -11967,10 +12754,19 @@ def purview_to_fabric(
         Some organizations block device code sign-in with Conditional Access; use
         a service principal from Azure Key Vault then. The token is kept in memory
         only.
+    mode : str, default=None
+        ``"requests"`` opens only the work handed to you to run (Your requests and
+        History), for a colleague who was asked to approve and run changes under
+        their own identity. Defaults to None, which opens it that way automatically
+        when someone handed you work and you do not run the migration, and the
+        full tool otherwise. Either way "Open the full tool" is one click away; it
+        is not access control.
     """
 
     if purview_auth not in (None, "device_code"):
         raise ValueError("purview_auth must be None or 'device_code'.")
+    if mode not in (None, "requests"):
+        raise ValueError("mode must be None or 'requests'.")
 
     from IPython.display import display
     from sempy_labs._helper_functions import (
@@ -11999,6 +12795,7 @@ def purview_to_fabric(
         "lakehouse_name": lakehouse_name,
         "migration_id": migration_id or "",
         "auth_mode": purview_auth or "default",
+        "view_mode": mode or "",
     }
     # Seeded before display(): a trait assigned right after display() can race the
     # comm handshake and never reach the browser.

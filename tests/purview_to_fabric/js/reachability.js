@@ -40,6 +40,11 @@ const ROUTES = [
   ["Plan › Explore", "a source node: change destination, ask", [...EXPLORE, '[data-x-lens="source"]', '[data-x-rows="items"]', '[data-testid="x-tree"] [data-x-node^="collection|"]'], ['[data-testid="x-card"][data-type="source"]', '[data-testid="x-change-dest"]', '[data-testid="x-ask-dest"]', "[data-x-expand]"]],
   ["Plan › Explore", "selection: decide, later, skip, assign, ask, rule, select all matching", [...EXPLORE, '[data-x-node=""]', "[data-x-pick-page]"], ['[data-testid="x-selbar"]', "[data-x-decide]", '[data-x-bulk="defer"]', "[data-x-skip]", "[data-x-assign]", "[data-x-ask]", "[data-x-rule]", "[data-x-clear]"]],
   ["Plan › Explore", "decide many: recommendation, shared answers, later, skip, bring back, remember", [...EXPLORE, "?[data-x-pick-page]:not(:checked)", "[data-x-decide]"], ['[data-testid="x-decide-modal"]', "[data-x-decide-opt]", '[data-testid="x-decide-apply"]', "[data-x-remember]", "[data-x-decide-cancel]"]],
+  // UX v3 Hand off: proactive, from a selection, a destination, one change, or what is ready.
+  ["Plan › Explore", "selection: hand off to run", ["?[data-x-decide-cancel]", ...EXPLORE, '[data-x-node=""]', "?[data-x-pick-page]:not(:checked)"], ['[data-testid="x-selbar"] [data-testid="x-hand"]']],
+  ["Plan › Explore", "a destination node: hand off", ["?[data-x-clear]", ...EXPLORE, '[data-x-lens="destination"]', '[data-testid="x-tree"] [data-x-node]:not([data-x-node=""]):not([data-x-node="No place yet"])'], ['[data-testid="x-card"] [data-testid="x-hand-dest"]']],
+  ["Plan › detail", "hand off one change to run", [...PLAN, '[data-testid="object-row"] [data-detail]'], ['[data-testid="detail-hand"], [data-testid="detail-ask-run"]']],
+  ["Run › Approve", "hand off what is ready", ['[data-step="run"]', '[data-run-tab="approve"]'], ['[data-testid="run-hand-ready"]']],
   ["Policy › Rules", "rule on/off, outcome, why with sources, values", POLICY, ["[data-pol-enabled]", "[data-pol-outcome]", "[data-pol-why]", "[data-pol-param]"]],
   ["Policy › Rules", "switch profile", [...POLICY, "[data-pol-profiles]"], ["[data-pol-adopt]"]],
   ["Policy › Rules", "add a rule (what it is, fact), export, import, reset", [...POLICY, "[data-pol-add]"], ['[data-pol-new="type"]', "[data-pol-export]", "[data-pol-import]", "[data-pol-reset]"]],

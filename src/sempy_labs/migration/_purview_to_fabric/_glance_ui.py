@@ -103,6 +103,8 @@ class GlanceMixin:
             ),
             "value": ask.get("value"),
             "value_label": ask.get("value_label"),
+            "returned": (ask.get("returned") or {}).get("action"),
+            "due": ask.get("due"),
             "ops": ask.get("ops") or 0,
             "open": not comment.get("resolved_by"),
             "answer": (
@@ -112,6 +114,7 @@ class GlanceMixin:
                     "at": resolution.get("at"),
                     "value_label": resolution.get("value_label"),
                     "outcomes": resolution.get("outcomes"),
+                    "note": resolution.get("note"),
                 }
                 if comment.get("resolved_by")
                 else None
@@ -1351,6 +1354,7 @@ class GlanceMixin:
                     "coll": group_key(("", "", row, asset, path)),
                     "decision_source": decision_source(row),
                     "decision_actor": row.get("decision_actor"),
+                    "handed": row.get("handed"),
                     "policy": row.get("policy"),
                     "rule": row.get("rule"),
                     "rule_exceptions": row.get("rule_exceptions") or [],

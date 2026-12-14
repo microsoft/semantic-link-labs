@@ -1,27 +1,54 @@
-// Ren was asked to approve and run the Sales shortcuts Adi cannot write.
+// Ren was handed the Sales shortcuts Adi cannot write: he opens in run mode (Your requests
+// and History only), approves and runs them under his own identity, can send back or
+// decline, and can open the full tool after a warning.
 const live = require("./live.js");
 (async () => {
   const t = await live();
-  const { $, click, errors, settle } = t;
+  const { $, $$, click, type, errors, settle } = t;
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
-  await click($('[data-step="overview"]'));
-  out(/9 changes were handed to you to run/.test(text('[data-testid="home-run-asked"]')) && /adi@contoso.com/.test(text('[data-testid="home-run-asked"]')), "Home: " + text('[data-testid="home-run-asked"]').trim());
-  out(!$(".ui-tour"), "no tour covers it");
-  await click($('[data-testid="home-run-asked"] [data-home-go="execute"]'));
-  const mine = $('[data-testid="run-asked"]');
-  out(!!mine && /asked you to decide what is left, then approve and run 9 operations/.test(mine.textContent) && /4 ready for you/.test(mine.textContent) && /1 still needs your decision/.test(mine.textContent) && /please run these/.test(mine.textContent), "Run leads with what was asked, and the note");
-  await click($("[data-ask-approve]"));
-  out(/Approved 4 (operation|change)/.test((t.traits.status || {}).message || ""), "Ren approves them as himself: " + ((t.traits.status || {}).message || ""));
-  await click($('[data-run-tab="run"]')); await click($("[data-execute]"));
-  for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) { const b = $("[data-execute]"); await settle(); }
+  for (let i = 0; i < 10 && !$('[data-testid="your-requests"]'); i++) await settle();
+  const steps = $$("[data-rail] [data-step]").map((b) => b.dataset.step);
+  out(JSON.stringify(steps) === JSON.stringify(["requests", "history"]), "run mode: the rail shows only Your requests and History: " + steps.join(", "));
+  out(!!$('[data-testid="rail-run-full"]'), "with a quiet Open the full tool link");
+  const page = text('[data-testid="your-requests"]');
+  out(/adi@contoso\.com handed you 9 changes to run/.test(page) && /please run these/.test(page), "the request says who handed what, with the note: " + page.slice(0, 120));
+  out(/shortcut/i.test(text('[data-testid="req-kinds"]')), "a summary by kind: " + text('[data-testid="req-kinds"]'));
+  out(!!$('[data-testid="req-perm"]'), "their own permission check: " + text('[data-testid="req-perm"]').trim());
+  out(/1 still needs a decision/.test(text('[data-testid="req-step-decide"]')) && !!$('[data-testid="req-decide"]'), "a Decide first step: " + text('[data-testid="req-step-decide"]').trim().slice(0, 80));
+  out($$('[data-testid="req-change"]').length === 9, "a read-only list of the 9 changes");
+  await click($('[data-testid="req-change"] [data-req-op]'));
+  const insp = text('[data-testid="req-insp"]');
+  out(/Decided by|Rule|Recommended|Nobody yet/.test(insp) && !$('[data-testid="req-insp"] [data-dest-change],[data-testid="req-insp"] [data-detail-change]'), "its inspector says who decided, with no Change: " + insp.slice(0, 80));
+  // Send back: blocked changes are ticked for him.
+  await click($('[data-testid="req-back"]'));
+  out(!!$('[data-testid="req-back-form"]') && $$("[data-req-tick]").length > 0, "Send back asks for a note and which changes");
+  await click($('[data-testid="req-back"]'));
+  await click($('[data-testid="req-decline"]'));
+  await click($('[data-testid="req-decline-send"]'));
+  out(!t.sent.some((m) => m.action === "handoff_decline"), "Decline needs a reason");
+  await click($('[data-testid="req-decline"]'));
+  await click($('[data-testid="req-approve"]'));
+  out(/Approved 4 (operation|change)/.test((t.traits.status || {}).message || ""), "Ren approves the ready ones as himself: " + ((t.traits.status || {}).message || ""));
+  out(!!$('[data-testid="your-requests"]'), "and stays on Your requests");
+  await click($('[data-testid="req-run"]'));
+  for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) await settle();
   out(((t.traits.execution || {}).applied || 0) === 4, "and runs them: " + JSON.stringify((t.traits.execution || {}).applied));
-  await click($('[data-step="plan"]'));
-  out(!$('[data-testid="wl-answered"]'), "a finished run is activity, not a question");
+  out(!!$('[data-testid="your-requests"]'), "still in run mode after the run");
+  out(/4 applied/.test(text('[data-testid="req-done"]')) && /still open/.test(text('[data-testid="req-done"]')), "the request closes with its results: " + text('[data-testid="req-done"]').trim());
   await click($('[data-step="history"]'));
+  out(!!$('[data-pane="history"].active') && $$("[data-rail] [data-step]").length === 2, "History is open in run mode");
   await click($('[data-h-type="requests"]'));
-  out(/ren@contoso.com/.test(text('[data-testid="history-asks"]')) && /Sales/.test(text('[data-testid="history-asks"]')), "History records the request and who answered it: " + text('[data-testid="history-asks"]').trim().slice(0, 160));
+  out(/Sales/.test(text('[data-testid="history-asks"]')), "History records the request: " + text('[data-testid="history-asks"]').trim().slice(0, 120));
+  await click($('[data-testid="rail-run-full"]'));
+  out(/voids adi@contoso\.com\u2019s approval/.test(text('[data-testid="run-full-warn"]')), "Open the full tool warns first: " + text('[data-testid="run-full-warn"]').trim().slice(0, 140));
+  await click($('[data-testid="run-full-yes"]'));
+  out($$("[data-rail] [data-step]").length > 5, "then the full rail is shown");
+  await click($('[data-step="requests"]'));
+  out(!!$('[data-testid="run-back"]'), "and Requests leads back to Your requests");
+  await click($('[data-testid="run-back"]'));
+  out(!!$('[data-testid="your-requests"]'), "which returns to run mode");
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
 })().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });

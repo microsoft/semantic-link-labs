@@ -1450,6 +1450,7 @@ class PurviewToFabricSession:
         value_label: Optional[str] = None,
         subject: Optional[str] = None,
         label: Optional[str] = None,
+        _extra: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Ask a person to make a decision, or to review a choice (FR-44).
 
@@ -1467,7 +1468,8 @@ class PurviewToFabricSession:
         note : str, default=None
             A message for the person.
         mode : str, default="decide"
-            ``decide`` or ``review`` (confirm or change ``value``).
+            ``decide``, ``review`` (confirm or change ``value``) or ``run`` (see
+            :meth:`handoff`).
         value, value_label : default=None
             The choice to review, as recorded and in words.
         subject : str, default=None
@@ -1495,9 +1497,103 @@ class PurviewToFabricSession:
                 label=label,
                 value=value,
                 value_label=value_label,
+                **{k: v for k, v in (_extra or {}).items() if v},
             )
 
         record, _ = self._run(run)
+        self._ctx = None
+        return proposals.comment_view(record)
+
+    def handoff(
+        self,
+        op_ids: List[str],
+        assignee: Any,
+        note: Optional[str] = None,
+        due: Optional[str] = None,
+        decide: Optional[str] = None,
+        label: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Hand changes off to a person to approve and run under their own identity
+        (what the tool's "Hand off to run..." records; FR-44, AC-44.12).
+
+        The changes are assigned to the person and leave your approval list until
+        they run them, send them back or decline, or you withdraw the request.
+        Nothing is sent: tell them yourself. It grants no access and is no approval.
+
+        Parameters
+        ----------
+        op_ids : list[str]
+            The changes to hand off.
+        assignee : str | dict
+            A name, user principal name or object ID from :meth:`people`, or
+            ``{"object_id" | "upn" | "name"}``.
+        note : str, default=None
+            A message for the person.
+        due : str, default=None
+            When you need it by (an ISO date).
+        decide : str, default=None
+            With decisions still open: ``me`` (you decide first, they run) or
+            ``them`` (they decide and run).
+        label : str, default=None
+            What is handed off, in words.
+        """
+
+        from sempy_labs.migration._purview_to_fabric._glance_ui import ASK_PREFIX
+
+        if not op_ids:
+            raise ValueError("Give the changes to hand off.")
+        return self.ask(
+            op_ids,
+            assignee,
+            note=note,
+            mode="run",
+            subject=f"{ASK_PREFIX}api.{op_ids[0]}",
+            label=label or f"{len(op_ids):,} change(s)",
+            _extra={"due": due, "decide": decide},
+        )
+
+    def reassign(
+        self, comment_id: str, assignee: Any, note: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Give an open request (a hand off or a decision) to someone else."""
+
+        def run():
+            ctx = self._context()
+            wanted = assignee if isinstance(assignee, dict) else {"name": str(assignee)}
+            try:
+                person = proposals._resolve_person(dict(wanted), ctx)
+            except proposals._Invalid as exc:
+                raise ValueError(str(exc)) from None
+            return proposals.reassign_ask(self._session, comment_id, person, note)
+
+        record, _ = self._run(run)
+        self._ctx = None
+        return proposals.comment_view(record)
+
+    def send_back(
+        self,
+        comment_id: str,
+        note: Optional[str] = None,
+        op_ids: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Send a hand off back to whoever handed it to you (optionally only some of
+        its changes). Returns the request that goes back to them."""
+
+        record, _ = self._run(
+            lambda: proposals.return_ask(
+                self._session, comment_id, "sent_back", note, op_ids
+            )
+        )
+        self._ctx = None
+        return proposals.comment_view(record)
+
+    def decline(self, comment_id: str, reason: str) -> Dict[str, Any]:
+        """Decline a hand off, with the reason; its changes go back to whoever
+        handed it to you. Returns the request that goes back to them."""
+
+        record, _ = self._run(
+            lambda: proposals.return_ask(self._session, comment_id, "declined", reason)
+        )
         self._ctx = None
         return proposals.comment_view(record)
 

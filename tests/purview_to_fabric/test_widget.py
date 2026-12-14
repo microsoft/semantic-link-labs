@@ -22,6 +22,7 @@ def test_public_entry_point_is_exported_from_migration():
         "purview_credential",
         "dark_mode",
         "purview_auth",
+        "mode",
     ]
     assert all(p.default is None for n, p in parameters.items() if n != "dark_mode")
     assert parameters["dark_mode"].default is False

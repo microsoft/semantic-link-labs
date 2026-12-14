@@ -1,0 +1,253 @@
+"""Hand off (UX v3): proactive hand offs, the receiver's run mode, and every state
+transition of a hand off: create, run, send back, decline, withdraw, reassign and
+close (FR-44, AC-44.12, AC-45.7, AC-46.6, AC-13.4)."""
+
+import pytest
+
+from sempy_labs.migration._purview_to_fabric import _proposals as proposals
+from sempy_labs.migration._purview_to_fabric._state import MemoryStateStore
+from tests.purview_to_fabric import fakes
+from tests.purview_to_fabric.test_ask import ADI, REN, _person
+from tests.purview_to_fabric.test_handoff import _fabric
+
+KAI = "kai@contoso.com"
+
+
+def _setup():
+    store, fabric = MemoryStateStore(), _fabric()
+    fabric.roles[KAI] = {fakes.WORKSPACE_ID: "write", fakes.WS_SALES: "write"}
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    return store, fabric, adi, aw
+
+
+def _hand_ready(adi, aw, person=REN, **extra):
+    ready = [r["op_id"] for r in adi.rows if r["status"] == "ready"]
+    assert ready
+    adi.handle(
+        dict(
+            {
+                "action": "ask",
+                "mode": "run",
+                "person": person,
+                "selection": {"op_ids": ready},
+                "note": "Please run these.",
+                "due": "2026-12-31",
+                "decide": "them",
+            },
+            **extra,
+        )
+    )
+    assert aw.status["kind"] == "success", aw.status
+    return ready
+
+
+def _record(ctl):
+    return next(
+        c
+        for c in proposals.asks(ctl.session.state)
+        if (c.get("ask") or {}).get("mode") == "run"
+    )
+
+
+def test_a_proactive_hand_off_leaves_the_senders_approval_list():
+    store, fabric, adi, aw = _setup()
+    before = aw.plan["stats"]["ready"]
+    ready = _hand_ready(adi, aw)
+    assert aw.plan["stats"]["ready"] == before - len(ready)
+    assert all(r.get("handed") == "Ren" for r in adi.rows if r["op_id"] in ready)
+    record = _record(adi)
+    assert record["ask"]["due"] == "2026-12-31" and record["ask"]["decide"] == "them"
+    hf = aw.tasks["handoff"]
+    (mine,) = hf["by_me"]
+    assert mine["open"] and mine["to"] == "Ren" and mine["waiting"] == len(ready)
+    assert hf["waiting"] == len(ready) and hf["waiting_people"] == ["Ren"]
+    assert hf["is_owner"] and not hf["run_mode"]
+    # Approving everything ready no longer includes them.
+    adi.handle({"action": "approve", "ready_digest": aw.plan["ready_digest"]})
+    assert not set(ready) & set(adi.session.approved_operations())
+
+
+def test_the_receiver_gets_run_mode_and_a_request_with_its_changes():
+    store, fabric, adi, aw = _setup()
+    ready = _hand_ready(adi, aw)
+    ren, rw = _person(store, fabric, REN)
+    hf = rw.tasks["handoff"]
+    assert hf["run_mode"] and not hf["is_owner"] and hf["owner"] == ADI
+    (asked,) = hf["for_me"]
+    assert asked["total"] == len(ready) and asked["ready"] == len(ready)
+    assert asked["due"] == "2026-12-31" and asked["decide_by"] == "them"
+    assert {c["op"] for c in asked["changes"]} == set(ready)
+    assert sum(n for _, n in asked["kinds"]) == len(ready)
+    # Not handed for Ren: they are in his approval list.
+    assert not any(r.get("handed") for r in ren.rows)
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    # Closed when nothing is left: the results flow back to Adi.
+    assert not rw.tasks["handoff"]["for_me"]
+    fabric._actor = ADI
+    adi.handle({"action": "plan"})
+    (mine,) = aw.tasks["handoff"]["by_me"]
+    assert not mine["open"] and mine["answer"]["action"] == "ran"
+    assert mine["applied"] == len(ready) and aw.tasks["handoff"]["waiting"] == 0
+
+
+def test_the_owner_never_gets_run_mode_unless_asked_for_it():
+    store, fabric, adi, aw = _setup()
+    assert not aw.tasks["handoff"]["run_mode"]
+    aw.form = {"view_mode": "requests"}
+    adi.handle({"action": "plan"})
+    hf = aw.tasks["handoff"]
+    assert hf["run_mode"] and hf["forced"]
+
+
+def test_older_state_without_an_owner_uses_the_creator():
+    store, fabric, adi, aw = _setup()
+    state = adi.session.state
+    migration = dict(state.migration)
+    migration.pop("owner")
+    assert proposals.migration_owner(type(state)()) == {"actor": None}
+    state.put("migration", migration)
+    assert proposals.migration_owner(state) == {"actor": ADI}
+    assert proposals.is_owner(state, {"name": ADI})
+    assert not proposals.is_owner(state, {"name": REN, "object_id": "oid-ren"})
+
+
+def test_send_back_returns_the_named_changes_to_the_sender():
+    store, fabric, adi, aw = _setup()
+    ready = _hand_ready(adi, aw)
+    ren, rw = _person(store, fabric, REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    ren.handle(
+        {
+            "action": "handoff_send_back",
+            "ask_id": asked["id"],
+            "note": "The first one needs another connection.",
+            "op_ids": ready[:1],
+        }
+    )
+    assert rw.status["kind"] == "success" and "Sent 1 change(s) back" in (
+        rw.status["message"]
+    )
+    closed = adi.session.state.get("comments", asked["id"])
+    state = ren.session.state
+    closed = state.get("comments", asked["id"])
+    assert closed["resolution"]["action"] == "sent_back"
+    assert closed["resolution"]["note"] == "The first one needs another connection."
+    back = next(
+        c for c in proposals.asks(state) if (c.get("ask") or {}).get("returned")
+    )
+    assert back["ask"]["mode"] == "decide" and back["ask"]["op_ids"] == ready[:1]
+    assert back["ask"]["returned"]["action"] == "sent_back"
+    assert not rw.tasks["handoff"]["for_me"]
+    fabric._actor = ADI
+    adi.handle({"action": "plan"})
+    assert aw.home["asks"]["for_me"] == 1
+    assert not any(r.get("handed") for r in adi.rows)
+    (inbox,) = aw.home["asks"]["inbox"]
+    assert "sent back" in inbox["label"]
+
+
+def test_decline_needs_a_reason_and_returns_everything():
+    store, fabric, adi, aw = _setup()
+    ready = _hand_ready(adi, aw)
+    ren, rw = _person(store, fabric, REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    ren.handle({"action": "handoff_decline", "ask_id": asked["id"], "note": " "})
+    assert rw.status["kind"] == "error"
+    with pytest.raises(ValueError):
+        proposals.return_ask(ren.session, asked["id"], "declined", "")
+    ren.handle(
+        {"action": "handoff_decline", "ask_id": asked["id"], "note": "On leave."}
+    )
+    assert rw.status["kind"] == "success"
+    back = next(
+        c
+        for c in proposals.asks(ren.session.state)
+        if (c.get("ask") or {}).get("returned")
+    )
+    assert set(back["ask"]["op_ids"]) == set(ready)
+    assert back["ask"]["returned"]["action"] == "declined"
+    assert back["text"] == "On leave."
+
+
+def test_withdraw_brings_the_changes_back_to_the_senders_approval_list():
+    store, fabric, adi, aw = _setup()
+    before = aw.plan["stats"]["ready"]
+    _hand_ready(adi, aw)
+    adi.handle({"action": "ask_withdraw", "ask_id": _record(adi)["comment_id"]})
+    assert aw.plan["stats"]["ready"] == before
+    assert not any(r.get("handed") for r in adi.rows)
+    assert aw.tasks["handoff"]["waiting"] == 0
+
+
+def test_reassign_gives_the_hand_off_to_someone_else():
+    store, fabric, adi, aw = _setup()
+    _hand_ready(adi, aw)
+    record = _record(adi)
+    adi.handle(
+        {"action": "ask_reassign", "ask_id": record["comment_id"], "person": KAI}
+    )
+    assert aw.status["kind"] == "success", aw.status
+    record = adi.session.state.get("comments", record["comment_id"])
+    assert record["ask"]["assignee"]["actor"] == KAI
+    assert REN in record["ask"]["reassigned"][0]["from"]
+    assert {r.get("handed") for r in adi.rows if r.get("handed")} == {KAI}
+    ren, rw = _person(store, fabric, REN)
+    assert not rw.tasks["handoff"]["for_me"] and not rw.tasks["handoff"]["run_mode"]
+    kai, kw = _person(store, fabric, KAI)
+    assert len(kw.tasks["handoff"]["for_me"]) == 1
+    # A closed request cannot be reassigned.
+    adi.handle({"action": "ask_withdraw", "ask_id": record["comment_id"]})
+    with pytest.raises(ValueError):
+        proposals.reassign_ask(adi.session, record["comment_id"], {"actor": REN})
+
+
+def test_a_hand_off_of_nothing_left_is_refused():
+    store, fabric, adi, aw = _setup()
+    ready = _hand_ready(adi, aw)
+    # Already handed: nothing more to hand off.
+    adi.handle(
+        {"action": "ask", "mode": "run", "person": KAI, "selection": {"op_ids": ready}}
+    )
+    assert aw.status["kind"] == "error"
+    assert len([c for c in proposals.asks(adi.session.state)]) == 1
+
+
+def test_suggestions_and_bulk_hand_off_each_workspace_to_its_writer():
+    store, fabric, adi, aw = _setup()
+    adi.handle({"action": "handoff_suggest", "run_ws": fakes.WS_SALES, "key": "k"})
+    sug = aw.tasks["handoff"]["suggest"]
+    assert sug["key"] == "k" and sug["total"] >= 1
+    (group,) = sug["groups"]
+    assert group["workspace"] == "Sales EMEA"
+    assert group["suggested"] == "Ren (ren@contoso.com)" and group["writers_known"]
+    adi.handle({"action": "handoff_bulk", "run_ws": fakes.WS_SALES})
+    assert aw.status["kind"] == "success", aw.status
+    record = _record(adi)
+    assert record["ask"]["assignee"]["actor"].startswith("Ren")
+    assert record["subject"].endswith(f"|run.{fakes.WS_SALES}")
+    assert aw.tasks["handoff"]["blocked"][0]["request"]["to"] == "Ren"
+
+
+def test_the_agent_api_hands_off_sends_back_and_declines():
+    store, fabric, adi, aw = _setup()
+    from sempy_labs.migration._purview_to_fabric._agent import PurviewToFabricSession
+
+    ready = [r["op_id"] for r in adi.rows if r["status"] == "ready"]
+    api = PurviewToFabricSession(adi.session)
+    view = api.handoff(ready, REN, note="Over to you", due="2026-12-01", decide="me")
+    assert view["ask"]["mode"] == "run" and view["ask"]["op_ids"] == ready
+    assert view["ask"]["due"] == "2026-12-01" and view["ask"]["decide"] == "me"
+    again = api.reassign(view["comment_id"], KAI)
+    assert again["ask"]["assignee"]["actor"] == KAI
+    back = api.send_back(view["comment_id"], "Not mine", ready[:1])
+    assert back["ask"]["returned"]["action"] == "sent_back"
+    assert back["ask"]["op_ids"] == ready[:1]
+    second = api.handoff(ready, REN)
+    declined = api.decline(second["comment_id"], "No time")
+    assert declined["ask"]["returned"]["action"] == "declined"

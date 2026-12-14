@@ -290,6 +290,7 @@ def make_migration(
     workspace_name: Optional[str],
     actor: Optional[str],
     migration_id: Optional[str] = None,
+    owner: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     migration_id = migration_id or new_id()
     return {
@@ -300,6 +301,14 @@ def make_migration(
         "destination": {"workspace_id": workspace_id, "workspace_name": workspace_name},
         "created_at": utc_now(),
         "created_by": actor,
+        # Who runs the migration (the creator): run handoffs open their receivers'
+        # request view instead of the full tool (FR-44). Older state has none; the
+        # creator's name stands in for it (see _proposals.migration_owner).
+        "owner": {
+            "actor": actor,
+            "tenant_id": (owner or {}).get("tenant_id"),
+            "object_id": (owner or {}).get("object_id"),
+        },
     }
 
 

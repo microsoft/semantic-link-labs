@@ -414,6 +414,7 @@ class MigrationSession:
                     workspace_id=workspace_id,
                     workspace_name=workspace_name,
                     actor=actor.get("name"),
+                    owner=actor,
                 ),
             )
             self.store.save(state)
