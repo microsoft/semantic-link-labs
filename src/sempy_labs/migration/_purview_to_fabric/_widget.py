@@ -265,8 +265,6 @@ _GLANCE_CSS = """
 .slls-p2f .gl-seg button:first-child { border-left:0; }
 .slls-p2f .gl-seg button.on { background:var(--ui-accent-soft); color:var(--ui-accent); font-weight:600; }
 .slls-p2f .gl-objtools { flex-wrap:wrap; } .slls-p2f .gl-objtools .sp { flex:1; }
-.slls-p2f .gl-otable tr.gl-grp td { background:var(--ui-bg-secondary); font-weight:650; }
-.slls-p2f .gl-otable tr.gl-grp svg { width:14px; height:14px; vertical-align:-2px; margin-right:6px; color:var(--ui-text-secondary); }
 .slls-p2f .gl-cell { display:flex; align-items:center; gap:8px; min-width:0; } .slls-p2f .gl-cell .nm { font-weight:600; }
 .slls-p2f .gl-cell .ui-crumb { margin-top:3px; }
 .slls-p2f .gl-objwrap { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start; }
@@ -341,7 +339,7 @@ _V2_CSS = r"""
 .slls-p2f .slls-p2f-table th { font-size:12px; padding:9px 12px; }
 .slls-p2f .slls-p2f-table td { padding:9px 12px; vertical-align:middle; }
 .slls-p2f .slls-p2f-btn { font-weight:600; font-size:13px; }
-.slls-p2f .slls-p2f-stat-sub, .slls-p2f .slls-p2f-step-card .s, .slls-p2f .slls-p2f-legend, .slls-p2f .slls-p2f-badge { font-size:12px; }
+.slls-p2f .slls-p2f-stat-sub, .slls-p2f .slls-p2f-badge { font-size:12px; }
 .slls-p2f .slls-p2f-wl-stage, .slls-p2f .slls-p2f-railhead, .slls-p2f .slls-p2f-dsec h4 { font-size:12px; }
 .slls-p2f .slls-p2f-banner { border-radius:10px; }
 /* Outcome chips (one tone and icon per outcome, everywhere). */
@@ -467,7 +465,7 @@ _V2_CSS = r"""
 .slls-p2f .gl-objtools .slls-p2f-facet { width:auto; }
 .slls-p2f .gl-objtools .sp { flex:1 0 100%; height:0; }
 .slls-p2f .gl-objtools .sp + .slls-p2f-muted { margin-right:auto; font-size:13px; }
-.slls-p2f .gl-ocur .gl-cv, .slls-p2f .gl-ocur > * { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:0 1 auto; }
+.slls-p2f .gl-ocur > * { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:0 1 auto; }
 .slls-p2f .gl-omore { font-size:12px; font-weight:600; color:var(--ui-text-secondary); padding:1px 6px; border-radius:999px; background:var(--ui-surface-2); flex:none !important; overflow:visible !important; }
 .slls-p2f .gl-olist { container-type:inline-size; container-name:olist; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg); overflow:hidden; }
 .slls-p2f .gl-ohead, .slls-p2f .gl-orow { display:grid; grid-template-columns:minmax(0,1.15fr) 18px minmax(0,1.15fr) minmax(0,1fr) 128px 118px; gap:12px; align-items:center; padding:0 16px; }
@@ -593,13 +591,7 @@ _WIDGET_CSS = """
 .slls-p2f-hero-n { font-size:34px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1; min-width:64px; text-align:right; }
 .slls-p2f-hero-text { flex:1; min-width:0; }
 .slls-p2f-hero-text .slls-p2f-track { margin-top:8px; }
-.slls-p2f-subtabs, .slls-p2f-wl { --ui-fg-primary:var(--ui-text); --ui-fg-secondary:var(--ui-text-secondary); --ui-accent-bg:var(--ui-accent-soft); }
-.slls-p2f-subtabs .spacer { flex:1; }
-.slls-p2f-subtabs { display:flex; align-items:center; gap:4px; margin-bottom:12px; border-bottom:1px solid var(--ui-border); }
-.slls-p2f-subtab { border:0; background:none; padding:8px 14px; font:inherit; color:var(--ui-fg-secondary); cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; }
-.slls-p2f-subtab[aria-selected="true"] { color:var(--ui-fg-primary); border-bottom-color:var(--ui-accent); font-weight:600; }
-.slls-p2f-subtab .n { margin-left:6px; color:var(--ui-fg-secondary); font-size:12px; }
-.slls-p2f-subtabs .spacer { flex:1; }
+.slls-p2f-wl { --ui-fg-primary:var(--ui-text); --ui-fg-secondary:var(--ui-text-secondary); --ui-accent-bg:var(--ui-accent-soft); }
 .slls-p2f-wl { display:grid; grid-template-columns:270px minmax(0,1fr); gap:16px; align-items:start; }
 .slls-p2f-wl.with-side { grid-template-columns:270px minmax(0,1fr) minmax(300px,380px); }
 .slls-p2f-wl-rail { max-height:calc(100vh - 250px); min-height:320px; overflow:auto; border:1px solid var(--ui-border); border-radius:10px; padding:6px; background:var(--ui-bg-primary); }
@@ -625,27 +617,14 @@ _WIDGET_CSS = """
 .slls-p2f-wl-sub { margin-top:12px; padding:10px 12px; border:1px solid var(--ui-border); border-radius:8px; }
 .slls-p2f-wl-sub .slls-p2f-wl-h { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--ui-fg-secondary); }
 .slls-p2f-path { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
-.slls-p2f-wrow td { background:var(--ui-bg-secondary); }
-.slls-p2f-wrow .slls-p2f-muted { font-size:12px; }
 .slls-p2f-sharebar { height:6px; border-radius:3px; background:var(--ui-bg-tertiary, var(--ui-border)); overflow:hidden; margin:2px 0 8px; }
 .slls-p2f-sharebar .slls-p2f-fill { height:100%; background:var(--ui-accent); }
 .slls-p2f-chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
 .slls-p2f-chip.warn { border-color:var(--ui-warn, #b07a00); }
-.slls-p2f-pickgrid { display:grid; grid-template-columns:1fr 1.4fr; gap:12px; margin-top:10px; }
-.slls-p2f-pickgrid.grouped { grid-template-columns:200px 1.2fr 1.4fr; }
-.slls-p2f-pickcol { min-width:0; max-height:340px; overflow:auto; border:1px solid var(--ui-border); border-radius:8px; padding:6px; }
-.slls-p2f-pickrow { display:flex; justify-content:space-between; gap:8px; align-items:center; width:100%; text-align:left; padding:6px 8px; border:0; border-radius:6px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
-.slls-p2f-pickrow:hover, .slls-p2f-pickrow.active { background:var(--ui-bg-secondary); }
-.slls-p2f-pickrow.active { box-shadow:inset 3px 0 0 var(--ui-accent); }
-.slls-p2f-pickrow[aria-disabled="true"] { opacity:.6; cursor:not-allowed; }
-.slls-p2f-picker { position:fixed; top:50%; left:7%; right:7%; transform:translateY(-50%); max-height:70vh; z-index:50; overflow:auto; margin:0; background:var(--ui-bg-secondary); box-shadow:0 0 0 100vmax rgba(0,0,0,.38), 0 12px 40px rgba(0,0,0,.35); }
 .slls-p2f-track { height:8px; border-radius:999px; background:var(--ui-bg-secondary); border:1px solid var(--ui-border); overflow:hidden; }
 .slls-p2f-fill { height:100%; background:var(--ui-accent); transition:width .3s cubic-bezier(.4,0,.2,1); }
 .slls-p2f-progress-label { margin-top:6px; font-size:12px; color:var(--ui-text-secondary); }
 .slls-p2f-empty { padding:26px; text-align:center; color:var(--ui-text-tertiary); }
-.slls-p2f-later { display:flex; gap:12px; align-items:flex-start; }
-.slls-p2f-later svg { width:20px; height:20px; color:var(--ui-accent); flex:0 0 auto; }
-.slls-p2f-later ul { margin:8px 0 0; padding-left:18px; color:var(--ui-text-secondary); line-height:1.6; }
 .slls-p2f-attribution { padding:0 20px 14px; }
 .slls-p2f-note { margin-top:5px; font-size:12px; line-height:1.45; color:var(--ui-text-secondary); }
 .slls-p2f-note.bad { color:var(--ui-danger-text); }
@@ -687,22 +666,7 @@ select.slls-p2f-inline, button.slls-p2f-inline { max-width:100%; }
 .slls-p2f-table tr.sel td { background:var(--ui-accent-soft); }
 .slls-p2f-table .slls-p2f-btn { white-space:nowrap; }
 .slls-p2f-connectbox > summary { cursor:pointer; color:var(--ui-text-secondary); margin:4px 0 12px; font-weight:600; }
-.slls-p2f-funnel { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin-bottom:16px; }
-.slls-p2f-step-card { text-align:left; border:1px solid var(--ui-border); border-radius:8px; padding:12px 14px; background:var(--ui-bg); color:var(--ui-text); cursor:pointer; }
-.slls-p2f-step-card:hover { border-color:var(--ui-accent); }
-.slls-p2f-step-card .v { font-size:24px; font-weight:650; font-variant-numeric:tabular-nums; }
-.slls-p2f-step-card .l { font-size:12px; color:var(--ui-text-secondary); }
-.slls-p2f-step-card .s { font-size:11.5px; color:var(--ui-text-tertiary); margin-top:2px; }
-.slls-p2f-bar { display:flex; height:10px; border-radius:999px; overflow:hidden; background:var(--ui-bg-secondary); border:1px solid var(--ui-border); }
-.slls-p2f-bar span { display:block; height:100%; }
-.slls-p2f-q-applied { background:var(--ui-accent); } .slls-p2f-q-ready { background:var(--ui-accent); opacity:.55; }
-.slls-p2f-q-needs { background:var(--ui-text-secondary); opacity:.6; } .slls-p2f-q-blocked { background:var(--ui-danger-text); } .slls-p2f-q-hidden { background:var(--ui-text-tertiary); opacity:.3; }
-.slls-p2f-legend { display:flex; gap:12px; flex-wrap:wrap; font-size:11.5px; color:var(--ui-text-secondary); margin-bottom:8px; }
-.slls-p2f-legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
-.slls-p2f-agentnote { display:flex; gap:8px; align-items:flex-start; font-size:12.5px; color:var(--ui-text-secondary); padding:8px 12px; border:1px dashed var(--ui-border-strong); border-radius:8px; margin-bottom:14px; }
-.slls-p2f-agentnote svg { width:15px; height:15px; flex:none; margin-top:1px; color:var(--ui-accent); }
 .slls-p2f-crumbs { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:12.5px; margin-bottom:10px; color:var(--ui-text-secondary); }
-@media (max-width:860px) { .slls-p2f-funnel { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .slls-p2f-railhead { margin:12px 10px 4px; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--ui-text-tertiary); }
 .slls-p2f-rules { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
 .slls-p2f-rule { font-size:12px; padding:4px 8px; border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-bg-secondary); }
@@ -745,7 +709,6 @@ _WIDGET_CSS += """
 .slls-p2f .pol-current { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; margin-bottom:16px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg-secondary); font-size:13px; }
 .slls-p2f .pol-current b { font-size:14px; }
 .slls-p2f .pol-current-acts { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-.slls-p2f .pol-sections { margin:0 0 16px; }
 .slls-p2f .pol-reasons { margin:0 0 16px; font-size:13px; }
 .slls-p2f .pol-reasons > .slls-p2f-muted { font-weight:600; color:var(--ui-text); margin-bottom:4px; }
 .slls-p2f .pol-left-card .pol-reasons { margin:0; }
@@ -806,8 +769,7 @@ _WIDGET_CSS += """
 .slls-p2f .pol-delta i[data-dir=bad] { color:var(--ui-c-needs-fg); }
 .slls-p2f .pol-dchip { display:inline-flex; align-items:center; gap:4px; font-weight:600; }
 .slls-p2f .pol-sim { display:inline-flex; gap:6px; align-items:center; font-size:13px; }
-.slls-p2f .pol-hint { font-size:12px; }
-.slls-p2f .pol-left, .slls-p2f .pol-norule { margin:6px 0; font-size:13px; }
+.slls-p2f .pol-norule { margin:6px 0; font-size:13px; }
 .slls-p2f .pol-byrule { display:grid; grid-template-columns:minmax(220px, 1fr) 3fr; gap:12px; margin-top:12px; }
 .slls-p2f .pol-byrule-list { display:flex; flex-direction:column; gap:4px; }
 @container p2f (max-width: 899px) { .slls-p2f .pol-rule { grid-template-columns:36px minmax(0,1fr) auto; } .slls-p2f .pol-reach { display:none; } .slls-p2f .pol-acts { grid-column:3; } .slls-p2f .p2f-outsel { grid-column:2; justify-self:start; grid-row:2; } .slls-p2f .pol-reason { grid-template-columns:minmax(0,1fr) auto; } .slls-p2f .pol-reason > :nth-child(3) { display:none; } .slls-p2f .pol-byrule { grid-template-columns:1fr; } }
@@ -823,23 +785,15 @@ _WIDGET_CSS += """
 .slls-p2f-btn { border-radius:var(--ui-r-sm); transition:transform var(--ui-dur) var(--ui-ease), box-shadow var(--ui-dur) var(--ui-ease), background var(--ui-dur); }
 .slls-p2f-btn:hover:not(:disabled) { box-shadow:var(--ui-elev-1); }
 .slls-p2f-btn:active:not(:disabled) { transform:translateY(1px); box-shadow:inset 0 1px 3px rgba(0,0,0,.2); }
-.slls-p2f-step-card { border-radius:var(--ui-r-md); transition:transform var(--ui-dur) var(--ui-ease), box-shadow var(--ui-dur) var(--ui-ease), border-color var(--ui-dur); box-shadow:var(--ui-elev-1); }
-.slls-p2f-step-card:hover { transform:translateY(-2px); box-shadow:var(--ui-elev-2); }
-.slls-p2f-step-card:active { transform:none; box-shadow:inset 0 1px 3px rgba(0,0,0,.18); }
 .slls-p2f-group { transition:box-shadow var(--ui-dur) var(--ui-ease); }
 .slls-p2f-group:hover { box-shadow:var(--ui-elev-1); }
 .slls-p2f-gbar { margin:6px 0 0; max-width:360px; }
 .slls-p2f-detail-empty { box-shadow:none; background:transparent; border-style:dashed; }
 .slls-p2f-bulk, .slls-p2f-detail { top:var(--slls-p2f-sticky-h, 0px); }
 @media (max-width:1100px) { .slls-p2f-detail-empty { display:none; } }
-.slls-p2f-home-top { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:16px; align-items:center; margin-bottom:12px; }
-.slls-p2f-heatwrap { overflow-x:auto; margin-bottom:12px; }
-.slls-p2f-heatwrap .ui-heat { min-width:520px; width:100%; }
-.slls-p2f-tools { display:flex; gap:6px; align-items:center; }
-.slls-p2f-tools .slls-p2f-btn { min-height:28px; padding:3px 10px; font-size:var(--ui-fs-sm); }
 .slls-p2f button:focus-visible, .slls-p2f select:focus-visible, .slls-p2f summary:focus-visible, .slls-p2f [tabindex]:focus-visible { outline:2px solid var(--ui-focus); outline-offset:2px; }
 .slls-p2f-group.kbd-on, .slls-p2f-sub.kbd-on { box-shadow:0 0 0 2px var(--ui-focus); }
-@media (max-width:860px) { .slls-p2f-home-top { grid-template-columns:1fr; } .slls-p2f-body { padding:12px; } .slls-p2f-header { padding:12px; } }
+@media (max-width:860px) { .slls-p2f-body { padding:12px; } .slls-p2f-header { padding:12px; } }
 """
 
 _WIDGET_CSS += _V2_CSS
@@ -1894,14 +1848,6 @@ function render({ model, el }) {
         const dec = decLeft(c);
         return `<span class="pol-lead" data-testid="policy-decisions-left">${outcomeChip("needs")}<span><b>${esc(num(dec))}</b> question${dec === 1 ? "" : "s"} left${c.left ? ` <span class="slls-p2f-muted">(${esc(num(c.left))} change${c.left === 1 ? "" : "s"})</span>` : ""}</span></span>`;
     }
-    function polBuckets(c) {
-        return [[c.settled, "settled", true], [c.approve, "to approve yourself", true, "ready, but no rule settles them; approve in Run"], [c.review, "to review before approving (a rule asks)", false], [c.guided, "guided task(s) in Run", false], [c.waiting, "waiting on other work", false], [c.blocked, "blocked", false], [c.deferred, "deferred", true, "", "deferred"], [c.hidden, "hidden", true, "", "hidden"]].filter(([n, , always]) => always || n);
-    }
-    function polChip([n, t, , hint, open]) {
-        const inner = `<b>${esc(num(n))}</b> ${esc(t)}`;
-        if (open && n) return `<button class="slls-p2f-link pol-open" data-pol-open="${open}" aria-expanded="${s.polOpen === open}" data-testid="policy-open-${open}">${inner}</button>`;
-        return `<span${hint ? ` title="${esc(hint)}"` : ""}>${inner}${hint ? ` <span class="slls-p2f-muted pol-hint">(${esc(hint)})</span>` : ""}</span>`;
-    }
     // What the deferred or hidden count holds, by rule or reason (opened from the strip).
     function polOutReasons(c) {
         const open = s.polOpen;
@@ -2131,14 +2077,6 @@ function render({ model, el }) {
         if (!pol().adopted) return "";
         const rows = (ex.rows || []).map((x) => `<tr data-testid="exception-row"><td>${esc(x.label)}<div class="slls-p2f-muted">${esc(kindText(x.kind))}</div></td><td>${esc(x.title || x.rule || "")}</td><td>${esc(x.aspect ? label(x.aspect) : "the rule's outcome")}</td><td><button class="slls-p2f-btn" data-pol-reset-op="${esc(x.op_id || x.subject)}" ${x.aspect ? `data-aspect="${esc(x.aspect)}"` : ""} data-testid="exception-reset" ${busyAttr()}>Reset to policy</button></td></tr>`);
         return `<div data-testid="policy-exceptions">${card(I.workflow, `Exceptions to the policy (${num(ex.count || 0)})`, `<p class="slls-p2f-hint">Where your own decision replaces a rule's. Reset to policy hands it back to the rule.</p>` + table(["Operation", "Rule", "What you decided yourself", ""], rows, "No exceptions: every rule decides what it matches."))}</div>`;
-    }
-    function polLeftBar() {
-        const p = pol();
-        if (!p.profiles) return "";
-        if (!p.adopted) return `<div class="pol-left" data-testid="policy-left-bar"><span>No policy: every decision is yours.</span> <button class="slls-p2f-link" data-dtab-go="policy">Choose a policy</button></div>`;
-        const c = p.counts || {};
-        const extra = [[c.settled, "settled by policy"], [c.guided, "guided task(s) in Run"], [c.waiting, "waiting on other work"], [c.deferred, "deferred"], [c.hidden, "hidden"]].filter(([n]) => n).map(([n, t]) => `${esc(num(n))} ${esc(t)}`).join(" \u00b7 ");
-        return `<div class="pol-left" data-testid="policy-left-bar" role="status"><span>${polLeftLead(c)}${extra ? ` \u00b7 ${extra}` : ""}</span> <button class="slls-p2f-link" data-dtab-go="byrule">Review by rule</button>${polReasons()}</div>`;
     }
     // Under the Questions hero: why questions are left, folded, with the policy's suggestions.
     function questionsWhy() {
