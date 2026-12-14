@@ -231,7 +231,7 @@ class PolicyMixin:
         self._status(
             f"Policy saved: {_left_text(counts)}, {counts.get('settled', 0):,} "
             f"settled, {counts.get('deferred', 0):,} deferred, "
-            f"{counts.get('hidden', 0):,} hidden. Approvals of operations it changed "
+            f"{counts.get('hidden', 0):,} hidden. Approvals of changes it edited "
             "no longer apply.",
             "success",
         )
@@ -463,7 +463,7 @@ class PolicyMixin:
         self._publish_approvals()
         self._publish_policy(approve=None)
         self._status(
-            f"Approved {approved:,} operation(s) settled by policy, under your identity. "
+            f"Approved {approved:,} change(s) settled by policy, under your identity. "
             "Execute runs them.",
             "success",
         )

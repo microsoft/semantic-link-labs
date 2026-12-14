@@ -82,7 +82,7 @@ def test_hidden_operations_leave_the_plan_and_resurface_when_their_source_change
             "selection": {"op_ids": [ready["op_id"]]},
         }
     )
-    assert widget.status["message"].startswith("Deferred 1 operation(s)")
+    assert widget.status["message"].startswith("Deferred 1 change(s)")
     row = next(r for r in controller.rows if r["op_id"] == ready["op_id"])
     assert row["queue"] == "hidden" and row["review"]["status"] == "deferred"
     assert row["review"]["until"] == "Wave 2" and not row["included"]
@@ -833,7 +833,7 @@ def test_a_saved_rule_says_where_the_operations_it_covers_went():
     )
     covered = [r for r in controller.rows if r.get("rule") == "Use conn"]
     assert covered and all(r["queue"] != "needs" for r in covered)
-    assert "The operations it covers are now in:" in widget.status["message"]
+    assert "The changes it covers are now in:" in widget.status["message"]
 
 
 def test_after_saving_a_rule_decide_lists_what_it_covers_in_every_queue():

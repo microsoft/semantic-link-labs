@@ -163,7 +163,7 @@ _GLANCE_CSS = """
 @keyframes p2f-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .slls-p2f .slls-p2f-spin { animation:none; border-right-color:currentColor; opacity:.6; } }
 .slls-p2f button[data-working] { cursor:progress; }
-.slls-p2f .slls-p2f-sr-working { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.slls-p2f .p2f-sr, .slls-p2f .slls-p2f-sr-working { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 .slls-p2f .slls-p2f-run-result { margin:10px 0 4px; font-size:13px; } .slls-p2f .slls-p2f-run-result.warn strong { color:var(--ui-warning, #b45309); }
 .slls-p2f .gl-connect-cta { border-color:var(--ui-accent); margin-bottom:12px; }
 .slls-p2f tr.gl-undone td { color:var(--ui-text-secondary); } .slls-p2f tr.gl-undone td strong { text-decoration:line-through; }
@@ -474,6 +474,7 @@ _V2_CSS = r"""
 .slls-p2f .gl-orow:last-child { border-bottom:0; }
 .slls-p2f .gl-orow:hover { background:var(--ui-surface); }
 .slls-p2f .gl-orow.on { background:var(--ui-accent-soft); box-shadow:inset 3px 0 0 var(--ui-accent); }
+.slls-p2f .gl-orow.on small { color:var(--ui-text); opacity:.78; }
 .slls-p2f .gl-ogrp { display:flex; align-items:center; gap:6px; padding:8px 16px; font-size:13px; font-weight:650; background:var(--ui-bg-secondary); border-bottom:1px solid var(--ui-border); }
 .slls-p2f .gl-ogrp svg { width:14px; height:14px; color:var(--ui-text-secondary); }
 .slls-p2f .gl-ocell { display:flex; align-items:center; gap:10px; min-width:0; }
@@ -2787,7 +2788,7 @@ function render({ model, el }) {
         const oc = STATUS_OUTCOME[b.status];
         const out = b.status ? `<span title="${esc(STATUS_TEXT[b.status] || label(b.status))}">${oc ? outcomeChip(oc, STATUS_TEXT[b.status] || label(b.status)) : esc(STATUS_TEXT[b.status] || label(b.status))}</span>` : '<span class="slls-p2f-muted">\u2014</span>';
         const on = s.detailOp && b.op === s.detailOp ? " on" : "";
-        return `<div class="gl-orow${on}" role="listitem" data-testid="object-row"><div class="gl-ocell">${K.ico(gi(o.i), "", "sm")}<div class="gl-otext">${name}<small title="${esc(o.type || "")}">${esc(sub)}</small></div></div><span class="gl-oarr" aria-label="becomes">${ARROW}</span><div class="gl-ocell">${K.ico(gi(b.i), b.tone || "", "sm")}<div class="gl-otext"><span class="nm" title="${esc(b.type || "")}">${esc(b.name || "")}</span><small title="${esc(where)}">${esc(where)}</small></div></div><div class="gl-chips gl-ocur">${cur || '<span class="slls-p2f-muted">\u2014</span>'}</div><div class="gl-oout">${out}</div><div class="gl-oconf">${tierPill(o.tier)}</div></div>`;
+        return `<div class="gl-orow${on}" role="listitem" data-testid="object-row"><div class="gl-ocell">${K.ico(gi(o.i), "", "sm")}<div class="gl-otext">${name}<small title="${esc(o.type || "")}">${esc(sub)}</small></div></div><span class="gl-oarr" role="img" aria-label="becomes">${ARROW}</span><div class="gl-ocell">${K.ico(gi(b.i), b.tone || "", "sm")}<div class="gl-otext"><span class="nm" title="${esc(b.type || "")}">${esc(b.name || "")}</span><small title="${esc(where)}">${esc(where)}</small></div></div><div class="gl-chips gl-ocur">${cur || '<span class="slls-p2f-muted">\u2014</span>'}</div><div class="gl-oout">${out}</div><div class="gl-oconf">${tierPill(o.tier)}</div></div>`;
     }
     function keptForLaterHtml() {
         const later = keptRows();
@@ -3274,7 +3275,7 @@ function render({ model, el }) {
         const item = ([key, text, icon, , , secondary]) => {
             const b = railBadge(key);
             const off = !["overview", "connect"].includes(key) && !ok;
-            return `${secondary && key === "requests" ? '<div class="p2f-rail-div" role="presentation"></div>' : ""}<button type="button" class="p2f-step ${cur === key ? "active" : ""}" data-step="${key}" ${cur === key ? 'aria-current="page"' : ""} ${off ? "disabled" : ""} title="${esc(text)}${b ? ` \u00b7 ${esc(b[2])}` : ""}" aria-label="${esc(text)}${b ? `, ${esc(b[2])}` : ""}"><span class="p2f-step-ic">${icon}${b ? `<span class="p2f-step-dot ${b[0]}" aria-hidden="true"></span>` : ""}</span><span class="p2f-step-t">${esc(text)}</span>${b ? `<span class="p2f-step-n ${b[0]}" aria-hidden="true">${esc(b[1])}</span>` : ""}</button>`;
+            return `${secondary && key === "requests" ? '<div class="p2f-rail-div" role="presentation"></div>' : ""}<button type="button" class="p2f-step ${cur === key ? "active" : ""}" data-step="${key}" ${cur === key ? 'aria-current="page"' : ""} ${off ? "disabled" : ""} title="${esc(text)}${b ? ` \u00b7 ${esc(b[2])}` : ""}"><span class="p2f-step-ic">${icon}${b ? `<span class="p2f-step-dot ${b[0]}" aria-hidden="true"></span>` : ""}</span><span class="p2f-step-t">${esc(text)}</span>${b ? `<span class="p2f-step-n ${b[0]}" aria-hidden="true">${esc(b[1])}</span><span class="p2f-sr">, ${esc(b[2])}</span>` : ""}</button>`;
         };
         const c = model.get("connection") || {};
         const foot = ok ? `<div class="p2f-rail-foot" title="${esc(c.purview_account || "")}"><span class="p2f-live" aria-hidden="true"></span><span>${esc(c.purview_account || "Connected")}</span></div>` : "";
@@ -4448,7 +4449,7 @@ def _covers_text(rows: List[Dict[str, Any]]) -> Optional[str]:
     if len(covers) == 1:
         return covers[0]["text"]
     total = sum(c["count"] for c in covers)
-    return f"{total:,} operation{'' if total == 1 else 's'}"
+    return f"{total:,} change{'' if total == 1 else 's'}"
 
 
 def _event_rows(state: contract.MigrationState) -> List[Dict[str, Any]]:
@@ -5513,7 +5514,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
                 "review": "review your choice",
                 "run": "approve and run them under their own identity",
             }.get(mode, "decide")
-            + (f" ({len(ops)} operation(s) assigned to them)" if ops else "")
+            + (f" ({len(ops)} change(s) assigned to them)" if ops else "")
             + ". It grants no access and is no approval."
             + note,
             "success",
@@ -5677,7 +5678,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         approval = session.approve(fingerprints=fingerprints)
         self._publish_plan()
         self._status(
-            f"Approved {len(approval['operations'])} operation(s) as "
+            f"Approved {len(approval['operations'])} change(s) as "
             f"{approval['actor']}. Run them from here; nothing has been changed yet.",
             "success",
         )
@@ -5911,7 +5912,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             wanted = set(self._undo_sets.get(str(selection["undo_key"])) or [])
             if not wanted:
                 self._status(
-                    "That change can no longer be undone here; reopen the operations "
+                    "That change can no longer be undone here; reopen the changes "
                     "from the Hidden queue.",
                     "error",
                 )
@@ -5954,7 +5955,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             ):
                 self._publish_view("groups")
                 self._status(
-                    f"The operations matching the selection changed (now {len(rows):,}), "
+                    f"The changes matching the selection changed (now {len(rows):,}), "
                     "so nothing was recorded. Check the list and try again.",
                     "error",
                 )
@@ -6045,7 +6046,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         if rows is None:
             return
         if not rows:
-            self._status("Select the operations first.", "error")
+            self._status("Select the changes first.", "error")
             return
         reason = (data.get("reason") or "").strip() or None
         intents = self._bulk_intents(data, rows, reason)
@@ -6090,7 +6091,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             else 0
         )
         self._status(
-            f"{what} {result['recorded']:,} operation(s)"
+            f"{what} {result['recorded']:,} change(s)"
             + (
                 f", and {follow:,} that wait for them "
                 + ("are back" if data.get("op") == "reopen" else "are held with them")
@@ -6102,7 +6103,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
                 if reasons
                 else ""
             )
-            + ". Approvals of changed operations no longer apply; nothing changed in Fabric.",
+            + ". Approvals of edited changes no longer apply; nothing changed in Fabric.",
             "error" if reasons else "success",
         )
 
@@ -6177,7 +6178,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
                 if defer
                 else f"Recorded the connection of {accounts:,} account(s)"
             )
-            + f" ({result['recorded']:,} operation(s)). Nothing changed in Fabric.",
+            + f" ({result['recorded']:,} change(s)). Nothing changed in Fabric.",
             "success",
         )
 
@@ -6332,13 +6333,13 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         )
         self._status(
             f"Rule '{rule['name']}' recorded {result['recorded']:,} decision(s); "
-            f"{result['exceptions']:,} operation(s) keep their own decision."
+            f"{result['exceptions']:,} change(s) keep their own decision."
             + (
-                f" The operations it covers are now in: {moved}; Decide lists them."
+                f" The changes it covers are now in: {moved}; Decide lists them."
                 if moved
                 else ""
             )
-            + " Approvals of changed operations no longer apply; nothing changed in Fabric.",
+            + " Approvals of edited changes no longer apply; nothing changed in Fabric.",
             "success",
         )
 
@@ -6812,7 +6813,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             )
         self._send_csv(buffer.getvalue(), "purview-to-fabric-operations.csv")
         self._status(
-            f"Exported {len(rows):,} operation(s) as CSV. Changes come back only through the tool or the Python API.",
+            f"Exported {len(rows):,} change(s) as CSV. Changes come back only through the tool or the Python API.",
             "success",
         )
 
@@ -7237,7 +7238,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             # a while, so say so before the controls lock.
             self._status(
                 f"Recording the change and updating the plan for {len(self.rows):,} "
-                "operations. On a large estate this can take a few minutes; the tool is "
+                "changes. On a large estate this can take a few minutes; the tool is "
                 "usable again when it finishes."
             )
         before = getattr(self.widget, "status", None)
@@ -7578,7 +7579,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
 
             plan = session.plan(progress=stage)
         self._status(
-            f"Preparing the plan for display ({len(plan['operations']):,} operations)\u2026"
+            f"Preparing the plan for display ({len(plan['operations']):,} changes)\u2026"
         )
         operations = _operation_rows(
             plan["operations"],
@@ -7990,7 +7991,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
                 stats = self.widget.plan.get("stats") or {}
                 self._status(
                     f"Showing the saved plan revision {held.get('revision')}: "
-                    f"{stats.get('total', 0):,} operation(s). Nothing was planned "
+                    f"{stats.get('total', 0):,} change(s). Nothing was planned "
                     "again; Refresh plan reads Fabric again.",
                     "success",
                 )
@@ -8018,11 +8019,11 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         stats = self.widget.plan.get("stats") or {}
         self._status(
             f"Plan revision {self.widget.plan.get('revision')}: {stats.get('total', 0):,} "
-            f"operation(s), {stats.get('ready', 0):,} ready to approve. Nothing has been changed."
+            f"change(s), {stats.get('ready', 0):,} ready to approve. Nothing has been changed."
         )
 
     _CHANGED_SINCE_SHOWN = (
-        "The operations changed since they were shown, so nothing was approved. "
+        "Some of the changes were edited since they were shown, so nothing was approved. "
         "Review the updated list and approve again."
     )
 
@@ -8050,13 +8051,13 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             self._status("Review recorded. Approve the undo plan to reverse anything.")
             return
         after = next((r for r in self.rows if r["op_id"] == subject), None)
-        message = "Plan revised. Approvals of changed operations no longer apply."
+        message = "Plan revised. Approvals of edited changes no longer apply."
         kind = "success"
         if after is not None:
             left = [n for n in ruled if n in (after.get("rule_exceptions") or [])]
             if left:
                 message += (
-                    f" This operation now keeps its own value; rule "
+                    f" This change now keeps its own value; rule "
                     f"'{', '.join(left)}' no longer covers it."
                 )
             if after.get("status") in ("blocked", "needs_decision") and after.get(
@@ -8094,18 +8095,14 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         changed = approval.get("not_approved") or []
         if changed:
             self._status(
-                f"Approved {len(approval['operations'])} operation(s) as {approval['actor']}; "
+                f"Approved {len(approval['operations'])} change(s) as {approval['actor']}; "
                 f"{len(changed)} changed since you reviewed them and were not approved. Review them and approve again.",
                 "error",
             )
             return
         self._status(
-            f"Approved {len(approval['operations'])} operation(s) as {approval['actor']}"
-            + (
-                f", including {added} ready operation(s) they depend on"
-                if added
-                else ""
-            )
+            f"Approved {len(approval['operations'])} change(s) as {approval['actor']}"
+            + (f", including {added} ready change(s) they depend on" if added else "")
             + ". Nothing has been changed yet.",
             "success",
         )
@@ -8168,11 +8165,11 @@ class MigrationController(DestinationsMixin, PolicyMixin):
                 "error",
             )
         elif running:
-            self._status("Executing approved operations...")
+            self._status("Executing approved changes...")
         elif summary.get("stopped") == "state_lock":
             self._status(
                 "The migration state could not be locked for this run, so nothing was "
-                "changed in Fabric. The operations stay approved and pending: run "
+                "changed in Fabric. The changes stay approved and pending: run "
                 "Execute again. If it repeats, check that you can write to the "
                 "migration state's lakehouse.",
                 "error",
@@ -8181,7 +8178,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             self._status(
                 "Fabric refused the notebook's sign-in (the session's token expired or "
                 "was revoked), so the run stopped and nothing more was changed. The "
-                "operations stay approved and pending: restart the session, sign in "
+                "changes stay approved and pending: restart the session, sign in "
                 "again, and run Execute again.",
                 "error",
             )
@@ -8199,7 +8196,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
                 (
                     "Execution finished."
                     if not problems
-                    else f"Execution finished with {problems} operation(s) needing attention."
+                    else f"Execution finished with {problems} change(s) needing attention."
                 ),
                 "success" if not problems else "error",
             )
@@ -8224,14 +8221,14 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             if len(rows) != int(matching.get("count") or -1):
                 self._publish_plan()
                 self._status(
-                    "The operations matching the filter changed since they were shown, so "
+                    "The changes matching the filter were edited since they were shown, so "
                     "nothing was recorded. Check the list and try again.",
                     "error",
                 )
                 return
             op_ids = [r["op_id"] for r in rows]
         if not op_ids:
-            self._status("Select the operations to organize first.", "error")
+            self._status("Select the changes to organize first.", "error")
             return
         field = data.get("field")
         if field == "assign":
@@ -8276,7 +8273,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             return
         self._publish_plan(plan)
         self._status(
-            f"{done} for {len(op_ids)} operation(s). It grants no access or approval; "
+            f"{done} for {len(op_ids)} change(s). It grants no access or approval; "
             "affected approvals must be renewed." + note,
             "success",
         )
@@ -8307,7 +8304,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         self._publish_approvals()
         changed = approval.get("not_approved") or []
         self._status(
-            f"Approved {len(approval['operations'])} operation(s) of '{wave}' as {approval['actor']}"
+            f"Approved {len(approval['operations'])} change(s) of '{wave}' as {approval['actor']}"
             + (
                 f"; {len(changed)} changed since you reviewed them and were not approved."
                 if changed

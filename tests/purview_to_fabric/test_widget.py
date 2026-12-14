@@ -771,9 +771,7 @@ def test_large_plans_and_inventories_reach_the_browser_in_small_pages():
     controller.handle(
         {"action": "approve", "ready_digest": widget.plan["ready_digest"]}
     )
-    assert widget.status["message"].startswith(
-        f"Approved {stats['ready']} operation(s)"
-    )
+    assert widget.status["message"].startswith(f"Approved {stats['ready']} change(s)")
     assert len(session.approved_operations(current_session=True)) == stats["ready"]
 
     # A selection of every operation matching a filter is resolved in the notebook.

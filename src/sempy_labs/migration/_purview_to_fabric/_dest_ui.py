@@ -894,7 +894,7 @@ class DestinationsMixin(GlanceMixin):
             )
             return
         if len(rows) > 500 and not data.get("confirm"):
-            self._status(f"Confirm deferring {len(rows):,} operations first.", "error")
+            self._status(f"Confirm deferring {len(rows):,} changes first.", "error")
             return
         self.bulk(
             {
@@ -1250,7 +1250,7 @@ class DestinationsMixin(GlanceMixin):
         self._publish_destinations()
         self._status(
             (
-                "Destination recorded. Approvals of operations it changed no longer apply."
+                "Destination recorded. Approvals of edited changes no longer apply."
                 if value is not None
                 else "Destination cleared."
             ),
@@ -1351,7 +1351,7 @@ class DestinationsMixin(GlanceMixin):
         self._dest_preview = None
         self._publish_destinations()
         self._status(
-            f"Recorded {len(decisions)} destinations. Approvals of operations they changed "
+            f"Recorded {len(decisions)} destinations. Approvals of changes they edited "
             "no longer apply.",
             "success",
         )
