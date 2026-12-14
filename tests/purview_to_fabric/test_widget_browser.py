@@ -51,6 +51,13 @@ def test_ux_regressions_in_the_real_widget():
     _run("ux_regressions.js")
 
 
+def test_a_low_destination_offers_its_best_guess_first_in_the_real_widget():
+    _run(
+        "dest_best_guess.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
+
+
 def test_at_a_glance_decide_in_the_real_widget():
     _run(
         "glance.js",

@@ -794,11 +794,13 @@ _V2_CSS = r"""
 .slls-p2f .gl-olist > .p2f-insp:focus { outline:none; }
 .slls-p2f .gl-olist > .p2f-insp:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
 @container p2f (max-width:860px){ .slls-p2f .p2f-plan.with-tree.insp-inline { grid-template-columns:minmax(0,1fr); } }
+.slls-p2f .p2f-insp { scroll-margin-top:72px; }
+.slls-p2f .p2f-qrecpill.guess { background:var(--ui-bg-secondary); color:var(--ui-text-secondary); border:1px dashed var(--ui-border-strong); }
 """
 
 _WIDGET_CSS = """
 .slls-p2f { __LIGHT_THEME__
-    width:100%; max-width:1240px; min-height:560px; margin:auto; overflow:hidden;
+    width:100%; max-width:1240px; min-height:560px; margin:auto; overflow:hidden; overflow:clip;
     border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg);
     color:var(--ui-text); box-shadow:var(--ui-shadow-sm);
     font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;
@@ -1728,6 +1730,13 @@ function render({ model, el }) {
         if (ok && h.partial) {
             // No current saved plan: requests still show; the plan is built on request.
             const what = h.plan_state === "stale" ? "Decisions or outcomes changed since the plan was saved, so its summary is built with the plan." : "No plan has been built for this inventory yet.";
+            const opening = s.lastAction === "plan" && (model.get("busy") || s.pending);
+            if (opening) {
+                const pg = model.get("progress") || {};
+                const n = h.changes ? ` (${num(h.changes)} changes)` : "";
+                box.innerHTML = `<div data-testid="home-plan-opening">${card(I.history, `${h.plan_state === "stale" ? "Opening the saved plan" : "Building the plan"}${n}\u2026`, `<p class="slls-p2f-hint">${esc(pg.phase ? `${pg.phase}${pg.of ? ` \u00b7 ${num(pg.done || 0)} of ${num(pg.of)}` : ""}` : "Decisions changed since it was saved, so its outcomes are worked out again. Nothing is written to Fabric.")}</p>` + K.skeleton(4))}</div>`;
+                return;
+            }
             box.innerHTML = card(I.history, "Since your last visit", askLinesOf(h.asks || {}) + `<p class="slls-p2f-hint" data-testid="home-plan-pending">${esc(what)}</p>`, `<button class="slls-p2f-btn primary" data-plan ${busyAttr()}>${I.refresh}<span>${h.plan_state === "stale" ? "Load the plan" : "Build the plan"}</span></button>`);
             homeTour(h);
             return;
@@ -2275,7 +2284,8 @@ function render({ model, el }) {
         s.myAnswers = [{ gid, label: labelText || "", family: family || "", text, at: Date.now() }].concat((s.myAnswers || []).filter((x) => x.gid !== gid)).slice(0, 6);
         s.answerToastAt = Date.now();
         s.answerToasts = s.answerToasts || {};
-        s.answerToasts[gid] = K.toast(text, { undo: () => undoAnswer(gid), hold: () => !!model.get("busy") || !!s.pending });
+        Object.values(s.answerToasts).forEach((el) => { if (el && el.isConnected && el.kill) el.kill(); });
+        s.answerToasts[gid] = K.toast(text, { undo: () => undoAnswer(gid), ms: 30000, hold: () => !!model.get("busy") || !!s.pending });
     }
     function undoAnswer(gid) {
         const shown = (s.answerToasts || {})[gid];
@@ -2787,6 +2797,18 @@ function render({ model, el }) {
         const m = Math.max(0, Math.round((Date.now() - t0) / 60000));
         return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t0).toLocaleDateString();
     };
+    // A short local time: "Today 14:32", "Yesterday 09:10", "12 Dec 14:32".
+    const when = (iso) => {
+        const d = new Date(Date.parse(iso || ""));
+        if (isNaN(d)) return iso ? String(iso) : "";
+        const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+        const diff = Math.round((day(new Date()) - day(d)) / 86400000);
+        if (diff === 0) return `Today ${hm}`;
+        if (diff === 1) return `Yesterday ${hm}`;
+        return `${d.toLocaleDateString([], Object.assign({ day: "numeric", month: "short" }, d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }))} ${hm}`;
+    };
+    const timeTag = (iso) => iso ? `<time datetime="${esc(iso)}" title="${esc(iso)}">${esc(when(iso))}</time>` : "";
     const initials = (name) => (String(name || "").split(" (")[0].replace(/^([^\s@]+)@\S+$/, "$1").replace(/[@._-]/g, " ").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
     const ava = (name, cls) => `<span class="gl-ava ${cls || ""}" aria-hidden="true">${esc(initials(name))}</span>`;
     const ASK_DONE = { confirmed: "confirmed", decided: "decided", withdrawn: "withdrew", ran: "ran", done: "marked done" };
@@ -2938,11 +2960,9 @@ function render({ model, el }) {
         };
         const sec = (title, note, testid, list) => list.length ? `<div role="group" aria-label="${esc(title)}" data-testid="${testid}"><div class="p2f-qsec"><span>${esc(title)}</span>${note ? `<span class="note">${esc(note)}</span>` : ""}</div>${list.map(item).join("")}</div>` : "";
         const mine = rows.filter((r) => isQ(r) && r.mine), qs = rows.filter((r) => isQ(r) && !r.mine);
-        const answered = (w.asks || {}).answered || [];
-        const ansHtml = answered.length ? `<div class="gl-answered" data-testid="wl-answered"><div class="p2f-qsec"><span>Answered</span><span class="note">by the people asked</span></div>${answered.map((a) => `<div class="gl-ansrow" title="${esc(a.answer.at || "")}">${ava(a.answer.by, "sm")}<span>${esc(answerText(a))} <span class="slls-p2f-muted">\u00b7 ${esc(ago(a.answer.at))}</span></span></div>`).join("")}</div>` : "";
         const more = (w.rows_total || 0) > (w.rows || []).length ? `<div class="slls-p2f-muted p2f-qmore">The first ${esc(num((w.rows || []).length))} of ${esc(num(w.rows_total))} are listed; the rest are in Plan.</div>` : "";
         const mineAns = (s.myAnswers || []).length ? `<div data-testid="wl-you-answered"><div class="p2f-qsec"><span>You answered</span><span class="note">this session</span></div>${s.myAnswers.map((a) => `<div class="p2f-myans"><span class="t">${esc(a.text)}</span><span class="acts"><button type="button" class="slls-p2f-link" data-dest-choose="${esc(a.gid)}" data-label="${esc(a.label)}" data-family="${esc(a.family)}" data-testid="wl-change-answer">Change answer</button><button type="button" class="slls-p2f-link" data-my-undo="${esc(a.gid)}" data-testid="wl-undo-answer">Undo</button></span></div>`).join("")}</div>` : "";
-        return `<nav class="slls-p2f-wl-rail p2f-qlist" id="p2f-qlist-${qlistId}" aria-label="Questions" data-testid="wl-rail">${mineAns}${ansHtml}${sec("Asked of you", "", "wl-assigned-tier", mine)}${sec("Questions", "largest first", "wl-questions", qs)}${sec("Later", "not questions", "wl-later-sec", rows.filter(qLater))}${sec("Manual", "done by hand", "wl-manual-sec", rows.filter(qManual))}${more}</nav>`;
+        return `<nav class="slls-p2f-wl-rail p2f-qlist" id="p2f-qlist-${qlistId}" aria-label="Questions" data-testid="wl-rail">${mineAns}${sec("Asked of you", "", "wl-assigned-tier", mine)}${sec("Questions", "largest first", "wl-questions", qs)}${sec("Later", "not questions", "wl-later-sec", rows.filter(qLater))}${sec("Manual", "done by hand", "wl-manual-sec", rows.filter(qManual))}${more}</nav>`;
     }
     const LATER_CONCEPT = { glossary_terms: "glossary_term", classifications: "classification", data_products: "data_product", critical_data_elements: "cde" };
     const CONN_TYPES = [[/data lake storage gen2/i, ["azuredatalakestorage"]], [/blob storage/i, ["azureblobs"]], [/azure sql|sql server/i, ["sql"]], [/postgres/i, ["postgresql"]], [/mysql/i, ["mysql"]], [/cosmos/i, ["cosmosdb"]], [/oracle/i, ["oracle"]], [/snowflake/i, ["snowflake"]], [/bigquery/i, ["googlebigquery"]], [/amazon s3/i, ["amazons3"]], [/dataverse/i, ["commondataservice", "dataverse"]], [/databricks/i, ["azuredatabricksworkspace"]]];
@@ -3001,7 +3021,7 @@ function render({ model, el }) {
         const parts = crumbParts(r.where);
         if (r.type === "defer" || r.type === "curate" || r.type === "template" || r.where_is === "none") return "";
         if (!parts.length) return `<div class="gl-where">${K.crumb([], r.type === "group" && r.lands ? `${r.lands.label}: place not chosen yet` : "Place not chosen yet")}</div>`;
-        const head = r.where_is === "recommended" ? "Recommended place" : "Lands in";
+        const head = r.where_is === "recommended" ? (r.rec && r.rec.confidence === "low" ? "Best guess" : "Recommended place") : "Lands in";
         return `<div class="gl-where"><div class="gl-where-k">${esc(head)}</div>${K.crumb(parts)}</div>`;
     }
     const wlMapping = (r) => K.mapping(mapSide(r.from), mapSide(r.to, whereBlock(r)), ARROW);
@@ -3294,7 +3314,7 @@ function render({ model, el }) {
     // The recommendation, with its confidence and a Why disclosure.
     function qRecBox(rec, why) {
         if (!rec) return why ? `<div class="gl-note p2f-qnote">${gi("sparkles")}<span>${esc(why)}</span></div>` : "";
-        return `<div class="slls-p2f-rec p2f-qrec" data-testid="wl-rec"><div class="p2f-qrec-k">${gi("sparkles")}<span>Recommended</span>${confPill(rec.confidence)}</div><div class="p2f-qrec-v">${esc(optText(rec.text))}</div>${rec.reason ? `<details class="p2f-qwhy2"><summary>Why</summary><p>${esc(rec.reason)}</p></details>` : ""}</div>`;
+        return `<div class="slls-p2f-rec p2f-qrec" data-testid="wl-rec"><div class="p2f-qrec-k">${gi("sparkles")}<span>${esc(rec.head || "Recommended")}</span>${confPill(rec.confidence)}</div><div class="p2f-qrec-v">${esc(optText(rec.text))}</div>${rec.reason ? `<details class="p2f-qwhy2"><summary>Why</summary><p>${esc(rec.reason)}</p></details>` : ""}</div>`;
     }
     // Numbered answers: an answer is selected, then confirmed; an action option
     // (browse, other) acts at once.
@@ -3302,7 +3322,7 @@ function render({ model, el }) {
         if (!opts.length) return "";
         return `<div class="p2f-qopts" role="group" aria-label="Answers" data-testid="q-options">${opts.map((o, i) => o.act
             ? `<button class="p2f-qopt act" ${o.attrs} data-q-key="${i + 1}"><kbd>${i + 1}</kbd><span class="tx"><b>${esc(o.label)}</b>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ""}</span>${I.chevronRight || ""}</button>`
-            : `<button class="p2f-qopt ${sel === i ? "on" : ""}" aria-pressed="${sel === i}" data-q-opt="${i}" data-q-key="${i + 1}"><kbd>${i + 1}</kbd><span class="tx"><b>${esc(o.label)}</b>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ""}</span>${o.rec ? '<span class="p2f-qrecpill">Recommended</span>' : ""}</button>`).join("")}</div>`;
+            : `<button class="p2f-qopt ${sel === i ? "on" : ""}" aria-pressed="${sel === i}" data-q-opt="${i}" data-q-key="${i + 1}"><kbd>${i + 1}</kbd><span class="tx"><b>${esc(o.label)}</b>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ""}</span>${o.rec ? '<span class="p2f-qrecpill">Recommended</span>' : o.guess ? '<span class="p2f-qrecpill guess">Best guess</span>' : ""}</button>`).join("")}</div>`;
     }
     function qSelected(r, opts, fallback) {
         s.qSel = s.qSel || {};
@@ -3329,10 +3349,16 @@ function render({ model, el }) {
         const rec = r.rec;
         const has = rec && rec.workspace;
         const complete = has && (r.family !== "shortcut" || rec.lakehouse);
-        const apply = complete && rec.confidence !== "low";
-        const reason = rec ? ((rec.workspace || rec.domain || {}).reason || "") : "";
+        const low = !!rec && rec.confidence === "low";
+        const apply = complete && !low;
+        // Why this place: the reasons of its own parts, never another candidate's.
+        const reason = rec ? [...new Set([(rec.domain || {}).reason ? `Domain: ${rec.domain.reason}` : "", (rec.workspace || {}).reason ? `Workspace: ${rec.workspace.reason}` : "", (rec.lakehouse || {}).reason ? `Lakehouse: ${rec.lakehouse.reason}` : ""].filter(Boolean))].join("; ") : "";
+        // The same place, in the same words, as the mapping card's "Recommended place".
+        const guess = has ? (crumbParts(r.where).map((x) => (x && (x.n || x.name || x.label)) || (typeof x === "string" ? x : "")).filter(Boolean).join(" \u203a ") || [rec.domain && rec.domain.name, rec.workspace.name, rec.lakehouse && rec.lakehouse.name].filter(Boolean).join(" \u203a ")) : "";
+        const conf = low ? "Low" : rec && rec.confidence === "medium" ? "Medium" : "High";
         const opts = [];
-        if (apply) opts.push({ label: destLabel(recToValue(rec)) || r.label, sub: reason, attrs: `data-wl-dest-use="${esc(r.gid)}"`, rec: true });
+        if (complete) opts.push({ label: low ? `Use the best guess: ${guess} (${conf})` : guess, sub: reason, attrs: `data-wl-dest-use="${esc(r.gid)}"`, rec: !low, guess: low });
+        else if (has) opts.push({ act: true, label: `${low ? "Use the best guess" : "Use"}: ${guess} (${conf})`, sub: `${reason}${reason ? ". " : ""}Choose its lakehouse next`, attrs: `data-dest-choose="${esc(r.gid)}" data-label="${esc(r.label)}" data-family="${esc(r.family)}" data-pick-ws="${esc(rec.workspace.id)}" data-pick-ws-name="${esc(rec.workspace.name)}" data-pick-dom="${esc((rec.domain || {}).id || "")}" data-wl-keep` });
         // The next best workspaces, one click each (a shortcut still picks its lakehouse there).
         ((rec && rec.alternatives) || []).slice(0, 2).forEach((a) => {
             const where = `${a.domain && a.domain.name ? `${a.domain.name} \u203a ` : ""}${a.name}`;
@@ -3340,9 +3366,9 @@ function render({ model, el }) {
             else opts.push({ label: where, sub: a.reason, attrs: `data-wl-dest-alt="${esc(r.gid)}" data-label="${esc(r.label)}" data-alt="${esc(JSON.stringify({ workspace: { id: a.id, name: a.name }, lakehouse: null, domain: a.domain || null }))}"` });
         });
         opts.push({ act: true, label: has || r.entry ? "Somewhere else\u2026" : "Choose a place\u2026", sub: "Browse workspaces and lakehouses, or plan a new one", attrs: `data-dest-choose="${esc(r.gid)}" data-label="${esc(r.label)}" data-family="${esc(r.family)}" data-wl-keep` });
-        const hint = !has ? "Nothing in Fabric resembles this source yet: choose a place or plan a new one." : !complete ? "It still needs a lakehouse: choose one or plan a new one." : apply ? "" : "A Low suggestion is only a hint; nothing is applied from it.";
+        const hint = !has ? "Nothing in Fabric resembles this source yet: choose a place or plan a new one." : !complete ? "It still needs a lakehouse: choose one or plan a new one." : low ? "A Low best guess is never chosen for you: pick it, or another place, to answer." : "";
         const sel = qSelected(r, opts, apply ? 0 : -1);
-        return wlMapping(r) + qRecBox(apply ? { text: destLabel(recToValue(rec)), confidence: rec.confidence, reason: [reason, r.grouping].filter(Boolean).join(" ") } : null, hint) + qOptsHtml(r, opts, sel) + qActs(r, sel, opts, "dest") + itemsHtml(r);
+        return wlMapping(r) + qRecBox(has ? { text: guess, confidence: rec.confidence, reason: [reason, r.grouping].filter(Boolean).join(" "), head: low ? "Best guess" : "Recommended" } : null, hint) + qOptsHtml(r, opts, sel) + qActs(r, sel, opts, "dest") + itemsHtml(r);
     }
     function qGroupBody(r) {
         const choices = wlChoices(r.decisions || []);
@@ -3559,7 +3585,7 @@ function render({ model, el }) {
             const lost = !document.activeElement || document.activeElement === document.body || !root.contains(document.activeElement);
             if (s.inspShown !== s.detailOp) {
                 s.inspShown = s.detailOp;
-                if (insp.scrollIntoView) insp.scrollIntoView({ block: "nearest" });
+                if (insp.scrollIntoView) insp.scrollIntoView({ block: "start" });
                 insp.focus({ preventScroll: true });
             } else if (lost) insp.focus({ preventScroll: true });
         }
@@ -3753,7 +3779,7 @@ function render({ model, el }) {
         const state = a.open ? (inbox ? "" : K.chip("Waiting", "warn")) : K.chip(`${label(ASK_DONE[ans && ans.action] || "answered")}${ans && ans.value_label ? `: ${ans.value_label}` : ""}`, ans && ans.action === "withdrawn" ? "" : "good");
         const open = a.mode === "run" ? `<button class="slls-p2f-btn primary" data-home-go="execute" data-testid="req-open">Open Run</button>` : a.row ? `<button class="slls-p2f-btn primary" data-wl-go="${esc(a.row)}" data-testid="req-open">${inbox ? "Answer" : "Open"}</button>` : "";
         const acts = inbox ? `${open}<button class="slls-p2f-btn" data-ask-done="${esc(a.id)}" data-testid="req-done" ${busyAttr()}>Mark done</button>` : a.open ? `${open}<button class="slls-p2f-link" data-ask-withdraw="${esc(a.id)}" data-testid="req-withdraw" ${busyAttr()}>Withdraw</button>` : open;
-        return `<li class="p2f-req" data-testid="${inbox ? "req-in" : "req-out"}">${ava(who, "sm")}<div class="p2f-req-main"><div class="p2f-req-t"><span class="p2f-req-mode">${esc(ASK_MODE[a.mode] || "Question")}</span><b>${esc(what)}</b></div><div class="slls-p2f-muted">${inbox ? `From ${esc(a.by)}` : `To ${esc(a.to || "someone")}`} \u00b7 ${esc(ago(a.at))}${a.note ? ` \u00b7 \u201c${esc(a.note)}\u201d` : ""}</div></div>${state}<div class="p2f-req-acts">${acts}</div></li>`;
+        return `<li class="p2f-req" data-testid="${inbox ? "req-in" : "req-out"}">${ava(who, "sm")}<div class="p2f-req-main"><div class="p2f-req-t"><span class="p2f-req-mode">${esc(ASK_MODE[a.mode] || "Question")}</span><b>${esc(what)}</b></div><div class="slls-p2f-muted">${inbox ? `From ${esc(a.by)}` : `To ${esc(a.to || "someone")}`} \u00b7 ${esc(ago(a.at))}${a.note ? ` \u00b7 \u201c${esc(a.note)}\u201d` : ""}</div>${!inbox && !a.open && ans && ans.action !== "withdrawn" ? `<div class="slls-p2f-muted" data-testid="req-answer">${esc(answerText(a))} \u00b7 ${esc(ago(ans.at))}</div>` : ""}</div>${state}<div class="p2f-req-acts">${acts}</div></li>`;
     }
     function drawRequests() {
         const box = pane("tasks");
@@ -3925,7 +3951,7 @@ function render({ model, el }) {
             const links = [o.link ? `${o.provenance === "undo" ? "Reverses" : "Replaces"} \u201c${o.link_title || o.link}\u201d` : "", o.superseded_by ? "Replaced by a later operation" : "", o.reversed_by ? "Reversed by undo" : ""].filter(Boolean).map((x) => `<div class="slls-p2f-muted">${esc(x)}</div>`).join("");
             return `<tr${o.status === "reversed" ? ' class="gl-undone"' : ""}><td>${o.undoable ? `<input type="checkbox" data-undo-select="${esc(o.task_id)}" ${s.undoSelect[o.task_id] ? "checked" : ""} ${busyAttr()} aria-label="Select ${esc(o.title)} for undo">` : ""}</td>
                 <td><strong>${esc(KIND_LABEL[o.kind] || label(o.kind))}</strong><div class="slls-p2f-muted">${esc(o.title)}</div></td><td>${pill(provText, provClass)}${links}</td>
-                <td>${o.status === "reversed" ? `<span data-testid="history-undone">${pill("Undone", "warn")}</span><div class="slls-p2f-muted">No longer in effect: undo restored the prior value.</div>` : `${pill(label(o.status), OUTCOME_CLASS[o.status])}<div class="slls-p2f-muted">${esc(o.detail)}</div>`}</td><td>${esc(fmt(o.prior))}</td><td class="slls-p2f-mono">${esc(o.result_id)}</td><td>${esc(o.actor)}</td><td>${esc(o.at)}</td></tr>`;
+                <td>${o.status === "reversed" ? `<span data-testid="history-undone">${pill("Undone", "warn")}</span><div class="slls-p2f-muted">No longer in effect: undo restored the prior value.</div>` : `${pill(label(o.status), OUTCOME_CLASS[o.status])}<div class="slls-p2f-muted">${esc(o.detail)}</div>`}</td><td>${esc(fmt(o.prior))}</td><td>${o.result_id || o.result_name ? `<span title="${esc(o.result_id ? `ID ${o.result_id}` : "")}">${esc(o.result_name || (String(o.title || "").match(/'([^']+)'/) || [])[1] || "Fabric item")}</span>` : '<span class="slls-p2f-muted">\u2014</span>'}</td><td>${esc(o.actor)}</td><td>${timeTag(o.at)}</td></tr>`;
         });
         const opsCard = card(I.history, "Applied changes", `<p class="slls-p2f-hint">Each change with who made it, the prior value and the result. Tick changes to plan their undo.</p>` +
             (h.operations_total ? pager("history", true, "Search history") : "") + table(["", "Change", "Provenance", "Outcome", "Prior value", "Result", "Actor", "When"], rows, h.operations_total ? "No changes match the search." : "Nothing has run yet."),
@@ -3941,12 +3967,13 @@ function render({ model, el }) {
             `<span class="slls-p2f-muted">Undo plan revision ${esc(u.revision)}</span>`) : "";
         const tl = h.timeline || [];
         const timeline = tl.length ? `<ol class="p2f-tl" data-testid="history-timeline">${tl.map((x) => `<li><span class="p2f-tl-dot" aria-hidden="true"></span><div><b>${esc(label(x.what))}</b>${x.detail ? ` <span class="slls-p2f-muted">· ${esc(x.detail)}</span>` : ""}<div class="slls-p2f-muted">${esc(x.actor || "")} · <time title="${esc(x.at)}">${esc(ago(x.at))}</time></div></div></li>`).join("")}</ol>` : `<div class="slls-p2f-muted">No activity yet.</div>`;
-        const snaps = (model.get("snapshots") || []).map((x) => `<tr><td class="slls-p2f-mono">${esc(x.snapshot_id)}</td><td>${esc(x.started_at)}</td><td>${pill(label(x.status), x.status === "complete" ? "good" : "warn")}</td><td>${esc(x.actor)}</td><td class="num">${esc(x.objects)}</td></tr>`);
-        const asks = (h.asks || []).map((a) => `<tr><td>${esc(a.label || "")}</td><td>${esc(a.by)} \u2192 ${esc(a.to)}<div class="slls-p2f-muted">${esc(a.mode === "review" ? `review: ${a.value_label || ""}` : a.mode === "run" ? "approve and run" : "decide")}</div></td><td>${a.answer ? `${esc(a.answer.by)} ${esc(ASK_DONE[a.answer.action] || a.answer.action)}${a.answer.value_label ? `: ${esc(a.answer.value_label)}` : ""}<div class="slls-p2f-muted">${esc(a.answer.at)}</div>` : pill("waiting", "warn")}</td><td>${esc(a.at)}</td></tr>`);
+        const snapList = model.get("snapshots") || [];
+        const snaps = snapList.map((x, i) => `<tr><td><span title="${esc(`ID ${x.snapshot_id}`)}">Read ${esc(num(snapList.length - i))}</span></td><td>${timeTag(x.started_at)}</td><td>${pill(label(x.status), x.status === "complete" ? "good" : "warn")}</td><td>${esc(x.actor)}</td><td class="num">${esc(x.objects)}</td></tr>`);
+        const asks = (h.asks || []).map((a) => `<tr><td>${esc(a.label || "")}</td><td>${esc(a.by)} \u2192 ${esc(a.to)}<div class="slls-p2f-muted">${esc(a.mode === "review" ? `review: ${a.value_label || ""}` : a.mode === "run" ? "approve and run" : "decide")}</div></td><td>${a.answer ? `${esc(a.answer.by)} ${esc(ASK_DONE[a.answer.action] || a.answer.action)}${a.answer.value_label ? `: ${esc(a.answer.value_label)}` : ""}<div class="slls-p2f-muted">${timeTag(a.answer.at)}</div>` : pill("waiting", "warn")}</td><td>${timeTag(a.at)}</td></tr>`);
         const asksCard = asks.length ? `<div data-testid="history-asks">${card(I.users, "Requests to decide or review", `<p class="slls-p2f-hint">Who asked whom to make a decision, and who answered it. Answers are recorded under the person's own name.</p>` + table(["Decision", "Asked", "Answer", "Asked at"], asks, ""))}</div>` : "";
         box.innerHTML = pageHead("History", "What ran, who did it, and how to undo it.") + undoCard + opsCard +
             card(I.history, "Timeline", timeline) + asksCard + reassessCard +
-            card(I.history, "Snapshots", table(["Snapshot", "Started", "Status", "Actor", "Objects"], snaps, "No snapshots yet."));
+            card(I.history, "Purview reads", table(["Read", "Started", "Status", "Actor", "Objects"], snaps, "No reads yet."));
     }
     // data-state on [data-testid=status]: pending (sent), busy (running), done or error
     // (the notebook finished request data-seq; data-done-seq is the last one finished).
@@ -4730,7 +4757,7 @@ function render({ model, el }) {
         const wlDest = event.target.closest("[data-wl-dest-use]");
         if (wlDest) {
             const cur = wlCurrent().row;
-            if (cur && cur.rec && cur.rec.confidence !== "low") {
+            if (cur && cur.rec && cur.rec.workspace) {
                 const gid = cur.gid;
                 dispatch("dest_set", { gid, value: recToValue(cur.rec) });
                 destAnswered(gid, cur.label, cur.family, `${cur.label} will land in ${cur.rec.workspace.name}.`);
@@ -5437,6 +5464,15 @@ def _ask_item(view: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @_timed("publish.rows")
+def _plan_size(plan: Any) -> int:
+    """How many changes a saved plan holds (0 when unknown)."""
+
+    try:
+        return len((plan or {}).get("operations") or [])
+    except Exception:
+        return 0
+
+
 def _operation_rows(
     operations: List[Dict[str, Any]],
     tasks: Dict[str, Dict[str, Any]],
@@ -5578,6 +5614,8 @@ def _history(state: contract.MigrationState, undoable: List[str]) -> Dict[str, A
                 "at": (applied or (outcomes[-1] if outcomes else {})).get("at"),
                 "prior": task.get("prior"),
                 "result_id": (task.get("result") or {}).get("id"),
+                "result_name": (task.get("result") or {}).get("displayName")
+                or (task.get("result") or {}).get("name"),
                 "detail": plain_detail(
                     (outcomes[-1] if outcomes else {}).get("detail")
                 ),
@@ -7573,6 +7611,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             self.widget.home = {
                 "partial": True,
                 "plan_state": "stale" if latest else "none",
+                "changes": _plan_size(latest),
                 "asks": self._home_asks(),
                 "snapshot_status": (session.state.latest_snapshot() or {}).get(
                     "status"

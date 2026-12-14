@@ -18,7 +18,9 @@ const live = require("./live.js");
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) { const b = $("[data-execute]"); await settle(); }
   out(((t.traits.execution || {}).applied || 0) === 4, "and runs them: " + JSON.stringify((t.traits.execution || {}).applied));
   await click($('[data-step="questions"]'));
-  out(/ran 4 changes in Sales: 4 applied, 5 still open/.test(text('[data-testid="wl-answered"]')), "the request is answered with the outcome: " + text('[data-testid="wl-answered"]').trim().slice(0, 120));
+  out(!$('[data-testid="wl-answered"]'), "a finished run is activity, not a question");
+  await click($('[data-step="history"]'));
+  out(/ren@contoso.com/.test(text('[data-testid="history-asks"]')) && /Sales/.test(text('[data-testid="history-asks"]')), "History records the request and who answered it: " + text('[data-testid="history-asks"]').trim().slice(0, 160));
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
 })().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });

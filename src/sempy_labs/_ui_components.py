@@ -3315,9 +3315,17 @@ function sllsKit(root, opt) {
     if (o.undo) el.querySelector(".ui-toast-undo").onclick = () => { kill(); try { o.undo(); } catch (e) {} };
     h.appendChild(el);
     while (h.children.length > 3) h.firstChild.remove();
-    const wait = o.ms || (o.undo ? 9000 : 4000);
-    const later = () => { if (o.hold && o.hold()) setTimeout(later, 1000); else setTimeout(kill, wait); };
-    later();
+    // The countdown pauses while the person hovers or focuses the toast, and while
+    // o.hold() says the work it reports has not finished.
+    let left = o.ms || (o.undo ? 9000 : 4000);
+    const tick = () => {
+      if (!el.isConnected) return;
+      const paused = el.matches(":hover") || el.contains(document.activeElement) || (o.hold && o.hold());
+      if (!paused) left -= 250;
+      if (left <= 0) kill(); else setTimeout(tick, 250);
+    };
+    setTimeout(tick, 250);
+    el.kill = kill;
     return el;
   };
 
