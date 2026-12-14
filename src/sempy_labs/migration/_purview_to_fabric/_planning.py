@@ -426,6 +426,11 @@ class Planner:
         self.pre_propagation: Dict[str, Tuple[str, List[str], List[str], bool]] = {}
         self.definition_ids: set = set()
         self._reads: Dict[str, Any] = {}
+        self.load_tasks(state)
+
+    def load_tasks(self, state: contract.MigrationState) -> None:
+        """Read the task records and each operation's generations from ``state``."""
+
         self.tasks = {t["task_id"]: t for t in state.records("tasks")}
         # Generations of each operation: the original, then superseding ones.
         self.chains: Dict[str, List[Tuple[int, Dict[str, Any]]]] = {}

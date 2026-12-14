@@ -93,6 +93,15 @@ def tasks_key(state: contract.MigrationState) -> str:
     )
 
 
+def task_index(state: contract.MigrationState) -> Dict[str, Tuple[Any, Any]]:
+    """``{task_id: (revision, status)}``: which task records an outcome changed."""
+
+    return {
+        t["task_id"]: (t.get("revision"), t.get("status"))
+        for t in state.records("tasks")
+    }
+
+
 def destination_key(state: contract.MigrationState) -> str:
     return contract.payload_hash((state.migration or {}).get("destination"))
 
@@ -130,6 +139,7 @@ class PlanCache:
         self.presence = dict(presence)
         self.snapshot_id = snapshot_id
         self.tasks_key = tasks_key(state)
+        self.task_index = task_index(state)
         self.destination_key = destination_key(state)
         self.decisions = _decision_index(planner.decisions)
         self.conflicts = _conflict_index(planner.decisions)
@@ -256,6 +266,207 @@ def patch(
     cache.blob = pickle.dumps(operations, protocol=pickle.HIGHEST_PROTOCOL)
     cache.decisions = _decision_index(decisions)
     return operations, plan_fingerprint(operations)
+
+
+# Applied work whose own planning is repeated after a run (patch_applied): a value on
+# an existing item that no other operation depends on, and that only the planning of
+# that operation reads (the item's description in its match, its label read).
+APPLIED_LOCAL = {
+    "item_description|": "set_item_description",
+    "item_label|": "set_item_label",
+}
+# Decision aspects a run may record without changing what planning reads (organization
+# is re-derived for every operation as patch() does).
+_RUN_ASPECTS = (NO_PLAN_EFFECT - POLICY_ASPECTS) | ORGANIZATION
+
+
+@_timed("plan.after_run_incremental")
+def patch_applied(
+    cache: PlanCache,
+    state: contract.MigrationState,
+    post_steps: Any,
+) -> Tuple[List[Dict[str, Any]], str]:
+    """The plan's operations after a run applied work, from the plan it ran.
+
+    Local only when every task outcome recorded since ``cache`` is an applied first
+    generation of an :data:`APPLIED_LOCAL` operation that no other operation depends
+    on or refers to. Each is planned again exactly as a full plan plans it, from a
+    fresh read of its item (the run invalidated it), and must now be in place
+    (``noop``): what was written is what Fabric shows. Nothing else a full plan
+    builds reads those values or tasks (planning reads only an operation's own
+    generations), so the other operations are re-derived from their state before
+    dependency propagation as :func:`patch` does. Anything else raises
+    :class:`NotLocal`. Like :func:`patch`, the result equals a full plan over the
+    same reads of everything else.
+    """
+
+    import copy
+
+    from sempy_labs.migration._purview_to_fabric._matching import MATCHED
+
+    snapshot = state.latest_snapshot()
+    if (
+        snapshot is None
+        or snapshot["snapshot_id"] != cache.snapshot_id
+        or time.monotonic() - cache.built_at > MAX_AGE_SECONDS
+        or destination_key(state) != cache.destination_key
+    ):
+        raise NotLocal("the inventory, destination or reads changed")
+    now = task_index(state)
+    if set(cache.task_index) - set(now):
+        raise NotLocal("a task record was removed")
+    changed = sorted(t for t in now if now[t] != cache.task_index.get(t))
+    if not changed:
+        return patch(cache, state, post_steps)
+    if len(changed) > MAX_LOCAL_REBUILD:
+        raise NotLocal("too many operations changed")
+    planner = cache.planner
+    decisions = Decisions(state, cache.aliases)
+    if _conflict_index(decisions) != cache.conflicts:
+        raise NotLocal("a conflict appeared or was resolved")
+    for _, aspect in changed_keys(cache, decisions):
+        if aspect not in _RUN_ASPECTS:
+            raise NotLocal(f"a '{aspect}' decision changes planning")
+    operations = cache.operations()
+    index = {op["op_id"]: i for i, op in enumerate(operations)}
+    referenced: Set[str] = set()
+    for op in operations:
+        referenced.update(op.get("depends_on") or [])
+        _refs(op.get("destination"), referenced)
+    tasks = {t["task_id"]: t for t in state.records("tasks")}
+    for task_id in changed:
+        prefix = next((p for p in APPLIED_LOCAL if task_id.startswith(p)), None)
+        op = operations[index[task_id]] if task_id in index else None
+        if (
+            prefix is None
+            or op is None
+            or op.get("kind") != APPLIED_LOCAL[prefix]
+            or tasks[task_id].get("status") != contract.APPLIED
+            or op.get("supersedes")
+            or op.get("base_op", task_id) != task_id
+        ):
+            raise NotLocal(
+                f"{task_id} ({tasks[task_id].get('status')}) needs a full plan"
+            )
+        if task_id in referenced:
+            raise NotLocal(f"other operations depend on {task_id}")
+
+    saved = (
+        planner.decisions,
+        dict(planner.pre_propagation),
+        copy.deepcopy(planner.deferred),
+        dict(planner._reads),
+        planner.tasks,
+        planner.chains,
+        planner.ops,
+    )
+    saved_items: List[Tuple[Dict[str, Any], Any]] = []
+    planner.decisions = decisions
+    planner.load_tasks(state)
+    try:
+        rebuilt: Set[str] = set()
+        for task_id in changed:
+            op = operations[index[task_id]]
+            dest = op.get("destination") or {}
+            item_key = (dest.get("workspace_id"), dest.get("item_id"))
+            members = [
+                m
+                for m in cache.matches
+                if m["status"] == MATCHED
+                and m.get("item")
+                and (m["item"].get("workspaceId"), m["item"].get("id")) == item_key
+            ]
+            if not members or len(planner.chains.get(task_id) or []) != 1:
+                raise NotLocal(f"{task_id} is not planned from one matched item")
+            if op["kind"] == "set_item_description":
+                fresh = _read_item(planner.fabric, *item_key)
+                for match in members:
+                    item = dict(fresh)
+                    item.setdefault("workspaceId", match["item"]["workspaceId"])
+                    if _without_description(item) != _without_description(
+                        match["item"]
+                    ):
+                        raise NotLocal(f"the item of {task_id} changed otherwise")
+                    saved_items.append((match, match["item"]))
+                    match["item"] = item
+                planner.ops = []
+                planner._plan_descriptions(members)
+            else:
+                planner._reads.pop(f"label|{item_key[0]}/{item_key[1]}", None)
+                planner.ops = []
+                planner._plan_labels(members)
+            new = planner.ops
+            if [o["op_id"] for o in new] != [task_id]:
+                raise NotLocal(f"planning {task_id} again changed other operations")
+            if new[0]["status"] != NOOP:
+                raise NotLocal(f"{task_id} is not in place in Fabric")
+            planner.deferred = copy.deepcopy(saved[2])
+            planner.apply_landing_mapping(new)
+            planner._supersede()
+            planner._apply_organization()
+            if planner.ops is not new or new[0]["op_id"] != task_id:
+                raise NotLocal(f"{task_id} is planned as a new generation")
+            planner.pre_propagation[task_id] = (
+                new[0]["status"],
+                list(new[0]["blockers"]),
+                list(new[0]["warnings"]),
+                new[0]["included"],
+            )
+            operations[index[task_id]] = new[0]
+            rebuilt.add(task_id)
+        for op in operations:
+            status, blockers, warnings, included = planner.pre_propagation[op["op_id"]]
+            op["status"] = status
+            op["blockers"] = list(blockers)
+            op["warnings"] = list(warnings)
+            op["included"] = included
+            op.pop("drifted", None)
+            planner.organize_fields(op)
+        propagate_dependencies(operations)
+        for op in operations:
+            if op["op_id"] in rebuilt:
+                op["core_fingerprint"] = fingerprint(op)
+            set_fingerprint(op)
+        post_steps(operations, cache.presence)
+    except NotLocal:
+        (
+            planner.decisions,
+            planner.pre_propagation,
+            planner.deferred,
+            planner._reads,
+            planner.tasks,
+            planner.chains,
+            _,
+        ) = saved
+        for match, item in saved_items:
+            match["item"] = item
+        raise
+    finally:
+        planner.ops = saved[6]
+    cache.blob = pickle.dumps(operations, protocol=pickle.HIGHEST_PROTOCOL)
+    cache.decisions = _decision_index(decisions)
+    cache.task_index = now
+    cache.tasks_key = tasks_key(state)
+    return operations, plan_fingerprint(operations)
+
+
+def _read_item(fabric: Any, workspace_id: str, item_id: str) -> Dict[str, Any]:
+    from sempy_labs.migration._purview_to_fabric._fabric import (
+        FabricOperationError,
+        Unverifiable,
+    )
+
+    try:
+        item = fabric.get_item(workspace_id, item_id)
+    except (FabricOperationError, Unverifiable) as exc:
+        raise NotLocal(f"the item could not be read again ({exc})") from exc
+    if item is None:
+        raise NotLocal("the item no longer exists")
+    return item
+
+
+def _without_description(item: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in item.items() if k != "description"}
 
 
 _DEFINITION_STATE = ("definition_ids", "included_read", "deferred", "_tags")

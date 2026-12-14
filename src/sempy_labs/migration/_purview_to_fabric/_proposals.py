@@ -1334,7 +1334,7 @@ def resolve_review_request(session: Any, comment_id: str) -> Dict[str, Any]:
 # Asking a person to decide, or to review a choice (FR-44)
 # ---------------------------------------------------------------------------
 ASK_MODES = ("decide", "review", "run")
-ASK_ACTIONS = ("decided", "confirmed", "withdrawn", "ran")
+ASK_ACTIONS = ("decided", "confirmed", "withdrawn", "ran", "done")
 
 
 def ask_person(
@@ -1483,7 +1483,8 @@ def resolve_ask(
 ) -> Dict[str, Any]:
     """Record that a delegated decision was answered: ``decided`` (a value was
     applied), ``confirmed`` (the asker's choice was accepted), ``ran`` (the asked
-    operations were run; ``outcomes`` counts them by outcome) or ``withdrawn``."""
+    operations were run; ``outcomes`` counts them by outcome), ``done`` (the person
+    asked marked it done) or ``withdrawn``."""
 
     if action not in ASK_ACTIONS:
         raise ValueError(f"action must be one of {', '.join(ASK_ACTIONS)}.")

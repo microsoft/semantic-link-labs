@@ -921,7 +921,52 @@ class GlanceMixin:
             ),
             "op": primary["op_id"],
             "status": primary.get("status"),
+            "outcome": self._change_outcomes().get(primary["op_id"])
+            or outcomes.outcome_of_status(primary.get("status")),
         }
+
+    STALE_DAYS = 365
+
+    def estate_view(self, data: Dict[str, Any]) -> None:
+        """How ready the estate's assets are for Fabric (Discover): the share curated,
+        with owners, with a sensitivity label, and not changed for a year. Light."""
+
+        import time
+
+        from sempy_labs.migration._purview_to_fabric import _policy as policy_rules
+
+        index = self._glance_index()
+        assets = self._asset_index()
+        found = {"assets": len(assets), "curated": 0, "owners": 0, "labels": 0}
+        found.update(stale=0, dated=0, stale_days=self.STALE_DAYS)
+        if index is not None:
+            now = time.time()
+            for key in assets:
+                cur = index.curation(key)
+                found["curated"] += bool(cur)
+                found["owners"] += "owner" in cur
+                found["labels"] += "label" in cur
+                payload = (index.by_key.get(key) or {}).get("payload") or {}
+                attributes = payload.get("attributes") or {}
+                ages = [
+                    a
+                    for a in (
+                        policy_rules._epoch_days(x, now)
+                        for x in (
+                            payload.get("updateTime"),
+                            attributes.get("modifiedTime"),
+                            attributes.get("lastModifiedTime"),
+                            attributes.get("lastAltered"),
+                        )
+                    )
+                    if a is not None
+                ]
+                if ages:
+                    found["dated"] += 1
+                    found["stale"] += min(ages) > self.STALE_DAYS
+        coverage = dict(getattr(self.widget, "coverage", None) or {})
+        coverage["readiness"] = dict(found, snapshot_id=coverage.get("snapshot_id"))
+        self.widget.coverage = coverage
 
     def objects_view(self, data: Dict[str, Any]) -> None:
         """One page of Purview objects (assets with their curation and what they become)
@@ -953,6 +998,8 @@ class GlanceMixin:
             return
         if params.get("mode") == "concepts":
             page = self._concept_page(index, params)
+        elif params.get("mode") == "changes":
+            page = self._change_page(params)
         else:
             page = self._object_page(index, params)
         self.widget.objects = page
@@ -971,6 +1018,7 @@ class GlanceMixin:
         by_asset = self._ops_by_asset()
         assets = self._asset_index()
         tree = self._object_tree(by_asset, assets)
+        of = self._change_outcomes()
         facets: Dict[str, Dict[str, int]] = {"outcome": {}, "source": {}, "by": {}}
         pool = []
         for key, asset in assets.items():
@@ -987,6 +1035,8 @@ class GlanceMixin:
             rows = by_asset.get(key) or []
             if status == "landing" and not rows:
                 continue
+            if status == "unmoved" and rows:
+                continue
             if status == "needs" and not any(
                 r.get("status") == "needs_decision" for r in rows
             ):
@@ -998,7 +1048,14 @@ class GlanceMixin:
             if dest and path != dest and not path.startswith(dest + " \u203a "):
                 continue
             facts = (
-                outcomes.outcome_of_status(primary.get("status")) if primary else "",
+                (
+                    (
+                        of.get(primary["op_id"])
+                        or outcomes.outcome_of_status(primary.get("status"))
+                    )
+                    if primary
+                    else ""
+                ),
                 str(asset.get("source") or ""),
                 self._decided_by(primary) if primary else "",
             )
@@ -1048,8 +1105,188 @@ class GlanceMixin:
             "offset": offset,
             "page": OBJECT_PAGE,
             "total_assets": len(assets),
+            "unmoved": sum(1 for k in assets if not by_asset.get(k)),
             "facets": facets,
             "tree": tree["nodes"],
+        }
+
+    def _dest_path(self, row: Dict[str, Any], crumbs: Dict[Any, Any]) -> tuple:
+        """Where one change lands: (domain, workspace, item), as far as it is known."""
+
+        from sempy_labs.migration._purview_to_fabric import (
+            _destinations as destinations,
+        )
+
+        gid = row.get("destination_group")
+        if gid not in crumbs:
+            value = (
+                destinations.entry(self._ctx.decisions, gid)
+                if gid and self._ctx is not None
+                else None
+            )
+            crumb = (
+                glance.crumb_of_entry(destinations.summarize(value), value)
+                if value
+                else []
+            )
+            crumbs[gid] = tuple(str(c.get("n") or "") for c in crumb if c.get("n"))[:3]
+        if crumbs[gid]:
+            return crumbs[gid]
+        if row.get("kind") == "guided_landing":
+            return ("Manual setup",)
+        return ("No place yet",)
+
+    def _change_outcomes(self) -> Dict[str, str]:
+        """Each change's outcome, as the policy counts it (so the Plan's counts are the
+        Overview's); by status when the engine cannot say."""
+
+        ctx = self._ctx
+        key = (
+            (
+                ctx.plan.get("plan_id"),
+                ctx.plan.get("revision"),
+                id(ctx.ops),
+                len(self.rows),
+            )
+            if ctx is not None
+            else None
+        )
+        cached = getattr(self, "_change_outcomes_cache", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        found: Dict[str, str] = {}
+        if ctx is not None and self.session is not None:
+            try:
+                buckets = self.session.outcome_buckets(
+                    [self._op_of(r) for r in self.rows]
+                )
+                found = {k: outcomes.outcome_of_bucket(b) for k, b in buckets.items()}
+            except Exception:
+                found = {}
+        self._change_outcomes_cache = (key, found)
+        return found
+
+    def _change_page(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """One page of changes (operations): what each one does and where it lands,
+        with a destinations tree (domain, workspace, item) and five-outcome facets."""
+
+        query = str(params.get("query") or "").strip().casefold()
+        outcome = params.get("outcome") or ""
+        source = params.get("source") or ""
+        dest = params.get("dest") or ""
+        by = params.get("by") or ""
+        assets = self._asset_index()
+        crumbs: Dict[Any, Any] = {}
+        facets: Dict[str, Dict[str, int]] = {"outcome": {}, "source": {}, "by": {}}
+        domains: Dict[str, Dict[str, Any]] = {}
+        of = self._change_outcomes()
+        pool = []
+        for row in self.rows or []:
+            keys = self._op_of(row).get("source_keys") or []
+            asset = assets.get(keys[0]) if keys else None
+            path = self._dest_path(row, crumbs)
+            oc = of.get(row["op_id"]) or outcomes.outcome_of_status(row.get("status"))
+            needs = oc == "needs"
+            node = domains.setdefault(
+                path[0], {"n": path[0], "count": 0, "needs": 0, "ws": {}}
+            )
+            node["count"] += 1
+            node["needs"] += needs
+            if len(path) > 1:
+                ws = node["ws"].setdefault(
+                    path[1], {"n": path[1], "count": 0, "needs": 0, "items": {}}
+                )
+                ws["count"] += 1
+                ws["needs"] += needs
+                if len(path) > 2:
+                    it = ws["items"].setdefault(
+                        path[2], {"n": path[2], "count": 0, "needs": 0}
+                    )
+                    it["count"] += 1
+                    it["needs"] += needs
+            text = " \u203a ".join(path)
+            if dest and text != dest and not text.startswith(dest + " \u203a "):
+                continue
+            if query and not any(
+                query in str(row.get(k) or "").casefold()
+                for k in ("title", "source_label", "destination_label")
+            ):
+                continue
+            facts = (
+                oc,
+                str((asset or {}).get("source") or ""),
+                self._decided_by(row),
+            )
+            for name, value in zip(("outcome", "source", "by"), facts):
+                if value:
+                    facets[name][value] = facets[name].get(value, 0) + 1
+            if (
+                (outcome and facts[0] != outcome)
+                or (source and facts[1] != source)
+                or (by and facts[2] != by)
+            ):
+                continue
+            pool.append(
+                (
+                    text.casefold(),
+                    str(row.get("source_label") or "").casefold(),
+                    row,
+                    asset,
+                    path,
+                )
+            )
+        pool.sort(key=lambda x: (x[0], x[1]))
+        offset = min(int(params.get("offset") or 0), max(0, len(pool) - 1))
+        offset -= offset % OBJECT_PAGE
+        params["offset"] = offset
+        tiers = self._tier_of_ops()
+        entries: Dict[str, Any] = {}
+        rows = []
+        for _, _, row, asset, path in pool[offset:][:OBJECT_PAGE]:
+            becomes = self._becomes([row], asset or {}, entries)
+            name = str(row.get("source_label") or row.get("title") or "")
+            rows.append(
+                {
+                    "key": row["op_id"],
+                    "name": glance.short_text(name.rsplit("/", 1)[-1] or name, 90)
+                    or row["op_id"],
+                    "type": glance.short_text(str(row.get("title") or ""), 120),
+                    "source": (asset or {}).get("source"),
+                    "kind": row.get("kind"),
+                    "i": glance.source_icon(
+                        (asset or {}).get("source"), (asset or {}).get("source_type")
+                    ),
+                    "coll": " \u203a ".join(path[:2]),
+                    "becomes": becomes,
+                    "cur": [],
+                    "tier": tiers.get(row["op_id"]),
+                }
+            )
+        nodes = [
+            dict(
+                d,
+                ws=[
+                    dict(
+                        w,
+                        items=sorted(w["items"].values(), key=lambda i: -i["count"])[
+                            :12
+                        ],
+                    )
+                    for w in sorted(d["ws"].values(), key=lambda w: -w["count"])[:12]
+                ],
+            )
+            for d in sorted(domains.values(), key=lambda d: -d["count"])
+        ]
+        return {
+            "params": params,
+            "rows": rows,
+            "rows_total": len(pool),
+            "offset": offset,
+            "page": OBJECT_PAGE,
+            "total_changes": len(self.rows or []),
+            "unmoved": sum(1 for k in assets if not self._ops_by_asset().get(k)),
+            "facets": facets,
+            "tree": nodes,
         }
 
     def _primary_row(self, rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

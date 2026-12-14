@@ -2726,22 +2726,31 @@ def partition(
 
     tally = _Tally(asset_of)
     for op in ops:
-        note = op.get("policy") or {}
-        status = op.get("status")
-        asked = (
-            queues.questions(op)
-            if status not in _DONE and status not in ("ready", "deferred")
-            else []
-        )
-        tally.add(
-            op,
-            hidden(op),
-            note,
-            bool(note.get("settled")),
-            asked,
-            status == "ready",
-        )
+        tally.add(op, hidden(op), *_bucket_facts(op, queues))
     return tally.result()
+
+
+def _bucket_facts(
+    op: Dict[str, Any], queues: Any
+) -> Tuple[Dict[str, Any], bool, List[str], bool]:
+    """``(note, settled, asked, resolved)`` of one operation, as :func:`_bucket` takes them."""
+
+    note = op.get("policy") or {}
+    status = op.get("status")
+    asked = (
+        queues.questions(op)
+        if status not in _DONE and status not in ("ready", "deferred")
+        else []
+    )
+    return note, bool(note.get("settled")), asked, status == "ready"
+
+
+def op_bucket(op: Dict[str, Any], review: Optional[str]) -> str:
+    """The bucket (see :data:`BUCKETS`) one operation is counted in by :func:`partition`."""
+
+    from sempy_labs.migration._purview_to_fabric import _queues as queues
+
+    return _bucket(op, review, *_bucket_facts(op, queues))
 
 
 def settled_digest(ops: List[Dict[str, Any]]) -> Dict[str, Any]:

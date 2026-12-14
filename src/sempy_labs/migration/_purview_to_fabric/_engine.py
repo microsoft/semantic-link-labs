@@ -2181,6 +2181,119 @@ class MigrationSession:
             self._stage,
         )
 
+    _execution_plan: Optional[Tuple[Dict[str, Any], Tuple[Any, ...]]] = None
+
+    def _after_run_key(self) -> Tuple[Any, ...]:
+        """What a plan reads that a run can change: the decisions planning reads,
+        the task outcomes, the policy's decisions, the destination and the inventory."""
+
+        state = self._require_connected()
+        snapshot = state.latest_snapshot() or {}
+        return (
+            self._plan_inputs(state),
+            incremental.destination_key(state),
+            snapshot.get("snapshot_id"),
+            state.migration["migration_id"],
+            self.source_available,
+        )
+
+    @_timed("plan.after_run")
+    def plan_after_run(
+        self, progress: Optional[Callable[[str], None]] = None
+    ) -> Dict[str, Any]:
+        """The plan to show after :meth:`execute`, without planning everything again
+        where the result is provably the same.
+
+        * Nothing the plan reads changed (no task outcome was recorded, no decision
+          planning reads, the same destination and inventory): the plan the run was
+          checked against is returned, with its tasks and approvals read again
+          (``last_plan_mode`` ``"reused"``).
+        * Every outcome is applied work that only its own operation's planning reads
+          (an existing item's description or label, see
+          :func:`_incremental.patch_applied`): those operations are planned again
+          from a fresh read of their item and the rest re-derived
+          (``"incremental"``).
+        * Otherwise, or without a run in this session, a full plan (``"full"``,
+          with the reason in ``last_plan_reason``).
+
+        Like any re-plan for a decision, the reused and incremental plans keep the
+        run's planning reads of everything the run did not write.
+
+        Parameters
+        ----------
+        progress : typing.Callable, default=None
+            ``progress(stage)`` is called as each planning stage starts.
+        """
+
+        def stage(text: str) -> None:
+            if progress is not None:
+                progress(text)
+
+        stashed, self._execution_plan = self._execution_plan, None
+        state = self._require_connected()
+        snapshot = state.latest_snapshot()
+        held = getattr(self, "_held_plan", None)
+        if stashed is None or snapshot is None:
+            reason = "no run in this session to start from"
+        elif held is None or held[0] is not stashed[0]:
+            reason = "another plan was made after the run's"
+        else:
+            plan, key = stashed
+            if key == self._after_run_key() and (self.latest_plan() or {}).get(
+                "plan_id"
+            ) == plan.get("plan_id"):
+                with phase("plan.after_run_reused"):
+                    plan["tasks"] = {t["task_id"]: t for t in state.records("tasks")}
+                    plan["approved"] = self.approved_operations()
+                    plan["approved_now"] = self.approved_operations(
+                        current_session=True
+                    )
+                    plan["source_freshness"] = self.source_freshness(snapshot)
+                    self._held_plan = (
+                        plan,
+                        self._plan_inputs(state),
+                        snapshot["snapshot_id"],
+                        state.migration["migration_id"],
+                    )
+                self.last_plan_mode = "reused"
+                self.last_plan_reason = "the run changed nothing the plan reads"
+                return plan
+            cache = getattr(self, "_plan_cache", None)
+            try:
+                if cache is None:
+                    raise incremental.NotLocal("no plan to patch")
+                stage("Updating the plan for what was applied")
+                with self._reusing_reads():
+                    post = self._post_steps(state, snapshot)
+                    operations, fingerprint = incremental.patch_applied(
+                        cache, state, post
+                    )
+                    for _ in range(3):
+                        if not self._apply_policy(
+                            state, cache.planner, operations, cache.aliases, stage
+                        ):
+                            break
+                        operations, fingerprint = incremental.patch(cache, state, post)
+                    self.last_plan_mode = "incremental"
+                    self.last_plan_reason = (
+                        "only work no other planning reads was applied"
+                    )
+                    return self._finish_plan(
+                        state,
+                        snapshot,
+                        operations,
+                        fingerprint,
+                        cache.deferred,
+                        cache.matches,
+                        stage,
+                    )
+            except incremental.NotLocal as exc:
+                reason = str(exc)
+        stage(f"Planning every operation again ({reason})")
+        plan = self.plan(progress=progress)
+        self.last_plan_reason = reason
+        return plan
+
     @contextlib.contextmanager
     def _reusing_reads(self):
         """A re-plan a recorded decision caused: nothing in Fabric changed, so the reads
@@ -2886,6 +2999,20 @@ class MigrationSession:
         """The evaluation of the policy on the last plan (None without a policy)."""
 
         return self._policy_eval
+
+    @_timed("policy.buckets")
+    def outcome_buckets(self, operations: List[Dict[str, Any]]) -> Dict[str, str]:
+        """Each operation's bucket, exactly as :meth:`policy_summary` counts it."""
+
+        decisions = Decisions(self._require_connected())
+
+        def hidden(op):
+            review = decisions.get(op.get("base_op") or op["op_id"], "review")
+            return review.get("status") if isinstance(review, dict) else None
+
+        return {
+            op["op_id"]: policy_rules.op_bucket(op, hidden(op)) for op in operations
+        }
 
     @_timed("policy.summary")
     def policy_summary(self, plan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -4213,6 +4340,7 @@ class MigrationSession:
                 progress(text)
 
         stage("Reading what other sessions recorded")
+        self._execution_plan = None
         self._refresh_for_execution()
         # Approved work is re-planned from fresh reads of what it touches (FR-11).
         targets = self._approved_targets()
@@ -4228,6 +4356,8 @@ class MigrationSession:
                 f"Re-checking the approved changes against Fabric: {text}"
             )
         )
+        # The plan to show after the run starts from this one (plan_after_run).
+        self._execution_plan = (plan, self._after_run_key())
         stage("Applying the approved changes in Fabric")
         operations = plan["operations"]
         if wave is not None:

@@ -160,7 +160,7 @@ const live = require("./live.js");
   // Run: Approve settled by policy (N), with the digest (AC-92.6).
   await click($('[data-step="run"]'));
   const guided = $('[data-testid="run-guided"]');
-  out(!!guided && /Manual tasks: \d+/.test(guided.textContent), "Run lists guided work as manual tasks: " + (guided ? guided.textContent.replace(/\s+/g, " ").slice(0, 80) : "none"));
+  out(!!guided && /\d+ manual tasks? \(\d+ changes?\)/.test(guided.textContent), "Run lists guided work as manual tasks: " + (guided ? guided.textContent.replace(/\s+/g, " ").slice(0, 80) : "none"));
   const ap = $('[data-testid="approve-policy"]');
   out(!!ap && /Approve settled by policy \(\d+\)/.test(ap.textContent), "Run offers: " + (ap ? ap.textContent.trim() : "nothing"));
   if (ap && !ap.disabled) {

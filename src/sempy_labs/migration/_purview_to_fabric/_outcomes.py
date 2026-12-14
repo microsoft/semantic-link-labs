@@ -56,6 +56,7 @@ SUB_NOTES: Dict[str, str] = {
     "waiting": "waiting on other work",
     "done": "done",
     "blocked": "blocked",
+    "uncovered": "not part of a question yet",
 }
 
 
@@ -74,6 +75,14 @@ def outcome_of_status(status: Any) -> str:
     """The outcome of an operation status; anything else planned is Automatic."""
 
     return STATUS_OUTCOME.get(str(status or ""), "automatic")
+
+
+def outcome_of_bucket(bucket: Any) -> str:
+    """The outcome of a policy bucket (``settled``, ``left``, ``guided`` ...)."""
+
+    return next(
+        (o["key"] for o in OUTCOMES if str(bucket or "") in o["buckets"]), "automatic"
+    )
 
 
 def five_outcomes(counts: Mapping[str, Any]) -> List[Dict[str, Any]]:

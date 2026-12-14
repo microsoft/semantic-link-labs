@@ -204,7 +204,7 @@ def test_tasks_tab_organizes_waves_and_runs_only_the_selected_wave():
     controller.handle({"action": "execute_wave", "wave": "Wave 1"})
     while widget.execution.get("running"):
         controller.handle({"action": "execute_continue"})
-    assert widget.tab == "tasks"
+    assert widget.tab == "execute"
     assert {w[0] for w in fabric.writes} == {"create_domain"}
 
     controller.handle({"action": "readiness"})
@@ -590,7 +590,7 @@ def test_inventory_reports_live_progress_and_says_when_it_resumes():
     details = [p for p in widget.seen if p["phase"] == "Reading asset details"][0]
     assert details["done"] == 2 and details["of"] > 2 and details["unit"] == "assets"
     js = _widget._WIDGET_JS
-    assert "idle minutes between steps" in js and "has not started this step" in js
+    assert "idle minutes" in js and "has not started this step" in js
 
 
 def _run_draw_status(state):
@@ -621,7 +621,8 @@ def _run_draw_status(state):
         'const banner = (kind, icon, html) => `<div class="${kind}">${html}</div>`;\n'
         "const I = { info: '', alert: '' };\n"
         "const slot = { innerHTML: '' };\n"
-        "const $ = () => slot;\n"
+        "const header = { innerHTML: '' };\n"
+        "const $ = (sel) => (sel === '[data-hdr-busy]' ? header : slot);\n"
         "const markState = () => {};\n"
         + consts
         + clock
