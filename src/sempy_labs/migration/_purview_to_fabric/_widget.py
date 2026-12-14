@@ -784,6 +784,16 @@ _V2_CSS = r"""
 .slls-p2f .gl-homeask > .slls-p2f-btn { white-space:nowrap; flex:none; }
 .slls-p2f .p2f-kindrow .p2f-seg + .p2f-seg { margin-left:6px; }
 @container p2f (max-width:860px){.slls-p2f .p2f-plan .p2f-ptree{position:static;max-height:260px;overflow:auto;flex-wrap:nowrap}}
+.slls-p2f .p2f-myans { display:flex; flex-direction:column; gap:2px; padding:8px 10px; border-radius:8px; font-size:13px; }
+.slls-p2f .p2f-myans .acts { display:flex; gap:12px; font-size:12px; }
+.slls-p2f .p2f-plan.insp-inline { grid-template-columns:minmax(0,1fr); }
+.slls-p2f .p2f-plan.with-tree.insp-inline { grid-template-columns:200px minmax(0,1fr); }
+.slls-p2f .p2f-plan.insp-inline .gl-objmain { grid-row:auto; }
+.slls-p2f .p2f-plan.insp-inline .p2f-ptree { grid-row:auto; }
+.slls-p2f .gl-olist > .p2f-insp { position:static; width:auto; margin:6px 8px 12px; max-height:min(78vh,720px); overflow:auto; overscroll-behavior:contain; box-shadow:var(--ui-shadow-md); border:1px solid var(--ui-accent); background:var(--ui-bg); }
+.slls-p2f .gl-olist > .p2f-insp:focus { outline:none; }
+.slls-p2f .gl-olist > .p2f-insp:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
+@container p2f (max-width:860px){ .slls-p2f .p2f-plan.with-tree.insp-inline { grid-template-columns:minmax(0,1fr); } }
 """
 
 _WIDGET_CSS = """
@@ -828,9 +838,16 @@ _WIDGET_CSS = """
 .slls-p2f-btn.primary:hover:not(:disabled) { background:var(--ui-accent-hover); }
 .slls-p2f-btn:disabled { opacity:.5; cursor:not-allowed; }
 .slls-p2f-btn svg { width:15px; height:15px; }
-.slls-p2f-facts { display:grid; grid-template-columns:150px minmax(0,1fr); gap:7px 12px; margin:0; }
-.slls-p2f-facts dt { color:var(--ui-text-secondary); font-size:12px; }
-.slls-p2f-facts dd { margin:0; overflow-wrap:anywhere; }
+.slls-p2f-facts { display:grid; grid-template-columns:minmax(96px,max-content) minmax(0,1fr); gap:8px 16px; margin:0; align-items:baseline; }
+.slls-p2f-facts .p2f-fr { display:contents; }
+.slls-p2f-facts .p2f-fk { color:var(--ui-text-secondary); font-size:12px; white-space:nowrap; }
+.slls-p2f-facts .p2f-fv { min-width:0; overflow-wrap:anywhere; font-size:13px; }
+.slls-p2f .p2f-exps { margin-top:12px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.slls-p2f .p2f-connsum { display:flex; align-items:center; gap:10px; padding:12px 16px; margin-bottom:16px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg-secondary); font-size:13px; }
+.slls-p2f .p2f-connsum > svg { width:16px; height:16px; color:var(--ui-accent); flex:none; }
+.slls-p2f .p2f-connsum .sp { flex:1; }
+.slls-p2f .p2f-conn-collapsed .p2f-connform { display:none; }
+.slls-p2f .p2f-conn-collapsed .slls-p2f-grid { grid-template-columns:minmax(0,1fr); }
 .slls-p2f-mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; }
 .slls-p2f-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px; font-size:11.5px; font-weight:600; white-space:nowrap; border:1px solid var(--ui-border); background:var(--ui-bg-secondary); color:var(--ui-text-secondary); }
 .slls-p2f-pill.good { background:var(--ui-accent-soft); border-color:transparent; color:var(--ui-accent); }
@@ -1150,7 +1167,18 @@ function render({ model, el }) {
     const curChip = (code, outcome, n, top) => `<span class="gl-chip ${esc(outcome)}" title="${esc(`${CUR_LABEL[code]}: ${OUT_HINT[outcome] || outcome}${(top || []).length ? ` (${top.join(", ")})` : ""}`)}">${gi(CUR_ICON[code])}${esc(CUR_LABEL[code])}${n ? ` \u00b7 ${esc(Number(n).toLocaleString())}` : ""}</span>`;
     const curValue = (code, outcome, n, first) => `<span class="gl-chip ${esc(outcome)}" title="${esc(`${CUR_LABEL[code]}: ${OUT_HINT[outcome] || outcome}`)}">${gi(CUR_ICON[code])}${esc(CUR_SHORT[code])}${code !== "desc" && first ? `: ${esc(first)}` : ""}${n > 1 && code !== "desc" ? ` +${esc(n - 1)}` : ""}</span>`;
     const mapSide = (o, after) => ({ svg: gi((o || {}).i), type: (o || {}).type, name: (o || {}).name, sub: (o || {}).sub, tone: (o || {}).tone || "", after: after || "" });
-    const shortName = (label) => { const v = String(label || ""); return /:\/\//.test(v) ? v.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() || v : v; };
+    const isGuid = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ""));
+    // The last path segment of a URL-like name; a segment with an unclosed ")" (as in
+    // "SAP S/4HANA)") is joined back to the one before it.
+    const shortName = (label) => {
+        const v = String(label || "");
+        if (!/:\/\//.test(v)) return v;
+        const parts = v.replace(/[?#].*$/, "").split("/").filter(Boolean);
+        let out = parts.pop() || v;
+        const bal = (x) => (x.match(/\(/g) || []).length - (x.match(/\)/g) || []).length;
+        while (bal(out) < 0 && parts.length && !/:$/.test(parts[parts.length - 1])) out = parts.pop() + "/" + out;
+        return out;
+    };
     // The panes (one per engine view) and the journey steps that show them. A step shows
     // a pane, and for Decide one of its views (dtab); the current step is derived from
     // them, so every link that opens a pane or view lights the right step.
@@ -1286,7 +1314,7 @@ function render({ model, el }) {
     const drawThemeButton = () => { themeBtn.innerHTML = model.get("dark_mode") ? I.sun : I.moon; };
     themeBtn.addEventListener("click", () => { model.set("dark_mode", !model.get("dark_mode")); model.save_changes(); });
     sllsSetupFullscreen(root, $("[data-fullscreen]"), "slls-p2f-fs", I.fullscreen, I.fullscreenExit);
-    $("[data-change]").addEventListener("click", () => { s.tab = "connect"; s.connectView = "connect"; draw(); });
+    $("[data-change]").addEventListener("click", () => { s.tab = "connect"; s.connectView = "connect"; s.connFormOpen = true; draw(); });
     $("[data-reload]").addEventListener("click", () => dispatch("reload_workspaces"));
 
     // ---------------------------------------------------------------- Connect form (built once)
@@ -1297,7 +1325,7 @@ function render({ model, el }) {
         <details class="slls-p2f-connectbox" data-connect-box open><summary>Connection and permissions</summary>
         <div class="p2f-head" data-testid="connect-head"><div><h2>Connect</h2><p>The Purview account to migrate, and the lakehouse that keeps this migration's state.</p></div></div>
         <div class="slls-p2f-grid">
-            <div>
+            <div class="p2f-connform">
                 <div class="slls-p2f-card">
                     <div class="slls-p2f-card-head">${I.link}<h3 class="slls-p2f-card-title">Connect</h3></div>
                     <p class="slls-p2f-hint">Choose the Purview account to migrate and the lakehouse that stores this migration's state. Sharing that lakehouse shares the migration history, never tokens or approvals.</p>
@@ -1360,7 +1388,8 @@ function render({ model, el }) {
     $("[data-connect]").addEventListener("click", () => dispatch("connect", { form: Object.assign({}, s.form) }));
 
     // ---------------------------------------------------------------- Sections
-    const facts = (rows) => `<dl class="slls-p2f-facts">${rows.map(([k, v, mono]) => `<dt>${esc(k)}</dt><dd class="${mono ? "slls-p2f-mono" : ""}">${v === undefined || v === null || v === "" ? '<span class="slls-p2f-muted">&ndash;</span>' : esc(v)}</dd>`).join("")}</dl>`;
+    // Divs, not <dl>: notebook hosts restyle dt/dd (seen in Fabric: labels and values drifted apart).
+    const facts = (rows) => `<div class="slls-p2f-facts" role="list">${rows.map(([k, v, mono, html]) => `<div class="p2f-fr" role="listitem"><span class="p2f-fk">${esc(k)}</span><span class="p2f-fv ${mono ? "slls-p2f-mono" : ""}">${html ? v : v === undefined || v === null || v === "" ? '<span class="slls-p2f-muted">&ndash;</span>' : esc(v)}</span></div>`).join("")}</div>`;
     const card = (icon, title, body, extra = "") => `<div class="slls-p2f-card"><div class="slls-p2f-card-head">${icon}<h3 class="slls-p2f-card-title">${esc(title)}</h3>${extra}</div>${body}</div>`;
     const table = (headers, rows, empty) => rows.length
         ? `<div class="slls-p2f-tablewrap" tabindex="0"><table class="slls-p2f-table"><thead><tr>${headers.map((h) => h ? `<th>${esc(h)}</th>` : '<td aria-hidden="true"></td>').join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`
@@ -1403,16 +1432,23 @@ function render({ model, el }) {
             return;
         }
         if (c.opening) { box.innerHTML = ""; return; }
-        const exp = Object.values(c.experiences || {}).map((x) => `${pill(`${x.label}: ${x.state}`, x.state === "present" ? "good" : x.state === "absent" ? "" : "bad")} `).join("");
+        const expText = (x) => x.state === "present" ? "available" : x.state === "absent" ? "not in this account" : x.reason === "ACCESS_DENIED" ? "no access" : "not checked yet";
+        const exp = Object.values(c.experiences || {}).map((x) => `${pill(`${x.label}: ${expText(x)}`, x.state === "present" ? "good" : x.reason === "ACCESS_DENIED" ? "bad" : "")}${x.state !== "present" && x.state !== "absent" && x.reason !== "ACCESS_DENIED" ? ` <button class="slls-p2f-link" data-preflight-run data-testid="experience-check">Check</button>` : ""} `).join("");
         const choice = deviceCodeCard();
         const blocked = (c.blocked && !c.purview_sign_in_needed ? banner("error", I.alert, `<strong>Blocked.</strong> ${esc(c.message)}`) : "") +
             (c.source_access && c.source_access.available === false && !choice ? banner("", I.info, `<strong>Purview not readable.</strong> ${esc(c.source_access.detail)}`) : "") +
             (c.read_only ? banner("error", I.alert, `<strong>Read-only.</strong> ${esc(c.read_only)}`) : "");
-        box.innerHTML = card(I.shield, "Connection", choice + blocked + facts([
-            ["Tenant", c.tenant_id, true], ["Purview account", c.purview_account], ["Purview identity", c.purview_identity],
-            ["Purview authentication", c.purview_auth], ["Workspace", c.workspace_name], ["Actor", (c.actor || {}).name],
-            ["Migration ID", c.migration_id, true], ["Migration state", c.state_store],
-        ]) + (exp ? `<div style="margin-top:12px">${exp}</div>` : ""));
+        const d = model.get("device_code") || {};
+        const healthy = connected() && !choice && !blocked && !["waiting", "failed"].includes(d.state);
+        const collapsed = healthy && !s.connFormOpen;
+        connectPane.classList.toggle("p2f-conn-collapsed", collapsed);
+        const actor = (c.actor || {}).name || c.purview_identity || "";
+        const summary = collapsed ? `<div class="p2f-connsum" data-testid="connect-summary">${I.check}<span>Connected as <b>${esc(actor)}</b> \u00b7 ${esc(c.purview_account)} \u00b7 state <b>${esc((String(c.state_store || "").match(/lakehouse '([^']+)'/) || [])[1] || s.form.lakehouse_name || "")}</b></span><span class="sp"></span><button class="slls-p2f-btn" data-conn-change data-testid="connect-change">Change connection\u2026</button></div>` : "";
+        const tech = `<details class="p2f-more" data-testid="connect-tech"><summary>Technical details</summary>${facts([["Tenant hash", c.tenant_id, true], ["Migration ID", c.migration_id, true], ["Migration state", c.state_store]])}</details>`;
+        box.innerHTML = summary + card(I.shield, "Connection", choice + blocked + facts([
+            ["Tenant", c.tenant_id ? "Verified (same as the migration)" : ""], ["Purview account", c.purview_account], ["Signed in as", c.purview_identity],
+            ["Sign-in method", c.purview_auth], ["Workspace", c.workspace_name], ["Actor", (c.actor || {}).name],
+        ]) + (exp ? `<div class="p2f-exps">${exp}</div>` : "") + tech, healthy && !collapsed ? `<button class="slls-p2f-btn" data-conn-change data-testid="connect-change">Done</button>` : "");
     }
     function drawPreflight() {
         const p = model.get("preflight") || {};
@@ -1508,7 +1544,7 @@ function render({ model, el }) {
             const pct = of ? Math.round(100 * n / of) : 0;
             return `<li data-testid="${testid}"><span title="${esc(hint)}">${esc(lbl)}</span><div class="slls-p2f-track" role="progressbar" aria-label="${esc(lbl)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="slls-p2f-fill" style="width:${pct}%"></div></div><b>${esc(pct)}%</b><small>${esc(num(n))} of ${esc(num(of))}</small></li>`;
         };
-        const body = `<ul class="p2f-ready" data-testid="discover-readiness">${bar("Curated", r.curated, r.assets, "Has a description, label, tags, glossary terms, classifications, a data product or owners", "ready-curated")}${bar("Has owners", r.owners, r.assets, "Owners, stewards or contacts in Purview", "ready-owners")}${bar("Has a sensitivity label", r.labels, r.assets, "A sensitivity label on the asset", "ready-labels")}${r.dated ? bar(`Not changed for ${r.stale_days} days`, r.stale, r.dated, "Among the assets whose last change Purview records", "ready-stale") : `<li data-testid="ready-stale"><span>Not changed for ${esc(r.stale_days)} days</span><small>Purview records no change dates for these assets.</small></li>`}</ul><p class="slls-p2f-hint">Of ${esc(num(r.assets))} assets. Policy decides what uncurated and stale assets do.</p>`;
+        const body = `<ul class="p2f-ready" data-testid="discover-readiness">${bar("Curated", r.curated, r.assets, "Has a description, label, tags, glossary terms, classifications, a data product or owners", "ready-curated")}${bar("Has owners", r.owners, r.assets, "Owners, stewards or contacts in Purview", "ready-owners")}${bar("Has a sensitivity label", r.labels, r.assets, "A sensitivity label on the asset", "ready-labels")}${r.dated ? bar(`Not changed for ${r.stale_days} days`, r.stale, r.dated, "Among the assets whose last change Purview records", "ready-stale") : `<li data-testid="ready-stale"><span>Not changed for ${esc(r.stale_days)} days</span><small>Purview records no change dates for these assets.</small></li>`}</ul><p class="slls-p2f-hint">Of ${esc(num(r.assets))} Data Map assets${assetCount(r.assets) !== r.assets ? ` (the Assets count also includes ${esc(num(assetCount(r.assets) - r.assets))} Unified Catalog data asset${assetCount(r.assets) - r.assets === 1 ? "" : "s"})` : ""}. Policy decides what uncurated and stale assets do.</p>`;
         return card(I.check, "Readiness", body);
     }
     function discoverTech(snap, statusText, cov) {
@@ -1571,6 +1607,8 @@ function render({ model, el }) {
         : typeof v === "object" ? Object.entries(v).filter(([k]) => k !== "known").map(([k, x]) => `${label(k)}: ${fmt(x)}`).join("; ") : String(v);
     const plan = () => model.get("plan") || {};
     const stats = () => plan().stats || {};
+    // One asset count for every page: Discover's Assets tile (coverage), else the snapshot's.
+    const assetCount = (fallback) => { const c = (coverage().by_capability || []).filter((x) => x.kind === "definition" && x.capability === "Technical assets"); return c.length ? c.reduce((n, x) => n + x.count, 0) : (fallback || 0); };
     // Long lists arrive one page at a time; filters and searches run in the notebook.
     const view = (name) => model.get(`view_${name}`) || {};
     const viewRows = (name) => view(name).rows || [];
@@ -1714,7 +1752,10 @@ function render({ model, el }) {
         const sub = (o) => {
             if (o.key === "needs") return od.questions != null ? `question${od.questions === 1 ? "" : "s"} \u00b7 ${esc(num(o.count))} change${o.count === 1 ? "" : "s"}` : `${esc(num(o.count))} changes`;
             if (o.key === "manual" && mc.tasks && o.count) return `task${mc.tasks === 1 ? "" : "s"} \u00b7 ${esc(num(o.count))} change${o.count === 1 ? "" : "s"}`;
-            const notes = Object.entries(o.parts).filter(([b, n]) => n && OUTCOME_NOTES[b] && n !== o.count).map(([b, n]) => `${num(n)} ${OUTCOME_NOTES[b]}`);
+            // Automatic leads with Run's own number, so the two never disagree.
+            const st = stats();
+            const runReady = o.key === "automatic" && st.to_approve != null ? [`${num(st.to_approve)} ready to approve`] : [];
+            const notes = runReady.concat(Object.entries(o.parts).filter(([b, n]) => n && OUTCOME_NOTES[b] && n !== o.count && !(runReady.length && (b === "approve" || b === "review"))).map(([b, n]) => `${num(n)} ${OUTCOME_NOTES[b]}`));
             return esc(notes.slice(0, 2).join(" \u00b7 ") || `${num(o.count)} change${o.count === 1 ? "" : "s"}`);
         };
         const go = { automatic: "run", needs: "questions", manual: "run", later: "plan", skipped: "plan" };
@@ -1738,7 +1779,7 @@ function render({ model, el }) {
         const ready = st.to_approve != null ? st.to_approve : (q.ready || 0);
         const rows = [
             ["connect", "Connect", "done", `${c.purview_account || "Purview"} \u2192 ${c.workspace_name || "Fabric"}`, "Connected"],
-            ["discover", "Discover", h.snapshot_status === "partial" ? "needs" : "done", `${num(h.assets)} assets \u00b7 ${num(total)} changes`, h.snapshot_status === "partial" ? "Partial" : "Read"],
+            ["discover", "Discover", h.snapshot_status === "partial" ? "needs" : "done", `${num(assetCount(h.assets))} assets \u00b7 ${num(total)} changes`, h.snapshot_status === "partial" ? "Partial" : "Read"],
             ["policy", "Policy", p.adopted ? (s.polDirty ? "needs" : "done") : "active", p.adopted ? `${p.label || "My rules"}${p.edits ? ` \u00b7 ${num(p.edits)} edit${p.edits === 1 ? "" : "s"}` : ""}` : "No policy yet: every question is yours", p.adopted ? (s.polDirty ? "Unsaved" : "Set") : "Choose"],
             ["questions", "Questions", questions ? "needs" : "done", questions ? `${num(questions)} question${questions === 1 ? "" : "s"} covering ${num(needs)} changes` : needs ? `${num(needs)} changes need you` : "Nothing needs you", questions ? "Needs you" : "Answered"],
             ["run", "Run", applied && !approved && !ready ? "done" : approved || ready ? "active" : "todo", `${num(ready)} ready to approve \u00b7 ${num(approved)} approved \u00b7 ${num(applied)} applied`, applied && !approved && !ready ? "Done" : approved ? "Approved" : ready ? "Ready" : "Not yet"],
@@ -2228,6 +2269,20 @@ function render({ model, el }) {
         if (pk.workspace) { payload.workspace_id = pk.workspace; payload.types = ["Lakehouse"]; }
         dispatch("dest_pick", payload);
     }
+    // Every destination answer is undoable (toast) and listed under "You answered"
+    // with Change and Undo until the page is reloaded.
+    function destAnswered(gid, labelText, family, text) {
+        s.myAnswers = [{ gid, label: labelText || "", family: family || "", text, at: Date.now() }].concat((s.myAnswers || []).filter((x) => x.gid !== gid)).slice(0, 6);
+        s.answerToastAt = Date.now();
+        s.answerToasts = s.answerToasts || {};
+        s.answerToasts[gid] = K.toast(text, { undo: () => undoAnswer(gid), hold: () => !!model.get("busy") || !!s.pending });
+    }
+    function undoAnswer(gid) {
+        const shown = (s.answerToasts || {})[gid];
+        if (shown && shown.isConnected) shown.remove();
+        dispatch("dest_set", { gid, value: null });
+        s.myAnswers = (s.myAnswers || []).filter((x) => x.gid !== gid);
+    }
     // ---------------------------------------------------------------- Policy (FR-92, FR-94)
     const pol = () => model.get("policy") || {};
     const POL_OUT = ["settle", "decide", "ask", "defer", "hide"];
@@ -2292,9 +2347,13 @@ function render({ model, el }) {
         const five = fiveOf(c);
         const w = decideView().worklist;
         const sim = s.polDirty && c === polCounts() && pol().sim;
-        if (!w || w.changes == null || !w.rows || decideView().stale || sim) return five;
+        if (!w || w.changes == null || !w.rows || decideView().stale) return five;
         const needs = five.find((o) => o.key === "needs"), later = five.find((o) => o.key === "later");
-        const extra = needs.count - w.changes;
+        // A simulated draft is shifted by the saved policy's offset, so an edit that moves
+        // nothing shows the same numbers as the saved bar.
+        const savedNeeds = sim ? (fiveOf(pol().counts || {}).find((o) => o.key === "needs") || { count: 0 }).count : needs.count;
+        const extra = Math.min(savedNeeds - w.changes, needs.count);
+        if (sim && extra > 0) { needs.count -= extra; later.count += extra; later.parts = Object.assign({}, later.parts, { uncovered: extra }); return five; }
         if (extra <= 0) return five;
         needs.count = w.changes;
         needs.parts = { left: w.changes };
@@ -2485,12 +2544,11 @@ function render({ model, el }) {
         const stack = K.svg.stack(five.map((o) => ({ n: o.count, tone: o.tone, label: o.label })), { h: 8, label: "Changes by outcome" });
         let delta = "";
         if (dirty && p.sim && p.sim.counts) {
-            const was = fiveOf(p.counts || {});
-            five.splice(0, five.length, ...fiveOf(c));
+            const was = fiveShown(p.counts || {});
             const before = decLeft(p.counts || {});
             const after = p.sim.counts.decisions != null ? p.sim.counts.decisions : before;
             const qd = after - before;
-            delta = `<span class="pol-delta" data-testid="policy-delta"><b>Questions ${esc(num(before))} \u2192 ${esc(num(after))}</b>${qd ? ` <i data-dir="${qd < 0 ? "good" : "bad"}">${qd > 0 ? "+" : "\u2212"}${esc(num(Math.abs(qd)))}</i>` : ""}${five.map((o, k) => { const d = o.count - was[k].count; return d ? `<span class="pol-dchip">${outcomeChip(o.key)} ${d > 0 ? "+" : "\u2212"}${esc(num(Math.abs(d)))}</span>` : ""; }).join("")}${p.sim.diff && p.sim.diff.decisions ? `<span class="slls-p2f-muted">${esc(num(p.sim.diff.decisions))} rule decision${p.sim.diff.decisions === 1 ? "" : "s"} change</span>` : ""}${p.sim.new_workspaces ? `<span class="slls-p2f-muted">would plan ${esc(num(p.sim.new_workspaces))} new workspace(s)</span>` : ""}${!qd && five.every((o, k) => o.count === was[k].count) && !(p.sim.diff && p.sim.diff.decisions) ? '<span class="slls-p2f-muted">No change in outcomes</span>' : ""}</span>`;
+            delta = `<span class="pol-delta" data-testid="policy-delta"><b>Questions ${esc(num(before))} \u2192 ${esc(num(after))}</b>${qd ? ` <i data-dir="${qd < 0 ? "good" : "bad"}">${qd > 0 ? "+" : "\u2212"}${esc(num(Math.abs(qd)))}</i>` : ""}${five.map((o, k) => { const d = o.count - was[k].count; return d ? `<span class="pol-dchip">${outcomeChip(o.key)} ${d > 0 ? "+" : "\u2212"}${esc(num(Math.abs(d)))}</span>` : ""; }).join("")}${p.sim.diff && p.sim.diff.decisions ? `<span class="slls-p2f-muted">${esc(num(p.sim.diff.decisions))} rule decision${p.sim.diff.decisions === 1 ? "" : "s"} change</span>` : ""}${p.sim.new_workspaces ? `<span class="slls-p2f-muted">would plan ${esc(num(p.sim.new_workspaces))} new workspace(s)</span>` : ""}${!qd && five.every((o, k) => o.count === was[k].count) ? `<span class="slls-p2f-muted">${p.sim.diff && p.sim.diff.decisions ? "Outcome totals stay the same" : "No change in outcomes"}</span>` : ""}</span>`;
         }
         const acts = `<div class="pol-impact-acts" data-testid="policy-actions">${dirty ? '<span class="pol-unsaved">Unsaved draft</span>' : ""}<button class="slls-p2f-btn" data-pol-discard ${dirty ? "" : "disabled"}>Discard</button><button class="slls-p2f-btn primary" data-pol-save data-testid="policy-save" ${dirty ? busyAttr() : "disabled"}>Save</button></div>`;
         return `<div class="pol-impact ${dirty ? "dirty" : ""}" data-testid="policy-impact"><div class="pol-impact-main">${polStrip()}<div class="pol-impact-bar">${stack}</div>${s.polSimulating ? '<span class="slls-p2f-muted pol-sim"><span class="slls-p2f-spin" aria-hidden="true"></span> Simulating\u2026</span>' : delta}</div>${acts}</div>`;
@@ -2574,7 +2632,7 @@ function render({ model, el }) {
         if (!s.polApproveOpen || !a) return "";
         const rules = (a.by_rule || []).map((r) => `<li>${esc(r.title)}: ${esc(num(r.count))} (${Object.entries(r.kinds || {}).map(([k, v]) => `${esc(num(v))} ${esc(label(k))}`).join(", ")})${Object.keys(r.destinations || {}).length ? ` <span class="slls-p2f-muted">\u2192 ${Object.keys(r.destinations).map(esc).join(", ")}</span>` : ""}</li>`).join("");
         const confirm = a.confirm ? `<div class="slls-p2f-row"><label>Type <b>${esc(a.count)}</b> to approve this many: <input class="slls-p2f-input" data-pol-approve-confirm aria-label="Type the number of changes to confirm" style="width:8em"></label></div>` : "";
-        return `<div class="slls-p2f-card" data-testid="policy-approve-dialog" role="dialog" aria-label="Approve settled by policy"><h3>Approve ${esc(num(a.count))} change(s) settled by policy</h3><p class="slls-p2f-hint">${esc(num(a.settled))} settled by rules${a.dependencies ? ` and ${esc(num(a.dependencies))} ready operation(s) they depend on (added)` : ""}. <span data-testid="policy-low-on-own">${a.low_on_own ? `<b>${esc(num(a.low_on_own))}</b> would be Low on their own (the recommender alone); the rule you adopted decided them.` : "None would be Low on its own."}</span> Approval is yours, under your identity; nothing runs until you execute.</p><ul class="pol-digest">${rules}</ul><div class="slls-p2f-muted slls-p2f-mono">Set hash ${esc(String(a.digest || "").slice(0, 16))}</div>${confirm}<div class="slls-p2f-toolbar"><button class="slls-p2f-btn primary" data-pol-approve data-digest="${esc(a.digest)}" data-count="${esc(a.count)}" data-testid="policy-approve" ${busyAttr()}>Approve ${esc(num(a.count))}</button><button class="slls-p2f-btn" data-pol-approve-cancel>Cancel</button></div></div>`;
+        return `<div class="slls-p2f-card" data-testid="policy-approve-dialog" role="dialog" aria-label="Approve settled by policy"><h3>Approve ${esc(num(a.count))} change(s) settled by policy</h3><p class="slls-p2f-hint">${esc(num(a.settled))} settled by rules${a.dependencies ? ` and ${esc(num(a.dependencies))} ready change(s) they depend on (added)` : ""}. <span data-testid="policy-low-on-own">${a.low_on_own ? `<b>${esc(num(a.low_on_own))}</b> would be Low on their own (the recommender alone); the rule you adopted decided them.` : "None would be Low on its own."}</span> Approval is yours, under your identity; nothing runs until you execute.</p><ul class="pol-digest">${rules}</ul><details class="p2f-tech" data-testid="policy-approve-check"><summary>Approval check: ${esc(num(a.count))} change${a.count === 1 ? "" : "s"}</summary><div class="slls-p2f-muted">Approving checks that exactly these changes are still the ones settled by policy. Fingerprint <span class="slls-p2f-mono">${esc(String(a.digest || "").slice(0, 16))}</span></div></details>${confirm}<div class="slls-p2f-toolbar"><button class="slls-p2f-btn primary" data-pol-approve data-digest="${esc(a.digest)}" data-count="${esc(a.count)}" data-testid="policy-approve" ${busyAttr()}>Approve ${esc(num(a.count))}</button><button class="slls-p2f-btn" data-pol-approve-cancel>Cancel</button></div></div>`;
     }
     function polMatched(n) {
         return (n.matched || []).map(([f, v]) => `${esc(label(f).toLowerCase())} ${v === true ? "is true" : v === false ? "is false" : v == null ? "is unknown" : `is ${esc(String(v))}`}`).join(", ");
@@ -2589,7 +2647,7 @@ function render({ model, el }) {
         if ((b = t("[data-pol-why]"))) { s.polWhy = s.polWhy || {}; s.polWhy[b.dataset.polWhy] = !s.polWhy[b.dataset.polWhy]; drawDecide(); return true; }
         if (t("[data-pol-profiles]")) { s.polProfilesOpen = !s.polProfilesOpen; drawDecide(); return true; }
         if (t("[data-pol-save]")) { const draft = polDraft(); polDiscard(); dispatch("policy_save", { draft }); return true; }
-        if (t("[data-pol-discard]")) { polDiscard(); drawDecide(); return true; }
+        if (t("[data-pol-discard]")) { polDiscard(); drawDecide(); drawRail(); return true; }
         if (t("[data-pol-export]")) { dispatch("policy_export", {}); return true; }
         if (t("[data-pol-reset]")) { polDiscard(); dispatch("policy_reset", {}); return true; }
         if (t("[data-pol-clear]")) { polDiscard(); dispatch("policy_clear", {}); return true; }
@@ -2883,7 +2941,8 @@ function render({ model, el }) {
         const answered = (w.asks || {}).answered || [];
         const ansHtml = answered.length ? `<div class="gl-answered" data-testid="wl-answered"><div class="p2f-qsec"><span>Answered</span><span class="note">by the people asked</span></div>${answered.map((a) => `<div class="gl-ansrow" title="${esc(a.answer.at || "")}">${ava(a.answer.by, "sm")}<span>${esc(answerText(a))} <span class="slls-p2f-muted">\u00b7 ${esc(ago(a.answer.at))}</span></span></div>`).join("")}</div>` : "";
         const more = (w.rows_total || 0) > (w.rows || []).length ? `<div class="slls-p2f-muted p2f-qmore">The first ${esc(num((w.rows || []).length))} of ${esc(num(w.rows_total))} are listed; the rest are in Plan.</div>` : "";
-        return `<nav class="slls-p2f-wl-rail p2f-qlist" id="p2f-qlist-${qlistId}" aria-label="Questions" data-testid="wl-rail">${ansHtml}${sec("Asked of you", "", "wl-assigned-tier", mine)}${sec("Questions", "largest first", "wl-questions", qs)}${sec("Later", "not questions", "wl-later-sec", rows.filter(qLater))}${sec("Manual", "done by hand", "wl-manual-sec", rows.filter(qManual))}${more}</nav>`;
+        const mineAns = (s.myAnswers || []).length ? `<div data-testid="wl-you-answered"><div class="p2f-qsec"><span>You answered</span><span class="note">this session</span></div>${s.myAnswers.map((a) => `<div class="p2f-myans"><span class="t">${esc(a.text)}</span><span class="acts"><button type="button" class="slls-p2f-link" data-dest-choose="${esc(a.gid)}" data-label="${esc(a.label)}" data-family="${esc(a.family)}" data-testid="wl-change-answer">Change answer</button><button type="button" class="slls-p2f-link" data-my-undo="${esc(a.gid)}" data-testid="wl-undo-answer">Undo</button></span></div>`).join("")}</div>` : "";
+        return `<nav class="slls-p2f-wl-rail p2f-qlist" id="p2f-qlist-${qlistId}" aria-label="Questions" data-testid="wl-rail">${mineAns}${ansHtml}${sec("Asked of you", "", "wl-assigned-tier", mine)}${sec("Questions", "largest first", "wl-questions", qs)}${sec("Later", "not questions", "wl-later-sec", rows.filter(qLater))}${sec("Manual", "done by hand", "wl-manual-sec", rows.filter(qManual))}${more}</nav>`;
     }
     const LATER_CONCEPT = { glossary_terms: "glossary_term", classifications: "classification", data_products: "data_product", critical_data_elements: "cde" };
     const CONN_TYPES = [[/data lake storage gen2/i, ["azuredatalakestorage"]], [/blob storage/i, ["azureblobs"]], [/azure sql|sql server/i, ["sql"]], [/postgres/i, ["postgresql"]], [/mysql/i, ["mysql"]], [/cosmos/i, ["cosmosdb"]], [/oracle/i, ["oracle"]], [/snowflake/i, ["snowflake"]], [/bigquery/i, ["googlebigquery"]], [/amazon s3/i, ["amazons3"]], [/dataverse/i, ["commondataservice", "dataverse"]], [/databricks/i, ["azuredatabricksworkspace"]]];
@@ -3147,7 +3206,10 @@ function render({ model, el }) {
             s.connLoaded = "loading";
             setTimeout(() => { bgDispatch("load_connections", { auto: true }); setTimeout(() => { s.connLoaded = "done"; if (dtab() === "worklist") drawDecide(); }, 2500); }, 0);
         }
-        const accounts = r.accounts || [];
+        // Accounts with a suggested connection first, so every preselected answer is on
+        // the first page (seen in Fabric: "1 of 84 chosen" with nothing visible).
+        const suggested = (a) => { const m = wlConnMatch({ label: a.label, count: a.count }).rec; return !!(m && m.confidence !== "low"); };
+        const accounts = (r.accounts || []).map((a, i) => [a, i, suggested(a)]).sort((x, y) => (y[2] - x[2]) || (x[1] - y[1])).map((x) => x[0]);
         const picked = accounts.filter((a) => s.connsSel[a.id]);
         const pickOf = connsPickOf;
         const opts = (a, cur) => {
@@ -3161,13 +3223,14 @@ function render({ model, el }) {
         const allOn = accounts.length && picked.length === accounts.length;
         const scope = picked.length ? picked : accounts;
         const chosen = scope.filter((a) => pickOf(a)).length;
+        const bySuggestion = scope.filter((a) => pickOf(a) && (s.connsPick || {})[a.id] == null).length;
         const pager = accounts.length > CONNS_PAGE ? `<div class="p2f-cpager"><span class="slls-p2f-muted">Accounts ${esc(num(off + 1))}\u2013${esc(num(off + page.length))} of ${esc(num(r.accounts_total || accounts.length))}${picked.length ? ` \u00b7 ${esc(num(picked.length))} selected` : ""}</span><span class="sp"></span><button class="slls-p2f-btn" data-conns-page="${off - CONNS_PAGE}" ${off ? "" : "disabled"}>Previous</button><button class="slls-p2f-btn" data-conns-page="${off + CONNS_PAGE}" ${off + CONNS_PAGE < accounts.length ? "" : "disabled"}>Next</button></div>` : "";
-        const status = !conns.length ? `<div class="slls-p2f-muted" data-testid="wl-conn-status">${s.connLoaded === "done" ? "No Fabric connections were listed for you." : "Loading your Fabric connections\u2026"}</div>` : "";
+        const status = !conns.length ? `<div class="slls-p2f-muted" data-testid="wl-conn-status">${s.connLoaded === "done" && !s.pending && !model.get("busy") ? "No Fabric connections were listed for you." : "Loading your Fabric connections\u2026"}</div>` : "";
         const sug = ((pol().counts || {}).reasons || []).find((x) => x.code === "connection") || {};
         const tasks = (sug.suggestions || []).find((x) => x.rule && x.rule.then && x.rule.then.task === "connection");
         const who = picked.length ? `the ${num(picked.length)} selected` : `all ${num(accounts.length)}`;
         const answers = [
-            { label: `Use the connection chosen for each account`, sub: `${num(chosen)} of ${num(scope.length)} have one chosen${chosen ? "" : ": choose in the table above"}`, attrs: `data-conns-apply`, testid: "conns-apply", ok: chosen > 0 },
+            { label: `Use the connection chosen for each account`, sub: `${num(chosen)} of ${num(scope.length)} have one chosen${bySuggestion ? ` (${num(bySuggestion)} suggested, at the top of the table)` : ""}${chosen ? "" : ": choose in the table above"}`, attrs: `data-conns-apply`, testid: "conns-apply", ok: chosen > 0 },
             { label: `Use one connection for ${who}`, sub: s.connsOne ? `\u2192 ${(conns.find((c) => c.id === s.connsOne) || {}).name || s.connsOne}` : "Pick it below", attrs: `data-conns-one-apply`, testid: "conns-one", ok: !!s.connsOne },
             { label: `Keep ${who} for later`, sub: "Their changes move to Later; nothing is created", attrs: `data-conns-defer`, testid: "conns-defer", ok: true },
         ];
@@ -3270,6 +3333,12 @@ function render({ model, el }) {
         const reason = rec ? ((rec.workspace || rec.domain || {}).reason || "") : "";
         const opts = [];
         if (apply) opts.push({ label: destLabel(recToValue(rec)) || r.label, sub: reason, attrs: `data-wl-dest-use="${esc(r.gid)}"`, rec: true });
+        // The next best workspaces, one click each (a shortcut still picks its lakehouse there).
+        ((rec && rec.alternatives) || []).slice(0, 2).forEach((a) => {
+            const where = `${a.domain && a.domain.name ? `${a.domain.name} \u203a ` : ""}${a.name}`;
+            if (r.family === "shortcut") opts.push({ act: true, label: where, sub: `${a.reason}. Choose its lakehouse next`, attrs: `data-dest-choose="${esc(r.gid)}" data-label="${esc(r.label)}" data-family="${esc(r.family)}" data-pick-ws="${esc(a.id)}" data-pick-ws-name="${esc(a.name)}" data-pick-dom="${esc((a.domain || {}).id || "")}" data-wl-keep` });
+            else opts.push({ label: where, sub: a.reason, attrs: `data-wl-dest-alt="${esc(r.gid)}" data-label="${esc(r.label)}" data-alt="${esc(JSON.stringify({ workspace: { id: a.id, name: a.name }, lakehouse: null, domain: a.domain || null }))}"` });
+        });
         opts.push({ act: true, label: has || r.entry ? "Somewhere else\u2026" : "Choose a place\u2026", sub: "Browse workspaces and lakehouses, or plan a new one", attrs: `data-dest-choose="${esc(r.gid)}" data-label="${esc(r.label)}" data-family="${esc(r.family)}" data-wl-keep` });
         const hint = !has ? "Nothing in Fabric resembles this source yet: choose a place or plan a new one." : !complete ? "It still needs a lakehouse: choose one or plan a new one." : apply ? "" : "A Low suggestion is only a hint; nothing is applied from it.";
         const sel = qSelected(r, opts, apply ? 0 : -1);
@@ -3476,9 +3545,24 @@ function render({ model, el }) {
     function drawDecide() {
         drawDecideMain();
         mountInspPickers(pane("decide"));
-        // Below 1240px the inspector is a sheet above the list: bring it into view once.
+        // Below 1240px the inspector opens right under the row that was clicked (a sheet
+        // above the list could be far out of view), and takes focus once per change.
         const insp = pane("decide").querySelector(".p2f-plan .p2f-insp");
-        if (insp && s.inspShown !== s.detailOp && pane("decide").clientWidth && pane("decide").clientWidth <= 1240 && insp.scrollIntoView) { s.inspShown = s.detailOp; insp.scrollIntoView({ block: "nearest" }); }
+        if (insp && pane("decide").clientWidth > 1240) {
+            insp.tabIndex = -1;
+            const gone = !document.activeElement || document.activeElement === document.body || !root.contains(document.activeElement);
+            if (s.inspShown !== s.detailOp) { s.inspShown = s.detailOp; insp.focus({ preventScroll: true }); } else if (gone) insp.focus({ preventScroll: true });
+        } else if (insp && pane("decide").clientWidth && pane("decide").clientWidth <= 1240) {
+            const row = pane("decide").querySelector(".p2f-plan .gl-orow.on");
+            if (row) { row.after(insp); insp.closest(".p2f-plan").classList.add("insp-inline"); }
+            insp.tabIndex = -1;
+            const lost = !document.activeElement || document.activeElement === document.body || !root.contains(document.activeElement);
+            if (s.inspShown !== s.detailOp) {
+                s.inspShown = s.detailOp;
+                if (insp.scrollIntoView) insp.scrollIntoView({ block: "nearest" });
+                insp.focus({ preventScroll: true });
+            } else if (lost) insp.focus({ preventScroll: true });
+        }
         if (s.askTarget && s.tab !== "execute") pane("decide").insertAdjacentHTML("beforeend", askModalHtml());
     }
     function drawDecideMain() {
@@ -3602,7 +3686,7 @@ function render({ model, el }) {
             const ask = g.request ? `<div class="gl-askband" data-testid="run-waiting">${ava(g.request.to)}<div class="tx"><b>Waiting on ${esc(g.request.to)} to run</b> <span class="slls-p2f-muted">\u00b7 asked ${esc(ago(g.request.at))}${g.request.ran ? ` \u00b7 ${esc(g.request.to)} ran ${esc(num(g.request.ran))} of ${esc(num(g.request.asked))} so far` : ""}</span>${g.request.note ? `<blockquote class="gl-asknote">${esc(g.request.note)}</blockquote>` : ""}</div>${g.request.by_me ? `<button class="slls-p2f-link" data-ask-withdraw="${esc(g.request.id)}" ${busyAttr()}>Withdraw</button>` : ""}</div>`
                 : `<button class="slls-p2f-btn primary" data-ask-run="${esc(g.workspace_id)}" data-ws="${esc(g.workspace)}" data-n="${esc(g.count)}" data-testid="run-ask">${I.users}<span>Ask someone\u2026</span></button>`;
             const left = [g.ready ? `${num(g.ready)} ready to run` : "", g.decide ? `${num(g.decide)} still need${g.decide === 1 ? "s" : ""} a decision (${openText(g.open)})` : "", g.waits ? `${num(g.waits)} wait${g.waits === 1 ? "s" : ""} for ${g.decide ? "those" : "other work"}` : ""].filter(Boolean);
-            return `<div class="gl-runblock" data-testid="run-blocked"><div class="tx"><b>${esc(num(g.count))} change${g.count === 1 ? "" : "s"} in ${esc(g.workspace)} need someone with write</b>${left.length ? `<div data-testid="run-left">${left.map(esc).join(" \u00b7 ")}</div>` : ""}<div class="slls-p2f-muted">You have ${esc(g.role)} there. ${esc(kinds)}. ${esc(writers)}</div></div>${ask}</div>`;
+            return `<div class="gl-runblock" data-testid="run-blocked"><div class="tx"><b>${esc(num(g.count))} change${g.count === 1 ? "" : "s"} in ${isGuid(g.workspace) ? `<span title="Workspace ID ${esc(g.workspace)}">a workspace you can\u2019t open</span>` : esc(g.workspace)} need${g.count === 1 ? "s" : ""} someone with write</b>${left.length ? `<div data-testid="run-left">${left.map(esc).join(" \u00b7 ")}</div>` : ""}<div class="slls-p2f-muted">You have ${esc(g.role)} there. ${esc(kinds)}. ${esc(writers)}</div></div>${ask}</div>`;
         }).join("");
         return (mine ? `<div data-testid="run-for-me">${card(I.users, "Asked of you", mine)}</div>` : "")
             + (groups ? card(I.alert, "Needs someone who can write there", `<p class="slls-p2f-hint">Your identity cannot write to these workspaces, so their work is not in what you approve. Ask someone who can: they decide anything still open, then approve and run it under their own identity.</p>${groups}`) : "");
@@ -3912,7 +3996,7 @@ function render({ model, el }) {
             const d = model.get("done") || {}, u = s.userReq;
             if (u && Number(d.seq) >= u.seq && !u.doneAt) u.doneAt = Date.now();
             const mine = !!(u && u.doneAt && Date.now() - u.doneAt < 4000);
-            if (s.toastedStatus !== message) { s.toastedStatus = message; if (mine) K.toast(message); }
+            if (s.toastedStatus !== message) { s.toastedStatus = message; if (mine && !(s.answerToastAt && Date.now() - s.answerToastAt < 15000)) K.toast(message); }
             $("[data-status]").innerHTML = `<span class="p2f-sr" aria-hidden="true" data-status-last>${esc(message)}</span>` + reviewNotice();
             return;
         }
@@ -3949,6 +4033,7 @@ function render({ model, el }) {
     ["click", "keydown"].forEach((name) => root.addEventListener(name, () => { s.activeAt = Date.now(); }, true));
     root.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && s.pickGid) { s.pickGid = null; s.createForm = null; drawDecide(); return; }
+        if (e.key === "Escape" && s.qListOpen && e.target.closest && e.target.closest(".p2f-qlist, [data-q-switch]")) { s.qListOpen = false; drawDecide(); const sw = root.querySelector("[data-q-switch]"); if (sw) sw.focus(); return; }
         // Questions in focus mode: 1-9 choose, Enter confirms, J/K move, S later, A ask.
         if (s.tab === "decide" && dtab() === "worklist" && s.qMode !== "list" && !s.pickGid && !e.ctrlKey && !e.metaKey && !e.altKey) {
             const tag = (e.target && e.target.tagName) || "";
@@ -4335,7 +4420,7 @@ function render({ model, el }) {
         if (event.target.closest("[data-readiness-refresh]")) { dispatch("readiness"); return; }
         if (event.target.closest("[data-device-sign-in]")) { dispatch("device_sign_in", { form: Object.assign({}, s.form) }); return; }
         if (event.target.closest("[data-choose-key-vault]")) {
-            s.form.auth_mode = "key_vault"; s.connectView = "connect"; s.tab = "connect"; $("[data-connect-box]").open = true; draw();
+            s.form.auth_mode = "key_vault"; s.connectView = "connect"; s.tab = "connect"; s.connFormOpen = true; $("[data-connect-box]").open = true; draw();
             const uri = connectPane.querySelector('[data-form="key_vault_uri"]');
             if (uri) { if (uri.scrollIntoView) uri.scrollIntoView({ block: "center" }); uri.focus(); }
             return;
@@ -4437,6 +4522,9 @@ function render({ model, el }) {
             drawDecide();
             return;
         }
+        const myUndo = event.target.closest("[data-my-undo]");
+        if (myUndo) { undoAnswer(myUndo.dataset.myUndo); K.toast("Answer undone: the question is open again."); draw(); return; }
+        if (event.target.closest("[data-conn-change]")) { s.connFormOpen = !s.connFormOpen; drawConnection(); return; }
         if (event.target.closest("[data-side-toggle]")) { s.side = !s.side; drawDecide(); return; }
         if (event.target.closest("[data-run-choose]")) { const c = root.querySelector("[data-testid='run-choose']"); if (c) { c.scrollIntoView({ behavior: "smooth", block: "start" }); const f = c.querySelector("input"); if (f) f.focus({ preventScroll: true }); } return; }
         const qOpt = event.target.closest("[data-q-opt]");
@@ -4582,8 +4670,9 @@ function render({ model, el }) {
             if (p.rec && p.gid === s.pickGid) {
                 const gid = s.pickGid, labelText = s.pickLabel || "The source";
                 s.pickGid = null; s.createForm = null;
+                const fam = s.pickFamily;
                 dispatch("dest_set", { gid, value: recToValue(p.rec) });
-                K.toast(`${labelText} will land in the recommended place.`, { undo: () => dispatch("dest_set", { gid, value: null }), hold: () => !!model.get("busy") || !!s.pending });
+                destAnswered(gid, labelText, fam, `${labelText} will land in the recommended place.`);
                 drawDecide();
             }
             return;
@@ -4644,7 +4733,7 @@ function render({ model, el }) {
             if (cur && cur.rec && cur.rec.confidence !== "low") {
                 const gid = cur.gid;
                 dispatch("dest_set", { gid, value: recToValue(cur.rec) });
-                K.toast(`${cur.label} will land in ${cur.rec.workspace.name}.`, { undo: () => dispatch("dest_set", { gid, value: null }), hold: () => !!model.get("busy") || !!s.pending });
+                destAnswered(gid, cur.label, cur.family, `${cur.label} will land in ${cur.rec.workspace.name}.`);
                 wlAdvance();
             }
             return;
@@ -4673,10 +4762,18 @@ function render({ model, el }) {
         }
         const dClear = event.target.closest("[data-dest-clear]");
         if (dClear) { dispatch("dest_set", { gid: dClear.dataset.destClear, value: null }); return; }
+        const dAlt = event.target.closest("[data-wl-dest-alt]");
+        if (dAlt) {
+            const gid = dAlt.dataset.wlDestAlt, value = JSON.parse(dAlt.dataset.alt || "{}");
+            dispatch("dest_set", { gid, value });
+            destAnswered(gid, dAlt.dataset.label, "", `${dAlt.dataset.label || "It"} will land in ${(value.workspace || {}).name || "the chosen workspace"}.`);
+            wlAdvance();
+            return;
+        }
         const dChoose = event.target.closest("[data-dest-choose]");
         if (dChoose) {
             s.pickGid = dChoose.dataset.destChoose; s.pickLabel = dChoose.dataset.label; s.pickFamily = dChoose.dataset.family;
-            s.pickState = { query: "", domain: null }; s.createForm = dChoose.dataset.createFirst !== undefined ? { name: "", capacity: "", domain: "", lakehouse: "" } : null;
+            s.pickState = dChoose.dataset.pickWs ? { query: "", domain: dChoose.dataset.pickDom || null, workspace: dChoose.dataset.pickWs, workspaceName: dChoose.dataset.pickWsName || "" } : { query: "", domain: null }; s.createForm = dChoose.dataset.createFirst !== undefined ? { name: "", capacity: "", domain: "", lakehouse: "" } : null;
             s.pickFocusInit = true;
             pickRequest({ start: true });
             drawDecide();
@@ -4721,8 +4818,9 @@ function render({ model, el }) {
                 else if ((pk.newLakehouse || "").trim()) value.lakehouse = { new: { name: pk.newLakehouse.trim() } };
                 else { K.toast("Choose a lakehouse, or name a new one."); return; }
             }
-            const gid = s.pickGid; s.pickGid = null;
+            const gid = s.pickGid, lbl = s.pickLabel, fam = s.pickFamily; s.pickGid = null;
             dispatch("dest_set", { gid, value });
+            destAnswered(gid, lbl, fam, `${lbl || "It"} will land in ${pk.workspaceName || "the chosen workspace"}.`);
             return;
         }
         if (event.target.closest("[data-pick-newlh-use]")) { s.pickState = s.pickState || {}; if (!s.pickState.newLakehouse) s.pickState.newLakehouse = `lh_${((s.pickState.workspaceName || "landing").toLowerCase().match(/[a-z0-9]+/g) || ["landing"]).join("_")}`; s.pickState.item = null; drawDecide(); return; }
@@ -4741,8 +4839,9 @@ function render({ model, el }) {
                 if (!(cf.lakehouse || "").trim()) { K.toast("Name the new lakehouse."); return; }
                 value.lakehouse = { new: { name: cf.lakehouse.trim() } };
             }
-            const gid = s.pickGid; s.pickGid = null; s.createForm = null;
+            const gid = s.pickGid, lbl = s.pickLabel, fam = s.pickFamily; s.pickGid = null; s.createForm = null;
             dispatch("dest_set", { gid, value });
+            destAnswered(gid, lbl, fam, `${lbl || "It"} will land in the new workspace ${nw.name}.`);
             return;
         }
         const queueBtn = event.target.closest("[data-queue]");
@@ -4792,7 +4891,7 @@ function render({ model, el }) {
             return;
         }
         const detailBtn = event.target.closest("[data-detail]");
-        if (detailBtn) { s.detailOp = detailBtn.dataset.detail; if (s.tab === "decide" && dtab() === "worklist" && !s.side) { s.side = true; drawDecide(); } dispatch("detail", { op_id: s.detailOp }); return; }
+        if (detailBtn) { s.detailOp = detailBtn.dataset.detail; if (s.tab === "decide" && dtab() === "worklist" && !s.side) s.side = true; if (s.tab === "decide") drawDecide(); dispatch("detail", { op_id: s.detailOp }); return; }
         if (event.target.closest("[data-detail-close]")) { s.detailOp = null; model.set("detail", {}); dispatch("detail", { op_id: "" }); return; }
         const oneBtn = event.target.closest("[data-one]");
         if (oneBtn) { const payload = JSON.parse(oneBtn.dataset.one); dispatch("bulk", payload); toastReview(payload); return; }
@@ -8766,7 +8865,12 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             f"Planning the reversal of {len(task_ids):,} change"
             f"{'' if len(task_ids) == 1 else 's'}\u2026 Nothing is reversed."
         )
-        plan = session.plan_undo(task_ids)
+        plan = session.plan_undo(
+            task_ids,
+            progress=lambda text: self._status(
+                f"Planning the undo: {text}\u2026 Nothing is reversed."
+            ),
+        )
         self._publish_undo(plan)
         counts: Dict[str, int] = {}
         for op in plan["operations"]:
@@ -8812,9 +8916,12 @@ class MigrationController(DestinationsMixin, PolicyMixin):
 
     def undo_execute(self, data: Dict[str, Any]) -> None:
         session = self._require_session()
-        summary = session.execute_undo()
+        summary = session.execute_undo(
+            progress=lambda text: self._status(f"Undo: {text}\u2026")
+        )
+        self._status("Undo: showing the reversals\u2026")
         self._publish_undo()
-        self._publish_plan()
+        self._publish_plan(stage_text="Undo: updating the plan with the results")
         # Run shows this undo run's own result, not the earlier migration run's.
         run = {key: len(set(summary.get(key) or [])) for key in RUN_OUTCOMES}
         self.widget.execution = dict(

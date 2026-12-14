@@ -781,3 +781,18 @@ def test_reopening_saves_once_when_the_preflight_is_unchanged():
     assert len(saves) == 1
     kinds = [e["kind"] for e in again.state.records("events")]
     assert kinds.count("preflight") == 1 and kinds.count("connected") == 2
+
+
+def test_history_and_plan_names_hide_internal_keys():
+    """An old reversal detail never shows the undo key, and a SAP S/4HANA name is
+    kept whole rather than cut at its "/"."""
+
+    from sempy_labs.migration._purview_to_fabric._glance_ui import _last_segment
+    from sempy_labs.migration._purview_to_fabric._redaction import plain_detail
+
+    assert (
+        plain_detail("Reversed by undo|gen9|item_description|0517abc.")
+        == "Reversed by undo."
+    )
+    assert _last_segment("sap://host/Sales (SAP S/4HANA)") == "Sales (SAP S/4HANA)"
+    assert _last_segment("abfss://raw/sales/orders") == "orders"

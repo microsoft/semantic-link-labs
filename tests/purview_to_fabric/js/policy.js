@@ -34,7 +34,7 @@ const live = require("./live.js");
   out($$('[data-testid="policy-reasons"] > ul > li').length <= 3 && $$('[data-testid="policy-reason"]').every((r) => r.tagName === "LI"), "left because is a short list (top 3 visible)");
   // The "automatic" outcome chip calls out how many still need an explicit approval
   // (not settled by a rule), separately from what the policy already settled.
-  const own = [...doc.querySelectorAll('[data-testid="policy-strip"] [title]')].find((n) => /to approve/.test(n.getAttribute("title") || ""));
+  const own = [...doc.querySelectorAll('[data-testid="policy-strip"] [title]')].find((n) => /recommended, ready/.test(n.getAttribute("title") || ""));
   out(!!own, "operations still needing approval are called out separately from what's settled: " + (own ? own.getAttribute("title") : "none"));
   // The domain workspace rule decides Contoso's Medium destinations: no destination is left.
   out(reasons.includes("connection") && reasons.includes("ask:ask-medium-low") && !reasons.includes("destination"), "left because: " + reasons.join(", "));
@@ -166,7 +166,7 @@ const live = require("./live.js");
   if (ap && !ap.disabled) {
     await click(ap);
     const dlg = $('[data-testid="policy-approve-dialog"]');
-    out(!!dlg && !!$('[data-testid="policy-low-on-own"]') && /Set hash/.test(dlg.textContent), "the dialog shows the digest by rule, Low on their own, and the set hash");
+    out(!!dlg && !!$('[data-testid="policy-low-on-own"]') && /Approval check/.test(dlg.textContent), "the dialog shows the digest by rule, Low on their own, and the set hash");
     await click($('[data-testid="policy-approve"]'));
     const msg = (t.traits.status || {}).message || "";
     out(/^Approved \d+ (operation|change)\(s\) settled by policy/.test(msg), "approved under my identity: " + msg.slice(0, 90));

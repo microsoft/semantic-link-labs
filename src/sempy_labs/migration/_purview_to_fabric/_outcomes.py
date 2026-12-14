@@ -51,8 +51,8 @@ OUTCOMES: List[Dict[str, Any]] = [
 
 # Notes shown under an outcome for the buckets worth naming separately.
 SUB_NOTES: Dict[str, str] = {
-    "approve": "to approve",
-    "review": "to review",
+    "approve": "recommended, ready",
+    "review": "you answered, ready",
     "waiting": "waiting on other work",
     "done": "done",
     "blocked": "blocked",

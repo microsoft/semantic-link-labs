@@ -27,6 +27,17 @@ ASK_PREFIX = "worklist|"
 ANSWERED_CAP = 3
 
 
+def _last_segment(name: str) -> str:
+    """The last "/" segment of a name, keeping "SAP S/4HANA)"-style parentheses whole."""
+    parts = [p for p in name.split("/") if p]
+    if not parts:
+        return name
+    out = parts.pop()
+    while out.count("(") < out.count(")") and parts and not parts[-1].endswith(":"):
+        out = parts.pop() + "/" + out
+    return out
+
+
 def _first_name(text: Optional[str]) -> str:
     """'Ren Ito (ren@contoso.com)' -> 'Ren Ito'."""
 
@@ -1250,8 +1261,7 @@ class GlanceMixin:
             rows.append(
                 {
                     "key": row["op_id"],
-                    "name": glance.short_text(name.rsplit("/", 1)[-1] or name, 90)
-                    or row["op_id"],
+                    "name": glance.short_text(_last_segment(name), 90) or row["op_id"],
                     "type": glance.short_text(str(row.get("title") or ""), 120),
                     "source": (asset or {}).get("source"),
                     "kind": row.get("kind"),

@@ -608,7 +608,7 @@ class Executor:
                 {
                     "at": at,
                     "status": contract.REVERSED,
-                    "detail": f"Reversed by {op['op_id']}.",
+                    "detail": "Reversed by undo.",
                     "actor": self.actor,
                     "session": self.session_id,
                 }

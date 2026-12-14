@@ -4866,13 +4866,19 @@ class MigrationSession:
     def latest_undo_plan(self) -> Optional[Dict[str, Any]]:
         return self._newest(self._plans_of("undo"))
 
-    def plan_undo(self, task_ids: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    def plan_undo(
+        self,
+        task_ids: Optional[Iterable[str]] = None,
+        progress: Optional[Callable[[str], None]] = None,
+    ) -> Dict[str, Any]:
         """Plan the reversal of selected completed changes (FR-32).
 
         Parameters
         ----------
         task_ids : typing.Iterable[str], default=None
             The completed operations to reverse; by default the latest undo selection.
+        progress : typing.Callable, default=None
+            ``progress(stage)`` is called as each step of planning starts.
 
         Returns
         -------
@@ -4882,11 +4888,21 @@ class MigrationSession:
             effects that are never reversed. Nothing is changed.
         """
 
+        def stage(text: str) -> None:
+            if progress is not None:
+                progress(text)
+
         state = self._require_connected()
         latest = self.latest_undo_plan()
         if task_ids is None:
             task_ids = (latest or {}).get("selection") or []
-        built = UndoPlanner(state, self._planning_fabric, list(task_ids)).build()
+        task_ids = list(task_ids)
+        stage(
+            f"Checking {len(task_ids):,} applied change"
+            f"{'' if len(task_ids) == 1 else 's'} against Fabric"
+        )
+        built = UndoPlanner(state, self._planning_fabric, task_ids).build()
+        stage("Checking your permissions for each reversal")
         self._annotate_permissions(built["operations"])
         signature = contract.payload_hash(
             [built["selection"]]
@@ -4899,6 +4915,7 @@ class MigrationSession:
             self._adopt_plan_records(state)
             latest = self.latest_undo_plan()
         if latest is None or latest.get("signature") != signature:
+            stage("Saving the undo plan")
             record = contract.make_plan(
                 state.migration["migration_id"],
                 None,
@@ -4933,13 +4950,31 @@ class MigrationSession:
 
         return self._approve(self.plan_undo(), op_ids, fingerprints, "undo_approved")
 
-    def execute_undo(self, max_ops: Optional[int] = None) -> Dict[str, Any]:
-        """Run approved reversals in dependency order (FR-33); unapproved ones never run."""
+    def execute_undo(
+        self,
+        max_ops: Optional[int] = None,
+        progress: Optional[Callable[[str], None]] = None,
+    ) -> Dict[str, Any]:
+        """Run approved reversals in dependency order (FR-33); unapproved ones never run.
 
+        ``progress(stage)``, when given, is called as each step starts.
+        """
+
+        def stage(text: str) -> None:
+            if progress is not None:
+                progress(text)
+
+        stage("Reading what other sessions recorded")
         self._refresh_for_execution()
         targets = self._approved_targets()
         self.read_cache.invalidate(targets)
-        operations = self.plan_undo()["operations"]
+        stage("Re-checking the approved reversals against Fabric")
+        operations = self.plan_undo(
+            progress=lambda text: stage(
+                f"Re-checking the approved reversals against Fabric: {text}"
+            )
+        )["operations"]
+        stage("Reversing the approved changes in Fabric")
         try:
             return self._run_operations(operations, max_ops, "undo_execution")
         finally:

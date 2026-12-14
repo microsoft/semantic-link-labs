@@ -165,6 +165,9 @@ def plain_detail(text: Optional[str]) -> Optional[str]:
 
     if not text:
         return text
+    if re.match(r"Reversed by undo\|\S+$", text):
+        # Recorded by an earlier release with the undo operation's internal key.
+        return "Reversed by undo."
     if _SIGN_IN_FAILURE.search(text):
         # Recorded by an earlier release: the sign-in failure in plain words.
         return (

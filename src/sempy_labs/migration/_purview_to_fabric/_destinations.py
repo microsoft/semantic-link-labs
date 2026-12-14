@@ -213,6 +213,18 @@ def _confidence(score: float, env_mismatch: bool) -> Optional[str]:
     return level
 
 
+def _match_reason(hint: str, name: Optional[str], score: float, ignore) -> str:
+    """Why this candidate: it names the candidate and the words it shares with the
+    source, so a partial match never reads as if the names were the same."""
+
+    if score >= 0.95:
+        return f"Its name matches '{hint}'"
+    shared = [w for w in tokens(name, ignore)[0] if w in set(tokens(hint, ignore)[0])]
+    return f"'{name}' is the closest name to '{hint}'" + (
+        f" (both say '{' '.join(shared)}')" if shared else ""
+    )
+
+
 def best_matches(
     hints: Iterable[str],
     candidates: Iterable[Dict[str, Any]],
@@ -242,7 +254,7 @@ def best_matches(
                     "name": candidate.get("name"),
                     "score": best,
                     "confidence": confidence,
-                    "reason": f"Its name matches '{why}'"
+                    "reason": _match_reason(why, candidate.get("name"), best, ignore)
                     + (" (but is another environment)" if mismatch else ""),
                     "env": env_b,
                 }

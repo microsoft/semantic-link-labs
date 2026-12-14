@@ -242,10 +242,55 @@ class DestinationsMixin(GlanceMixin):
                     "reason": f"The only lakehouse in '{rec['workspace']['name']}'",
                 }
         self._plan_new_parts(g, hints, rec, directory)
+        rec["alternatives"] = self._dest_alternatives(hints, rec, directory, ignore)
         rec["confidence"] = destinations.overall(rec)
         if g["family"] == "mirror" and rec.get("workspace"):
             rec["confidence"] = rec["workspace"]["confidence"]
         return rec
+
+    @staticmethod
+    def _dest_alternatives(hints, rec, directory, ignore) -> List[Dict[str, Any]]:
+        """The next two workspaces by name (else others in the recommended domain), with
+        their domain, offered as answers beside the recommendation (never applied on
+        their own)."""
+
+        chosen = (rec.get("workspace") or {}).get("id")
+        domains = {d.get("id"): d for d in directory["domains"]}
+        spaces = {w.get("id"): w for w in directory["workspaces"]}
+        candidates = list(
+            destinations.best_matches(hints, directory["workspaces"], 4, ignore)
+        )
+        dom_id = (rec.get("domain") or {}).get("id")
+        dom_name = (rec.get("domain") or {}).get("name")
+        if dom_id:
+            named = {m["id"] for m in candidates}
+            candidates += [
+                {
+                    "id": w.get("id"),
+                    "name": w.get("name"),
+                    "confidence": destinations.LOW,
+                    "reason": f"Another workspace in the '{dom_name}' domain",
+                }
+                for w in directory["workspaces"]
+                if w.get("domainId") == dom_id and w.get("id") not in named
+            ]
+        out = []
+        for m in candidates:
+            if m["id"] == chosen or not m["id"]:
+                continue
+            dom = domains.get((spaces.get(m["id"]) or {}).get("domainId"))
+            out.append(
+                {
+                    "id": m["id"],
+                    "name": m["name"],
+                    "confidence": m["confidence"],
+                    "reason": m["reason"],
+                    "domain": (
+                        {"id": dom.get("id"), "name": dom.get("name")} if dom else None
+                    ),
+                }
+            )
+        return out[:2]
 
     def _template(self):
         from sempy_labs.migration._purview_to_fabric._template import Template
@@ -1064,6 +1109,7 @@ class DestinationsMixin(GlanceMixin):
             "value": value,
             "confidence": rec.get("confidence"),
             "bulk": destinations.may_bulk_accept(rec.get("confidence")),
+            "alternatives": list(rec.get("alternatives") or []),
         }
 
     # -- the picker ----------------------------------------------------------------------

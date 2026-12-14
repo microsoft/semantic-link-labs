@@ -35,7 +35,7 @@ const live = require("./live.js");
   out(!$('[data-testid="wl-deferred-band"]') && !!$("[data-wl-defer]"), "Undo reopens it");
   // The picker: recommended first, the current choice in the footer, the keyboard.
   await click($('[data-wl-pick][data-i="0"]'));
-  await click(card().querySelector("[data-dest-choose]"));
+  await click(card().querySelector("[data-dest-choose]:not([data-pick-ws])"));
   out(!!$('[data-testid="dest-picker"]') && /Choose where Sales lands/.test(text('[data-testid="dest-picker"]')), "the picker says what it places");
   out(/lh_sales/.test(text('[data-testid="picker-recommended"]')) && !!$("[data-pick-userec]"), "the recommendation comes first, with Use recommended");
   out(/Sales.*Sales.*lh_sales/.test(text('[data-testid="picker-footer"]')), "the footer says where it lands: " + text('[data-testid="picker-footer"] .ui-crumb'));
