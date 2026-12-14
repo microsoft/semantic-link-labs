@@ -1673,7 +1673,11 @@ _WIDGET_CSS += r"""
 .slls-p2f .p2f-handprog span { display:block; height:100%; background:var(--ui-c-ready-bar, var(--ui-accent)); border-radius:inherit; transition:width .3s ease; }
 @media (prefers-reduced-motion: reduce) { .slls-p2f .p2f-handprog span { transition:none; } }
 .slls-p2f .p2f-rail-full { padding:8px 10px 0; font-size:12.5px; }
-.slls-p2f .p2f-fullwarn { display:flex; flex-wrap:wrap; align-items:center; gap:8px; max-width:640px; }
+.slls-p2f .p2f-rail-full button { display:inline-flex; align-items:center; gap:6px; }
+.slls-p2f .p2f-rail-full svg { width:14px; height:14px; flex:none; }
+@container p2f (max-width: 1099px) { .slls-p2f .p2f-rail-full { padding:8px 0 0; } .slls-p2f .p2f-rail-full .t { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); } .slls-p2f .p2f-rail-full button { width:44px; height:36px; justify-content:center; border-radius:8px; } .slls-p2f .p2f-rail-full svg { width:18px; height:18px; } }
+.slls-p2f .p2f-fullwarn { margin:0 0 16px; }
+.slls-p2f .p2f-fullwarn-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .slls-p2f .p2f-reqhead { display:flex; align-items:flex-start; gap:12px; }
 .slls-p2f .p2f-reqhead .tx { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1; }
 .slls-p2f .p2f-reqkinds { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
@@ -1692,7 +1696,11 @@ _WIDGET_CSS += r"""
 .slls-p2f .p2f-reqdone:first-child { border-top:0; }
 .slls-p2f .p2f-reqdone .tx { flex:1; min-width:0; display:flex; flex-direction:column; }
 .slls-p2f .p2f-reqdone .p2f-reqres { margin-top:0; }
-.slls-p2f .p2f-reqchg { display:grid; grid-template-columns:auto auto minmax(0,1.4fr) minmax(0,1fr) minmax(0,auto) auto; align-items:center; gap:10px; padding:8px 4px; border-bottom:1px solid var(--ui-border); }
+.slls-p2f .p2f-reqchg { display:grid; grid-template-columns:150px minmax(0,1.4fr) minmax(0,1fr) 124px 132px; align-items:center; gap:10px; padding:8px 4px; border-bottom:1px solid var(--ui-border); }
+.slls-p2f .p2f-reqchg.has-tick { grid-template-columns:24px 150px minmax(0,1.4fr) minmax(0,1fr) 124px 132px; }
+.slls-p2f .p2f-reqchg > .gl-kind { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slls-p2f .p2f-reqchg > .ui-chip, .slls-p2f .p2f-reqchg > .gl-by { justify-self:end; }
+@container p2f (max-width: 1099px) { .slls-p2f .p2f-reqchg { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 118px 124px; } .slls-p2f .p2f-reqchg.has-tick { grid-template-columns:24px minmax(0,1.4fr) minmax(0,1fr) 118px 124px; } .slls-p2f .p2f-reqchg > .gl-kind { display:none; } }
 .slls-p2f .p2f-reqchg:not(:has(.p2f-xchk)) { grid-template-columns:auto minmax(0,1.4fr) minmax(0,1fr) minmax(0,auto) auto; }
 .slls-p2f .p2f-reqchg:last-child { border-bottom:0; }
 .slls-p2f .p2f-reqchg.on { background:var(--ui-bg-secondary); }
@@ -5158,20 +5166,23 @@ function render({ model, el }) {
     const RUN_STEPS = [["requests", "Your requests", I.users, "tasks"], ["history", "History", I.history, "history"]];
     function fullToolHtml(by) {
         if (!s.fullAsk) return `<button class="slls-p2f-link" data-run-full data-testid="run-full">Open the full tool</button>`;
-        return `<div class="slls-p2f-note warn p2f-fullwarn" role="alert" data-testid="run-full-warn"><b>Open the full tool?</b> There, what you change becomes your decision${by ? ` and voids ${esc(by)}\u2019s approval of those changes` : ""}. Fabric still checks your permissions either way. <button class="slls-p2f-btn primary" data-run-full-yes data-testid="run-full-yes">Open the full tool</button> <button class="slls-p2f-btn" data-run-full-no>Stay here</button></div>`;
+        return `<div class="slls-p2f-banner warn p2f-fullwarn" role="alert" data-testid="run-full-warn">${I.alert}<div><b>Open the full tool?</b> There, what you change becomes your decision${by ? ` and voids ${esc(by)}\u2019s approval of those changes` : ""}. Fabric still checks your permissions either way.<div class="p2f-fullwarn-acts"><button class="slls-p2f-btn primary" data-run-full-yes data-testid="run-full-yes">Open the full tool</button><button class="slls-p2f-btn" data-run-full-no>Stay here</button></div></div></div>`;
     }
     function reqChangeRow(a, c) {
         const open = s.reqOp === c.op;
         const by = c.decision_source === "you" || c.decision_actor ? `Decided by ${c.decision_actor || "someone"}` : c.decision_source === "rules" || c.rule ? `Rule: ${c.rule || "a rule"}` : c.decision_source === "recommendation" ? "Recommended" : c.status === "needs_decision" ? "Nobody yet" : "Decided";
         const st = c.outcome ? K.chip(label(c.outcome), c.outcome) : c.status === "needs_decision" ? K.chip("Needs a decision", "needs") : c.blocked ? K.chip("Blocked", "bad") : c.approval === "approved" ? K.chip("Approved", "approved") : K.chip("Ready", "automatic");
         const tick = s.reqBack ? `<label class="p2f-xchk"><input type="checkbox" data-req-tick="${esc(c.op)}" ${(s.reqTicks || {})[c.op] ? "checked" : ""} aria-label="Send back ${esc(c.title || kindText(c.kind))}"></label>` : "";
-        const insp = open ? `<div class="p2f-reqinsp" data-testid="req-insp"><div><span class="k">Who decided</span> ${esc(by)}</div>${c.why ? `<div><span class="k">Why it is not ready</span> ${esc(c.why)}</div>` : ""}${c.dest ? `<div><span class="k">Where it lands</span> ${esc(c.dest)}</div>` : ""}<div class="slls-p2f-muted">Read only here. To change it, send it back or open the full tool.</div></div>` : "";
-        return `<li class="p2f-reqchg${open ? " on" : ""}" data-testid="req-change">${tick}<span class="gl-tag gl-kind">${esc(kindText(c.kind))}</span><button type="button" class="slls-p2f-link nm" data-req-op="${esc(c.op)}" aria-expanded="${open}" title="${esc(c.title || "")}">${esc(c.title || kindText(c.kind))}</button><span class="slls-p2f-muted p2f-xdest">${c.dest ? `${ARROW} ${esc(c.dest)}` : ""}</span><span class="gl-by">${esc(by)}</span>${st}${insp}</li>`;
+        const who = c.decision_actor || (c.decision_source === "rules" || c.rule ? `Rule: ${c.rule || "a rule"}` : by);
+        const short = c.decision_actor ? String(c.decision_actor).split("@")[0].replace(/^./, (x) => x.toUpperCase()) : by;
+        const insp = open ? `<div class="p2f-reqinsp" data-testid="req-insp"><div><span class="k">Who decided</span> ${esc(who)}</div>${c.why ? `<div><span class="k">Why it is not ready</span> ${esc(c.why)}</div>` : ""}${c.dest ? `<div><span class="k">Where it lands</span> ${esc(c.dest)}</div>` : ""}<div class="slls-p2f-muted">Read only here. To change it, send it back or open the full tool.</div></div>` : "";
+        return `<li class="p2f-reqchg${open ? " on" : ""}${tick ? " has-tick" : ""}" data-testid="req-change">${tick}<span class="gl-tag gl-kind">${esc(kindText(c.kind))}</span><button type="button" class="slls-p2f-link nm" data-req-op="${esc(c.op)}" aria-expanded="${open}" title="${esc(c.title || "")}">${esc(c.title || kindText(c.kind))}</button><span class="slls-p2f-muted p2f-xdest">${c.dest ? `${ARROW} ${esc(c.dest)}` : ""}</span><span class="gl-by"><span class="ui-chip" title="${esc(by)}">${esc(short)}</span></span>${st}${insp}</li>`;
     }
     function yourRequestsHtml() {
         const h = hfData();
         const list = h.for_me || [];
-        const head = pageHead("Your requests", "Changes handed to you to approve and run under your own identity.", fullToolHtml(((list[0] || (h.done_for_me || [])[0]) || {}).by));
+        const fullBy = ((list[0] || (h.done_for_me || [])[0]) || {}).by;
+        const head = pageHead("Your requests", "Changes handed to you to approve and run under your own identity.", s.fullAsk ? "" : fullToolHtml(fullBy)) + (s.fullAsk ? fullToolHtml(fullBy) : "");
         const done = (h.done_for_me || []).map((d) => `<li class="p2f-reqdone" data-testid="req-done">${ava(d.by)}<div class="tx"><b>${esc(num(d.total))} change${d.total === 1 ? "" : "s"} from ${esc(d.by)}</b><span class="slls-p2f-muted">${esc(ago((d.answer || {}).at || d.at))}${d.label ? ` \u00b7 ${esc(d.label)}` : ""}</span></div><span class="p2f-reqres" data-testid="req-results">${Object.entries(d.results || {}).map(([k, n]) => K.chip(`${num(n)} ${k === "still open" ? "still open" : label(k).toLowerCase()}`, k === "applied" ? "approved" : k === "still open" ? "" : k)).join(" ")}</span></li>`).join("");
         const doneCard = done ? card(I.history, "Finished", `<ul class="p2f-reqdones" role="list">${done}</ul><p class="p2f-fine">${esc((h.done_for_me[0] || {}).by || "They")} sees these results too. What is still open went back to them.</p>`) : "";
         if (!list.length) return `<div data-testid="your-requests">${head}${K.empty(I.check, "Nothing is waiting for you", "When someone hands you changes to run, they appear here. Your History shows what you ran.")}${doneCard}</div>`;
@@ -5850,7 +5861,8 @@ function render({ model, el }) {
             return n ? ["attention", num(n), `${num(n)} open decision${n === 1 ? "" : "s"}`] : null;
         }
         if (step === "run") { const n = st.to_approve != null ? st.to_approve : st.ready != null ? st.ready : h.to_approve; return st.approved ? ["", num(st.approved), `${num(st.approved)} approved`] : n ? ["", num(n), `${num(n)} ready to approve`] : null; }
-        if (step === "requests") { const nt = (model.get("suggestions") || {}).notice || {}; const n = (ak.for_me || 0) + (ak.run_for_me || 0) + pendingReviews() + (nt.id && s.noticeSeen !== nt.id ? nt.requests || 0 : 0); return n ? ["attention", num(n), `${num(n)} waiting for you`] : null; }
+        if (step === "requests" && runMode()) { const n = (hfData().for_me || []).length; return n ? ["attention", num(n), `${num(n)} request${n === 1 ? "" : "s"} for you`] : null; }
+            if (step === "requests") { const nt = (model.get("suggestions") || {}).notice || {}; const n = (ak.for_me || 0) + (ak.run_for_me || 0) + pendingReviews() + (nt.id && s.noticeSeen !== nt.id ? nt.requests || 0 : 0); return n ? ["attention", num(n), `${num(n)} waiting for you`] : null; }
         if (step === "policy" && s.polDirty) return ["attention", "\u2022", "Unsaved changes"];
         return null;
     }
@@ -5866,7 +5878,7 @@ function render({ model, el }) {
         const foot = ok ? `<div class="p2f-rail-foot" title="${esc(c.purview_account || "")}"><span class="p2f-live" aria-hidden="true"></span><span>${esc(c.purview_account || "Connected")}</span></div>` : "";
         const rm = runMode();
         const steps = rm ? RUN_STEPS.concat(s.runDecide ? [["plan", "Decide first", I.listTree, "decide", "worklist"]] : []) : STEPS;
-        const runFoot = rm ? `<div class="p2f-rail-full"><button type="button" class="slls-p2f-link" data-run-full data-testid="rail-run-full">Open the full tool</button></div>` : "";
+        const runFoot = rm ? `<div class="p2f-rail-full"><button type="button" class="slls-p2f-link" data-run-full data-testid="rail-run-full" title="Open the full tool" aria-label="Open the full tool">${I.listTree}<span class="t">Open the full tool</span></button></div>` : "";
         $("[data-rail]").innerHTML = steps.map(item).join("") + runFoot + foot;
         root.classList.toggle("p2f-runmode", rm);
         root.querySelectorAll("[data-pane]").forEach((p) => p.classList.toggle("active", p.dataset.pane === s.tab));
