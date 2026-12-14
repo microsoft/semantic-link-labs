@@ -75,7 +75,8 @@ def test_keeping_a_concept_for_later_has_no_plan_effect():
     controller.handle({"action": "concept_defer", "kind": "glossary_terms"})
     row = next(r for r in _rows(widget) if r["id"] == "defer.glossary_terms")
     assert row["done"] and row["deferred"]["by"]
-    assert widget.decide["worklist"]["left"] == left - 1
+    # A concept kept for later is never a question, so the count is unchanged.
+    assert widget.decide["worklist"]["left"] == left
     assert widget.plan["revision"] == revision
     assert {r["op_id"]: r["fingerprint"] for r in controller.rows} == before
     controller.handle(

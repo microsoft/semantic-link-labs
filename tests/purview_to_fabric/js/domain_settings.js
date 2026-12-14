@@ -10,7 +10,7 @@ const live = require("./live.js");
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
   await click($('[data-step="questions"]'));
-  const pick = [...doc.querySelectorAll("[data-wl-pick]")].find((b) => /administrators/.test(b.textContent));
+  const pick = [...doc.querySelectorAll("[data-wl-pick]")].find((b) => /Who should administer/.test(b.textContent));
   out(!!pick, "the rail lists the Sales administrators decision");
   await click(pick);
   const card = text('[data-testid="wl-card"]');

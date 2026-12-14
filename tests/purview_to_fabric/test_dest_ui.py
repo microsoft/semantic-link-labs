@@ -129,7 +129,15 @@ def test_accepting_a_destination_proposal_made_at_a_newer_revision_always_finish
 def test_worklist_counts_distinct_items_not_the_sum_of_decisions():
     controller, *_ = _controller()
     wl = controller._worklist()
-    assert wl["left"] == len(wl["rows"]) or wl["left"] >= len(wl["rows"])
+    # "left" counts questions only: Later (defer, curate) and Manual rows are not.
+    questions = [
+        r
+        for r in wl["rows"]
+        if not r.get("done")
+        and r["type"] not in ("review", "defer", "curate")
+        and not r.get("guided")
+    ]
+    assert wl["left"] >= len(questions) and wl["left"] <= wl["rows_total"]
     assert wl["covered"] <= wl["items_open"] + wl["items_resolved"]
     assert wl["covered"] < sum(r["count"] for r in wl["rows"]) or len(wl["rows"]) < 2
     assert 0 <= wl["top25"] <= 100

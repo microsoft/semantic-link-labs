@@ -9,16 +9,16 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "").trim();
-  const tile = (name) => { const el = $$(".p2f-fig").find((x) => x.textContent.includes(name)); return el ? Number(el.querySelector("b").textContent.replace(/\D/g, "")) : NaN; };
+  const tile = (name) => { const el = $$(".p2f-rfig").find((x) => x.textContent.includes(name)); return el ? Number(el.querySelector("b").textContent.replace(/\D/g, "")) : NaN; };
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
   await click($('[data-step="run"]'));
 
   // 3. Approving one drops Ready to approve at once.
-  const ready = tile("Ready to approve");
+  const ready = tile("ready");
   await click($$('[data-testid="ready-pick"]').find((c) => /certified/.test(c.closest("tr").textContent)));
   await click($('[data-testid="approve-selected"]'));
-  out(tile("Approved") === 1 && tile("Ready to approve") === ready - 1, `after approving 1: Ready ${tile("Ready to approve")} (was ${ready}), Approved ${tile("Approved")}`);
-  out(new RegExp(`Approve ${ready - 1} ready`).test(text('[data-testid="approve-ready"]')), "the approve-all button counts the same: " + text('[data-testid="approve-ready"]'));
+  out(tile("approved") === 1 && tile("ready") === ready - 1, `after approving 1: Ready ${tile("ready")} (was ${ready}), Approved ${tile("approved")}`);
+  out(new RegExp(`Approve all ${ready - 1}`).test(text('[data-testid="approve-ready"]')), "the approve-all button counts the same: " + text('[data-testid="approve-ready"]'));
 
   // 1. A run of one: only its own outcome, never checks of earlier work.
   await click($("[data-execute]"));

@@ -8,7 +8,7 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const press = (b) => b.dispatchEvent(new W.MouseEvent("click", { bubbles: true }));
-  const tile = (name) => { const el = $$(".p2f-fig").find((x) => x.textContent.includes(name)); return el ? Number((el.querySelector("b") || {}).textContent.replace(/\D/g, "")) : NaN; };
+  const tile = (name) => { const el = $$(".p2f-rfig").find((x) => x.textContent.includes(name)); return el ? Number((el.querySelector("b") || {}).textContent.replace(/\D/g, "")) : NaN; };
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
   await click($('[data-step="connect"]'));
 
@@ -26,10 +26,10 @@ const live = require("./live.js");
   out(!t.sent.slice(after).some((m) => (m._requests || []).length), "finished requests are not sent again");
 
   // 2. Approving one updates the tiles with the approval itself.
-  const ready = tile("Ready to approve");
+  const ready = tile("ready");
   await click($$('[data-testid="ready-pick"]')[0]);
   await click($('[data-testid="approve-selected"]'));
-  out(tile("Ready to approve") === ready - 1 && tile("Approved") === 1, `tiles after approving 1: Ready ${tile("Ready to approve")} (was ${ready}), Approved ${tile("Approved")}`);
+  out(tile("ready") === ready - 1 && tile("approved") === 1, `tiles after approving 1: Ready ${tile("ready")} (was ${ready}), Approved ${tile("approved")}`);
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
 })().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });

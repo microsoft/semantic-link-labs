@@ -21,7 +21,7 @@ const live = require("./live.js");
   const status = (t.traits.status || {}).message || "";
   out(/^Approved 1 (change|operation)/.test(status), "exactly it is approved: " + status.slice(0, 90));
   const figs = text('[data-testid="run-figures"]').replace(/\s+/g, "");
-  out(new RegExp(`1Approved`).test(figs) && new RegExp(`${readyBefore - 1}Readytoapprove`).test(figs), "one approved, the other still only ready: " + figs.slice(0, 60));
+  out(/1approved/.test(figs) && new RegExp(`${readyBefore - 1}ready`).test(figs), "one approved, the other still only ready: " + figs.slice(0, 60));
   await click($('[data-testid="ready-pick-page"]'));
   out(/Approve \d+ selected/.test(($('[data-testid="approve-selected"]') || {}).textContent || ""), "select this page ticks what is shown");
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");

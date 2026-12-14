@@ -10,16 +10,17 @@ const live = require("./live.js");
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
   await click($('[data-step="questions"]'));
-  const tiers = $$('[data-testid^="wl-tier-"]').map((g) => g.dataset.testid);
-  out(tiers[0] === "wl-tier-high" && tiers.indexOf("wl-tier-medium") < tiers.indexOf("wl-tier-low"), "the rail leads with Quick wins, then Medium, then Low: " + tiers.join(", "));
-  out(/Quick wins/.test(text('[data-testid="decide-hero"]')), "the hero counts decisions by confidence");
+  // The rail is sectioned (no more confidence tiers): Questions, then Later, then Manual.
+  const sections = $$('[data-testid="wl-rail"] > [data-testid]').map((g) => g.dataset.testid);
+  out(sections.includes("wl-questions") && sections.indexOf("wl-later-sec") > sections.indexOf("wl-questions") && sections.indexOf("wl-manual-sec") > sections.indexOf("wl-later-sec"), "the rail lists Questions, then Later, then Manual: " + sections.join(", "));
+  out(/questions? left/.test(text('[data-testid="decide-hero"]')) && /% decided/.test(text('[data-testid="decide-hero"]')), "the hero counts the questions left and the percent decided");
   const card = () => $('[data-testid="wl-card"]');
   out(!!card().querySelector('[data-testid="mapping-row"]') && /In Purview/.test(card().textContent) && /In Fabric/.test(card().textContent), "the card shows what becomes what");
   out(card().querySelectorAll(".ui-crumb .c").length === 3 && /lh_sales/.test(card().querySelector(".ui-crumb").textContent), "and where: Domain › Workspace › Lakehouse");
   out(!!card().querySelector('[data-testid="wl-items"]') && !!card().querySelector('[data-testid="wl-travel"]'), "with its items and the curation that travels with them");
-  out(!!card().querySelector("details.gl-why:not([open])"), "the explanation is collapsed");
+  out(!!card().querySelector("details.p2f-qwhy2:not([open])"), "the explanation is collapsed");
   // A database's connection is recommended by its server, in the database's terms.
-  await click($$("[data-wl-pick]").find((b) => /^SalesDB/.test(b.textContent)));
+  await click($$("[data-wl-pick]").find((b) => b.dataset.object === "SalesDB" || /SalesDB/.test(b.title || "")));
   out(/the SQL server of this database/.test(card().textContent) && !/storage account/.test(card().textContent), "a database's connection names its SQL server: " + (/Its endpoint is[^.]*\./.exec(card().textContent) || [""])[0]);
   // Keep the glossary for later: one click, no plan change, undoable.
   await click($('[data-wl-pick="defer.glossary_terms"]'));
@@ -27,7 +28,7 @@ const live = require("./live.js");
   out(!/on \d+ assets?/.test(text('[data-testid="wl-concepts"]')), "terms show their own configuration, not asset counts");
   const revision = t.traits.plan.revision;
   await click($("[data-wl-defer]"));
-  out(!!$('[data-testid="wl-deferred-band"]') && /Deferred — coming later/.test(text('[data-testid="wl-deferred-band"]')), "one click shows Deferred — coming later");
+  out(!!$('[data-testid="wl-deferred-band"]') && /Later — kept for when Fabric can receive them/.test(text('[data-testid="wl-deferred-band"]')), "one click shows Later — kept for when Fabric can receive them");
   out(t.traits.plan.revision === revision, "and the plan is unchanged");
   out(!!$('[data-wl-pick="defer.glossary_terms"].done'), "the rail marks it done");
   await click($("[data-wl-defer-undo]"));

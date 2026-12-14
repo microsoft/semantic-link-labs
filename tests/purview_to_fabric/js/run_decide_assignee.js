@@ -13,7 +13,7 @@ const live = require("./live.js");
   for (let i = 0; i < 10 && !$("[data-wl-apply]"); i++) await settle();
   out(!!$('[data-testid="wl-assigned-tier"]'), "the Worklist leads with what is assigned to Ren");
   const card = text('[data-testid="wl-card"]');
-  out(/contosofin/.test(card) && /Connection for/.test(card), "and opens on the Finance connection card: " + card.slice(0, 80));
+  out(/contosofin/.test(card) && /Which connection should Fabric use for/.test(card), "and opens on the Finance connection card: " + card.slice(0, 80));
   const apply = $("[data-wl-apply]");
   const field = $('[data-testid="wl-card"] [data-group-value]');
   const fin = (t.traits.connections || []).find((c) => /finance/.test(c.name || ""));

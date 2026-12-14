@@ -22,12 +22,11 @@ const live = require("./live.js");
     }
     return false;
   };
-  const open = (re) => visit(re, () => /Reuse the Fabric domain/.test(text('[data-testid="wl-rec"]')));
+  const open = (re) => visit(re, () => /Use the existing Fabric domain/.test(text("h2.p2f-qtitle")) && re.test(text("h2.p2f-qtitle")));
   out(await open(/Sales/), "Sales has its own Reuse card");
-  out(/High/i.test(text('[data-testid="wl-rec"]')) && /Reuse the Fabric domain 'Sales'/.test(text('[data-testid="wl-rec"]')), "Reuse is recommended, High: " + text('[data-testid="wl-rec"]').slice(0, 70));
+  out(/High/i.test(text('[data-testid="wl-rec"]')) && /Reuse the Fabric domain .Sales./.test(text('[data-testid="wl-rec"]')), "Reuse is recommended, High: " + text('[data-testid="wl-rec"]').slice(0, 70));
   out(/Or instead: .*rename it/.test(text('[data-testid="wl-also"]')), "Rename is offered as the alternative: " + text('[data-testid="wl-also"]'));
-  const opts = [...(($('[data-group-value]') || {}).options || [])].map((o) => o.value);
-  out(opts.includes("defer"), "and Defer can be chosen");
+  out($$("[data-q-opt]").some((b) => /keep it for later|preserved|defer/i.test(b.textContent)), "and Defer can be chosen");
   out(await open(/Plant Ops/), "Plant Ops, which also exists, has its own Reuse card");
   await open(/Sales/);
   await click($('[data-wl-apply][data-rec]'));

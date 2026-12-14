@@ -8,8 +8,11 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const plain = () => $(".slls-p2f-hint") || $(".slls-p2f-card");
-  // 1. Tour: Esc with focus elsewhere in the tool, a click outside it, and a tab switch close it.
-  out(!!$(".ui-tour"), "tour shown on first Home draw");
+  // 1. Tour: no longer opens on first draw; it opens from the command palette. Esc with
+  // focus elsewhere in the tool, a click outside it, and a tab switch close it.
+  out(!$(".ui-tour"), "the tour is not shown on first Home draw");
+  await click($("[data-palette]")); const tourCmd0 = [...doc.querySelectorAll(".ui-pal-list li")].find((li) => /quick tour/.test(li.textContent)); await click(tourCmd0);
+  out(!!$(".ui-tour"), "the tour opens from the command palette");
   await click(plain());
   out(doc.activeElement === t.el.querySelector(".slls-p2f"), "#2 a click on plain text focuses the tool (not the page body)");
   out(!$(".ui-tour"), "#1 a click outside the tour card closes it");
@@ -174,9 +177,15 @@ const live = require("./live.js");
   const railTab = [...doc.querySelectorAll(".slls-p2f-wl-row")].filter((b) => b.tabIndex === 0).length;
   out(railTab <= 1, "the rail is one tab stop");
   const railRows = $$("[data-wl-pick]");
-  // A decision about one object leads with that object's name (data-object); others with the account.
-  const bad = railRows.filter((b) => { const ti = b.title || ""; const i = ti.lastIndexOf(" · "); const lead = b.firstElementChild.textContent.trim(); return i >= 0 && !lead.startsWith(ti.slice(i + 3).trim()) && lead !== b.dataset.object; });
-  out(bad.length === 0, "rail labels lead with the account (or the one object), full text in the tooltip" + (bad[0] ? ": " + bad[0].textContent : ""));
+  // Each rail row keeps its full label in the tooltip; its visible text is a question
+  // (ends in "?") or a Later/Manual row (can wait / done by hand).
+  const bad = railRows.filter((b) => {
+    const textEl = b.querySelector(".t") || b.firstElementChild;
+    const txt = (textEl.textContent || "").trim();
+    const laterOrManual = b.closest('[data-testid="wl-later-sec"]') || b.closest('[data-testid="wl-manual-sec"]');
+    return !(b.title && b.title.length) || !(laterOrManual || /\?$/.test(txt));
+  });
+  out(bad.length === 0, "rail labels hold the full label in title, full text in the tooltip" + (bad[0] ? ": " + bad[0].textContent : ""));
   let connRow = null;
   for (const b of railRows.slice(0, 30)) {
     if (!(b.title || "").includes(" · ")) continue;
@@ -191,12 +200,12 @@ const live = require("./live.js");
     await t.settle();
     const card = $('[data-testid="wl-card"]');
     if (/Data Lake|ADLS/i.test(connRow.title)) {
-      out(/Recommended connection/.test(card.textContent) && /Landing/.test($('[data-testid="wl-rec"]').textContent) && /High confidence/.test($('[data-testid="wl-rec"]').textContent), "an endpoint match is the High recommendation");
+      out(/Recommended/.test($('[data-testid="wl-rec"]').textContent) && /Landing/.test($('[data-testid="wl-rec"]').textContent) && /High confidence/.test($('[data-testid="wl-rec"]').textContent), "an endpoint match is the High recommendation");
       const rowsTxt = $$(".slls-p2f-conn").map((b) => b.textContent);
       out(rowsTxt.length === 2 && !rowsTxt.some((x) => /A SQL one/.test(x)) && rowsTxt.some((x) => /endpoint/.test(x)) && rowsTxt.some((x) => /type/.test(x)), "the list shows only compatible connections, each with a match chip");
-      out(!!card.querySelector("details.slls-p2f-inline summary") && /Enter a connection ID/.test(card.textContent), "a manual connection ID is a disclosure");
+      out(!!card.querySelector("details[data-q-other] summary") && /Other answer/.test(card.querySelector("details[data-q-other] summary").textContent) && /Fabric connection ID/.test(card.querySelector("details[data-q-other] input[data-group-value]").getAttribute("placeholder") || ""), "a manual connection ID is inside the Other answer disclosure");
       await click($('[data-conn-pick="c-low"]'));
-      out($('[data-conn-pick="c-low"]').getAttribute("aria-pressed") === "true" && $("[data-wl-apply]").dataset.rec === "c-low", "choosing a Low match selects it for Apply, nothing is applied");
+      out($('[data-conn-pick="c-low"]').getAttribute("aria-pressed") === "true" && $("[data-wl-apply][data-rec]").dataset.rec === "c-low", "choosing a Low match selects it for Apply, nothing is applied");
     }
   } else out(true, "no connection decision in this fixture (skipped)");
   // No raw workspace or lakehouse ID on a Worklist card; other decisions are plain links.

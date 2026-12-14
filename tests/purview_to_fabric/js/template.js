@@ -1,4 +1,4 @@
-// The target architecture (FR-86): first in the Worklist, defaults marked, a tree preview.
+// The target architecture (FR-86): lives in Policy \u203a Structure, defaults marked, a tree preview.
 const live = require("./live.js");
 (async () => {
   const t = await live();
@@ -8,12 +8,11 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-step="questions"]'));
-  const bar = $('[data-testid="tpl-card"]');
-  const wl = $(".gl-wl");
-  out(!!bar && !!wl && (bar.compareDocumentPosition(wl) & 4) && /review first/.test(bar.textContent), "the target architecture comes first, above the decisions: " + (bar ? bar.textContent.trim().slice(0, 90) : ""));
-  out(/Level 1 \u2192 Fabric domain/.test(text('[data-testid="tpl-card"]')), "its rules read in one line");
-  await click($('[data-testid="tpl-open"]'));
+  await click($('[data-step="policy"]'));
+  const adopt = $$('[data-testid="policy-adopt"]').find((b) => /Use Microsoft default/.test(b.textContent));
+  if (adopt) await click(adopt);
+  await click($('[data-pol-tab="structure"]'));
+  out(!!$('[data-testid="policy-structure"]'), "the target architecture now lives in Policy \u203a Structure");
   out(!!$('[data-testid="tpl-form"]') && $$('[data-testid="tpl-form"] .gl-tpl-def').length >= 8, "its rules are an input, with the defaults marked");
   out(/ws-gov-sales/.test(text('[data-testid="tpl-preview"]')) && /nothing written/.test(text('[data-testid="tpl-preview"]')), "the preview shows the governance workspace as the intended home, nothing written");
   out(/Sales/.test(text('[data-testid="tpl-preview"]')) && /lh_sales/.test(text('[data-testid="tpl-preview"]')), "and where the data lands");
@@ -33,11 +32,6 @@ const live = require("./live.js");
   await click($('[data-testid="tpl-save"]'));
   const sent = t.sent.filter((m) => m.action === "template_set").pop() || {};
   out((sent.value || {}).level3 === "folder" && Array.isArray((sent.value || {}).stage_tokens), "saving sends the edited rules: " + JSON.stringify(sent.value || {}).slice(0, 80));
-  out(/1 edited/.test(text('[data-testid="tpl-card"]')), "the bar counts the saved edit");
-  await click($('[data-testid="tpl-open"]'));
-  await click($('[data-testid="tpl-reset"]'));
-  await click($('[data-testid="tpl-save"]'));
-  out(/defaults/.test(text('[data-testid="tpl-card"]')) && !/edited/.test(text('[data-testid="tpl-card"]')), "Reset then Save leaves no edit counted: " + text('[data-testid="tpl-card"]').slice(0, 60));
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
 })().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });

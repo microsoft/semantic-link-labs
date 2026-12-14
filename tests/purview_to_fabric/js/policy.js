@@ -74,7 +74,7 @@ const live = require("./live.js");
   await click($("[data-pol-profiles]"));
   await t.settle();
   const rulesMix = (($('[data-testid="policy-profile-rules"]') || {}).textContent || "").trim();
-  out(/\d+\s+(settle|decide|ask|defer|hide)/.test(rulesMix), "profile cards count their rules, not operations: " + rulesMix);
+  out(/\d+\s+(automatic|I approve|ask me|later|skip)/.test(rulesMix), "profile cards count their rules, not operations: " + rulesMix);
   await click($("[data-pol-profiles]"));
   await t.settle();
   const openDeferred = $('[data-testid="policy-open-deferred"]');
@@ -88,7 +88,7 @@ const live = require("./live.js");
     await click(reasonRow.querySelector('[data-testid="policy-deferred-list"]'));
     await wait(300); await t.settle();
     const vg = t.traits.view_groups || {};
-    out(vg.params && vg.params.out === "deferred" && vg.rows_total === expected && $$('[data-testid="scope-chip"]').some((c) => /^Deferred: /.test(c.textContent)), `the reason's list holds its ${expected} operation(s) (${vg.rows_total}), with a chip`);
+    out(vg.params && vg.params.out === "deferred" && vg.rows_total === expected && $$('[data-testid="scope-chip"]').some((c) => /^Later: /.test(c.textContent)), `the reason's list holds its ${expected} operation(s) (${vg.rows_total}), with a chip`);
     // "List them" switched us to the Plan step (Items/Operations); return to Policy via the rail.
     await click($('[data-step="policy"]'));
   }
@@ -104,7 +104,7 @@ const live = require("./live.js");
   const counted = Number(lead.replace(/,/g, "").match(/\d+/)[0]);
   out(hero === counted, `the Worklist lists exactly the decisions counted (${hero} cards, ${counted} decisions)`);
   const heroSub = (($('[data-testid="decide-hero"]') || {}).textContent || "");
-  out(/question/.test(heroSub) && /guided task/.test(heroSub), "the Worklist hero explains what's left, including guided tasks elsewhere: " + heroSub.replace(/\s+/g, " ").slice(0, 160));
+  out(/question/.test(heroSub) && /manual task/.test(heroSub), "the Worklist hero explains what's left, including manual tasks elsewhere: " + heroSub.replace(/\s+/g, " ").slice(0, 160));
   out(!$$(".gl-note").some((n) => /Guided work: land these by hand/.test(n.textContent)), "guided tasks are not Worklist decisions");
   // Every account without a matching connection is one decision: a table with a
   // connection per account and bulk actions (Fabric round 12).
@@ -114,12 +114,13 @@ const live = require("./live.js");
     await click(connsPick);
     const crow = $$('[data-testid="conns-row"]');
     out(crow.length >= 2 && !!$('[data-testid="conns-defer"]') && !!$('[data-testid="conns-tasks"]'), `the card lists ${crow.length} accounts with Defer and guided tasks`);
-    out(/^Draft a rule: /.test(($('[data-testid="conns-tasks"]') || {}).textContent || ""), "guided tasks for all is labelled as a draft rule");
+    out(/Draft a rule: /.test(($('[data-testid="conns-tasks"]') || {}).textContent || ""), "guided tasks for all is labelled as a draft rule");
     const sel = crow[0].querySelector("select");
     const opt = [...sel.options].find((o) => o.value);
     if (opt) {
       await change(sel, opt.value);
       await click($('[data-testid="conns-apply"]'));
+      await click($("[data-q-confirm]"));
       await wait(300); await t.settle();
       out(/Recorded the connection of \d+ account/.test((t.traits.status || {}).message || ""), "a connection per account is recorded at once: " + ((t.traits.status || {}).message || "").slice(0, 80));
     } else {
@@ -144,7 +145,7 @@ const live = require("./live.js");
   out(!!rb, "By rule lists the rules that apply");
   await click(rb);
   const rows = $$('[data-testid="policy-byrule"] tbody tr');
-  out(rows.length > 0 && /Approve automatically|Decide|Ask|Defer|Hide/.test(rows[0].textContent), `its operations, with why (${rows.length})`);
+  out(rows.length > 0 && /Automatic|Decide|Ask|Later|Skip/.test(rows[0].textContent), `its operations, with why (${rows.length})`);
   out(rows.some((r) => /because .+ is /.test(r.textContent)), "why names the facts that matched (AC-92.9): " + ((rows.find((r) => /because/.test(r.textContent)) || {}).textContent || "").replace(/\s+/g, " ").slice(0, 120));
 
   // Explore: Hidden by policy and Decided by (AC-94.5).
