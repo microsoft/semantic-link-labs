@@ -1443,6 +1443,36 @@ def test_after_a_restart_the_saved_plan_shows_with_its_policy():
     assert len(session.state.records("plans")) == plans
 
 
+def test_the_first_overview_after_a_restart_already_has_the_policy():
+    """Fabric spot check of 566bbd19: the first Overview after a restart showed the
+    saved rows without the policy (No policy yet, most changes needing you) until
+    Questions loaded. Home is published with the policy evaluated over the held
+    revision, so its questions and ready count equal what Questions and Run show."""
+
+    first, before, _ = hp.controller()
+    first.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+    first.handle({"action": "decide_view", "tab": "worklist"})
+    questions = before.decide["worklist"]["left"]
+    ctl, widget, _ = hp.restarted_with_policy()
+    seen = []
+    publish_home = ctl._publish_home
+
+    def recording(*a, **k):
+        seen.append(dict(getattr(widget, "policy", None) or {}))
+        return publish_home(*a, **k)
+
+    ctl._publish_home = recording
+    ctl.handle({"action": "home_summary"})
+    assert seen and seen[0].get("adopted")
+    assert seen[0]["counts"]["decisions"] == questions
+    home_ready = widget.home["to_approve"]
+    ctl.handle({"action": "plan", "saved": True})
+    ctl.handle({"action": "decide_view", "tab": "worklist"})
+    assert widget.decide["worklist"]["left"] == questions
+    assert widget.policy["counts"]["decisions"] == questions
+    assert widget.plan["stats"]["to_approve"] == home_ready
+
+
 def test_a_saved_plan_whose_policy_decisions_changed_is_planned_again():
     """When Fabric changed since the plan was saved (the policy decides otherwise), the
     saved revision is not shown as current."""

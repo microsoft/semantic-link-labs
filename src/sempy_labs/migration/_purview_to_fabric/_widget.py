@@ -1049,7 +1049,7 @@ _WIDGET_CSS += """
 .slls-p2f .pol-ochip { display:inline-flex; align-items:center; gap:5px; font:inherit; font-size:13px; background:none; border:0; padding:2px 4px; border-radius:6px; color:var(--ui-text); }
 .slls-p2f button.pol-ochip { cursor:pointer; }
 .slls-p2f button.pol-ochip:hover { background:var(--ui-bg-hover); }
-.slls-p2f .pol-impact { position:sticky; bottom:0; z-index:4; display:flex; align-items:center; justify-content:space-between; gap:12px 20px; flex-wrap:wrap; margin:20px 0 0; padding:10px 16px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg); box-shadow:var(--ui-elev-2); }
+.slls-p2f .pol-impact { position:sticky; top:var(--slls-p2f-sticky-h, 0px); z-index:4; display:flex; align-items:center; justify-content:space-between; gap:12px 20px; flex-wrap:wrap; margin:0 0 16px; padding:10px 16px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg); box-shadow:var(--ui-elev-2); }
 .slls-p2f .pol-impact-main { display:flex; flex-direction:column; gap:6px; min-width:0; flex:1 1 420px; }
 .slls-p2f .pol-impact-bar { display:none; }
 .slls-p2f .pol-impact.dirty { border-color:var(--ui-accent); }
@@ -1785,7 +1785,7 @@ function render({ model, el }) {
         const questions = od.questions;
         const applied = st.applied != null ? st.applied : (h.applied || 0);
         const approved = st.approved != null ? st.approved : (h.approved || 0);
-        const ready = st.to_approve != null ? st.to_approve : (q.ready || 0);
+        const ready = st.to_approve != null ? st.to_approve : h.to_approve != null ? h.to_approve : (q.ready || 0);
         const rows = [
             ["connect", "Connect", "done", `${c.purview_account || "Purview"} \u2192 ${c.workspace_name || "Fabric"}`, "Connected"],
             ["discover", "Discover", h.snapshot_status === "partial" ? "needs" : "done", `${num(assetCount(h.assets))} assets \u00b7 ${num(total)} changes`, h.snapshot_status === "partial" ? "Partial" : "Read"],
@@ -1803,7 +1803,7 @@ function render({ model, el }) {
         const od = outcomeData(h);
         const st = stats();
         const q = h.queues || {};
-        const ready = st.to_approve != null ? st.to_approve : (q.ready || 0);
+        const ready = st.to_approve != null ? st.to_approve : h.to_approve != null ? h.to_approve : (q.ready || 0);
         if (h.suggestions) return [`<b>${esc(num(h.suggestions))}</b> suggestion${h.suggestions === 1 ? "" : "s"} from agents or colleagues wait for your review`, "Review", 'data-home-go="decide" data-home-queue="suggestions"'];
         if (!pol().adopted && pol().profiles) return ["Choose a policy, so rules answer the recurring questions", "Open Policy", 'data-step="policy"'];
         if (od.questions) return [`<b>${esc(num(od.questions))}</b> question${od.questions === 1 ? "" : "s"} need${od.questions === 1 ? "s" : ""} you`, "Answer questions", 'data-step="questions"'];
@@ -2595,7 +2595,10 @@ function render({ model, el }) {
             const manual = (p.manual || []).map((m) => `<div class="pol-rule"><span></span><div class="pol-sentence">${esc(m.name)} <span class="slls-p2f-muted">manual rule</span></div><span></span><span></span><span class="pol-acts"><button class="slls-p2f-btn" data-pol-auto="${esc(m.id)}">Make automatic</button></span></div>`).join("");
             if (manual) body += `<section class="pol-group"><h4>Manual rules</h4><div class="pol-rules">${manual}</div></section>`;
         }
-        return `<div data-testid="policy-view">${head}${upd}${checks}${problem}${body}${polImpact()}</div>`;
+        // The impact summary and Save lead the rules: a notebook cell grows to its
+        // content, so nothing pins to the bottom of the screen there. At the top it is
+        // seen first, and at full screen it stays pinned under the header.
+        return `<div data-testid="policy-view">${head}${polImpact()}${upd}${checks}${problem}${body}</div>`;
     }
     function byRuleHtml() {
         const p = pol();
@@ -4139,7 +4142,7 @@ function render({ model, el }) {
             const n = pc ? decLeft(pc) : (wlData().left || 0);
             return n ? ["attention", num(n), `${num(n)} question${n === 1 ? "" : "s"}`] : null;
         }
-        if (step === "run") { const n = st.to_approve != null ? st.to_approve : st.ready; return st.approved ? ["", num(st.approved), `${num(st.approved)} approved`] : n ? ["", num(n), `${num(n)} ready to approve`] : null; }
+        if (step === "run") { const n = st.to_approve != null ? st.to_approve : st.ready != null ? st.ready : h.to_approve; return st.approved ? ["", num(st.approved), `${num(st.approved)} approved`] : n ? ["", num(n), `${num(n)} ready to approve`] : null; }
         if (step === "requests") { const n = (ak.for_me || 0) + (ak.run_for_me || 0) + pendingReviews(); return n ? ["attention", num(n), `${num(n)} waiting for you`] : null; }
         if (step === "policy" && s.polDirty) return ["attention", "\u2022", "Unsaved changes"];
         return null;
@@ -7563,6 +7566,8 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             "queues": counts,
             "approved": stats.get("approved", 0),
             "applied": stats.get("applied", 0),
+            # Run's own number, so Overview's first view and Run agree.
+            "to_approve": stats.get("to_approve", 0),
             "blockers": sorted(blockers.values(), key=lambda b: -b["count"])[:6],
             "progress": sorted(
                 (
@@ -7627,6 +7632,10 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         ctx = PlanContext(session, plan)
         queues.enrich(operations, ctx.ops, ctx.decisions, self._asset_index(), {})
         saved = {"revision": plan.get("revision"), "at": plan.get("created_at")}
+        # The policy is evaluated over the held revision before Home is published, so
+        # the first Overview shows the same outcomes and questions as Questions later
+        # (never the saved rows' statuses without the policy's decisions).
+        self._publish_policy()
         self._asks_quick, self._asks_later = True, False
         try:
             self._publish_home(rows=operations, ctx=ctx, saved=saved)
