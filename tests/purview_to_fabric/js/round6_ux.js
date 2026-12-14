@@ -40,7 +40,7 @@ const live = require("./live.js");
   out(!$("[data-working]"), "the indicator goes when the notebook is done");
 
   // 3. Run's counts say running while it runs, and are current when it finishes.
-  press($("[data-execute]"));
+  await click($('[data-run-tab="run"]')); press($("[data-execute]"));
   out(/approved and running/.test(text('[data-testid="run-total"]')), "while running: " + text('[data-testid="run-total"]'));
   out(!!$("[data-execute][data-working]"), "Execute shows it is working");
   await t.settle();
@@ -49,9 +49,10 @@ const live = require("./live.js");
   out(text('[data-run-outcome="done"]').trim() === "1 applied" && text('[data-run-outcome="needs"]').trim() === "0 blocked", "this run's result: " + text('[data-testid="run-result"]'));
 
   // 4. A second run shows its own result next to the total.
+  await click($('[data-run-tab="approve"]'));
   await click($('[data-testid="ready-pick"]'));
   await click($('[data-testid="approve-selected"]'));
-  await click($("[data-execute]"));
+  await click($('[data-run-tab="run"]')); await click($("[data-execute]"));
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) await t.settle();
   out(text('[data-run-outcome="done"]').trim() === "1 applied" && text('[data-run-outcome="needs"]').trim() === "0 blocked" && /In total: 2 applied/.test(text('[data-testid="run-total"]')), "second run: " + text('[data-testid="run-result"]') + " / " + text('[data-testid="run-total"]'));
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");

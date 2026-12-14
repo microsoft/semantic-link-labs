@@ -21,7 +21,7 @@ const live = require("./live.js");
   out(new RegExp(`Approve all ${ready - 1}`).test(text('[data-testid="approve-ready"]')), "the approve-all button counts the same: " + text('[data-testid="approve-ready"]'));
 
   // 1. A run of one: only its own outcome, never checks of earlier work.
-  await click($("[data-execute]"));
+  await click($('[data-run-tab="run"]')); await click($("[data-execute]"));
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) await t.settle();
   out(text('[data-run-outcome="done"]') === "1 applied" && text('[data-run-outcome="needs"]') === "0 blocked", "one-op run: " + text('[data-testid="run-result"]'));
   // The notebook also reports checks of earlier work (changed in Fabric, verified).

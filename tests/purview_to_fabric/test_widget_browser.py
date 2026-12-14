@@ -271,6 +271,14 @@ def test_explore_lenses_items_and_selections_in_the_real_widget():
     )
 
 
+def test_run_steps_in_the_real_widget():
+    # Run: Approve, Run (waves and the pre-run check), Manual tasks and Results.
+    _run(
+        "run_steps.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
+
+
 def test_every_pre_redesign_capability_is_reachable():
     # Each capability of the pre-redesign screens stays reachable by navigation.
     _run(

@@ -1539,6 +1539,49 @@ _WIDGET_CSS += r"""
 .slls-p2f .p2f-xopt small { color:var(--ui-text-secondary); }
 .slls-p2f .p2f-xdecide-f { display:flex; justify-content:flex-end; gap:8px; }
 .slls-p2f .p2f-xpresetline { margin:0 0 12px; }
+/* Run (UX v3): a stepper that doubles as the tabs */
+.slls-p2f .p2f-rstep { display:flex; align-items:stretch; gap:6px; margin:4px 0 16px; padding:6px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-surface); container-type:inline-size; }
+.slls-p2f .p2f-rstep [role="tab"] { flex:1 1 0; min-width:0; display:flex; align-items:center; gap:10px; padding:8px 12px; border:0; border-radius:8px; background:transparent; color:var(--ui-text); font:inherit; text-align:left; cursor:pointer; }
+.slls-p2f .p2f-rstep [role="tab"]:hover { background:var(--ui-hover, var(--ui-surface-alt)); }
+.slls-p2f .p2f-rstep [role="tab"][aria-selected="true"] { background:var(--ui-accent-soft); box-shadow:inset 0 0 0 1px var(--ui-accent); }
+.slls-p2f .p2f-rstep [role="tab"]:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
+.slls-p2f .p2f-rstep .n { flex:none; display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; border:1px solid var(--ui-border-strong, var(--ui-border)); font-size:12px; font-weight:600; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-rstep .n svg { width:14px; height:14px; }
+.slls-p2f .p2f-rstep [aria-selected="true"] .n { background:var(--ui-accent); border-color:var(--ui-accent); color:var(--ui-on-accent, #fff); }
+.slls-p2f .p2f-rstep .tx { min-width:0; display:flex; flex-direction:column; }
+.slls-p2f .p2f-rstep .tx b { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.slls-p2f .p2f-rstep .tx small { color:var(--ui-text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.slls-p2f .p2f-rstep-sep { flex:none; align-self:center; width:10px; height:1px; background:var(--ui-border); }
+@container (max-width:640px) { .slls-p2f .p2f-rstep .n { display:none; } .slls-p2f .p2f-rstep [role="tab"] { padding:6px 8px; } .slls-p2f .p2f-rstep-sep { display:none; } }
+.slls-p2f .p2f-srccards { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin:0 0 12px; }
+.slls-p2f .p2f-srccard { display:flex; flex-direction:column; gap:6px; padding:14px 16px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-surface); }
+.slls-p2f .p2f-srccard.zero { opacity:.75; }
+.slls-p2f .p2f-srccard header { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.slls-p2f .p2f-srccard header .slls-p2f-link { font-weight:600; }
+.slls-p2f .p2f-srcn { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+.slls-p2f .p2f-srccard p { margin:0; font-size:12px; }
+.slls-p2f .p2f-srcrules { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px; font-size:12px; }
+.slls-p2f .p2f-srcrules li { display:flex; justify-content:space-between; gap:8px; }
+.slls-p2f .p2f-srcrules li span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-srcact { margin-top:auto; padding-top:6px; }
+.slls-p2f .p2f-writers { display:flex; align-items:center; gap:12px; margin:0 0 12px; padding:12px 16px; border:1px solid var(--ui-border); border-left:3px solid var(--ui-warning, #b7791f); border-radius:12px; background:var(--ui-surface); }
+.slls-p2f .p2f-writers > svg { flex:none; width:20px; height:20px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-writers .tx { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.slls-p2f .p2f-waves, .slls-p2f .p2f-prerun { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
+.slls-p2f .p2f-waves li { display:grid; grid-template-columns:26px minmax(0,auto) minmax(0,1fr) auto; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--ui-border); }
+.slls-p2f .p2f-waves li:first-child { border-top:0; }
+.slls-p2f .p2f-waves .n { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:50%; background:var(--ui-surface-alt, var(--ui-hover)); font-size:12px; font-weight:600; }
+.slls-p2f .p2f-prerun li { display:grid; grid-template-columns:18px 96px minmax(0,1fr) auto; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--ui-border); }
+.slls-p2f .p2f-prerun li:first-child { border-top:0; }
+.slls-p2f .p2f-prerun svg { width:16px; height:16px; }
+.slls-p2f .p2f-prerun li[data-tone="done"] svg { color:var(--ui-success, #2f855a); }
+.slls-p2f .p2f-prerun li[data-tone="needs"] svg { color:var(--ui-warning, #b7791f); }
+.slls-p2f .p2f-prerun li[data-tone="manual"] svg { color:var(--ui-text-secondary); }
+.slls-p2f .p2f-runnow { display:flex; align-items:center; gap:8px; margin:8px 0 0; font-size:13px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-runnow svg { width:14px; height:14px; }
+.slls-p2f .p2f-mowner { display:inline-flex; align-items:center; gap:6px; margin-top:4px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-mempty { display:block !important; }
+.slls-p2f .p2f-restable { overflow-x:auto; }
 """
 
 _WIDGET_JS = r"""
@@ -4742,7 +4785,6 @@ function render({ model, el }) {
         const ex = model.get("execution") || {};
         // Running from the click until the notebook has published the run's results.
         const running = (!!ex.running && !s.paused) || ((!!model.get("busy") || !!s.pending) && EXECUTE_ACTIONS.includes(s.lastAction));
-        const outcomes = viewRows("outcomes").map((o) => `<tr><td>${objLine(o)}<div class="slls-p2f-muted">${esc(KIND_LABEL[o.kind] || o.kind)}</div></td><td>${pill(label(o.outcome), OUTCOME_CLASS[o.outcome])}</td><td>${esc(o.outcome_detail)}</td><td><span class="p2f-result-actor" title="${esc(o.outcome_actor)}">${esc(o.outcome_actor)}</span></td><td>${timeTag(o.outcome_at)}</td></tr>`);
         s.readySel = s.readySel || {};
         // One line per change, as in Plan: what moves where, the change, who decided, the outcome.
         // Before \u2192 after and what it requires open in the shared inspector.
@@ -4775,17 +4817,9 @@ function render({ model, el }) {
         }).join("")}</ul>`;
         const kindList = (st.to_approve_kinds || []).map(([k, n]) => `<li><span>${esc(((x) => x.charAt(0).toUpperCase() + x.slice(1))(String(KIND_LABEL[k] || label(k))))}</span><b>${esc(num(n))}</b></li>`).join("");
         const byKind = kindList ? `<details class="p2f-apkinds" data-testid="run-by-kind-box"><summary>By change type</summary><ul class="p2f-apl" data-testid="run-by-kind">${kindList}</ul></details>` : "";
-        const approveCard = `<div class="slls-p2f-card p2f-apcard" data-testid="run-approve"><div class="p2f-aphead"><h3>1. Approve changes</h3></div>
-            <div class="p2f-apnum"><b>${esc(num(toApprove))}</b><span>change${toApprove === 1 ? " is" : "s are"} ready to approve${approved ? ` \u00b7 ${esc(num(approved))} approved` : ""}</span></div>${breakdown}${byKind}
-            ${qLeft ? `<p class="p2f-fine"><button class="slls-p2f-link" data-plan-questions data-testid="run-open-questions">${esc(num(qLeft))} decision${qLeft === 1 ? "" : "s"} still open</button> (their ${esc(num(qLeftChanges))} change${qLeftChanges === 1 ? "" : "s"} aren't included)</p>` : ""}
-            <div class="p2f-apacts"><button class="slls-p2f-btn primary" data-approve data-testid="approve-ready" ${toApprove && !running ? busyAttr() : "disabled"}>${I.check}<span>Approve all ${esc(num(toApprove))}</span></button><button class="slls-p2f-btn" data-run-choose ${ready ? "" : "disabled"}>Choose\u2026</button></div>
-            <p class="p2f-fine">Approval is yours and exact. A later change to a source, destination or plan entry voids it; nothing is written until you run it.</p>${polApproveDialog()}</div>`;
         const attention = [[stale, "changed since approval. Review the current change, then approve it again.", "stale"], [st.drifted || 0, "changed in Fabric. Reassess before deciding what to keep; your edits are not overwritten.", "drifted"], [st.attention || 0, "need a result check. Read the result below, fix the reported access or setup, then reassess.", "attention"]].filter(([n]) => n);
         const attHtml = attention.length ? `<div class="p2f-att" data-testid="run-attention"><h4>Needs attention</h4><ul>${attention.map(([n, text, k]) => `<li data-att="${k}">${I.alert}<b>${esc(num(n))}</b><span>${esc(text)}</span></li>`).join("")}</ul></div>` : "";
         const state = running ? ["Running", "info"] : approved ? ["Approved, not started", "warn"] : done ? ["Done", "ok"] : ["Not started", ""];
-        const stages = `<ol class="p2f-run-stages" aria-label="Run stages">${[["Approve", approved || done ? "done" : "active"], ["Apply", running ? "active" : done ? "done" : ""], ["Verify", ""]].map(([title,tone],i) => `<li data-tone="${tone}"><span>${tone === "done" ? I.check : i + 1}</span>${title}</li>`).join("")}</ol>`;
-        const execCard = `<div class="slls-p2f-card p2f-excard" data-testid="run-execute"><div class="p2f-aphead"><h3>2. Apply approved changes</h3>${pill(state[0], state[1])}</div>${stages}<p class="p2f-fine">Changes run in dependency order under your identity. A denied write is never retried as someone else.</p>${progress || `<div class="slls-p2f-progress"><div class="slls-p2f-track"><div class="slls-p2f-fill" style="width:0%"></div></div><div class="slls-p2f-progress-label">Nothing approved yet</div></div>`}${runLine}
-            <div class="p2f-apacts"><button class="slls-p2f-btn primary" data-execute ${approved && !running ? busyAttr() : "disabled"}>${I.play}<span>Run ${approved ? `${esc(num(approved))} approved` : "approved"}</span></button><button class="slls-p2f-btn" data-pause ${running ? "" : "disabled"}>Pause</button><button class="slls-p2f-btn" data-cancel ${approved || running ? "" : "disabled"}>Cancel</button></div>${attHtml}</div>`;
         const figs = [["ready", toApprove], ["approved", approved], ["applied", done], ["need attention", stale + (st.drifted || 0) + (st.attention || 0)]];
         const line = `<div class="p2f-runline" data-testid="run-figures">${figs.map(([k, v]) => `<span class="p2f-rfig${v ? "" : " zero"}"><b>${esc(num(v))}</b> ${esc(k)}</span>`).join('<span class="dot" aria-hidden="true">\u00b7</span>')}</div>`;
         const runDetail = s.detailFrom === "execute" ? detailHtml() : "";
@@ -4793,11 +4827,87 @@ function render({ model, el }) {
                 (earlier ? `<p class="p2f-reline" data-testid="reapprove-line">${I.info}<span>${esc(num(earlier))} ${earlier === 1 ? "was" : "were"} approved in an earlier session and need${earlier === 1 ? "s" : ""} approving again.</span>${earlierHere ? `<button class="slls-p2f-link" data-ready-earlier data-testid="ready-pick-earlier">Select the ${esc(num(earlierHere))} on this page</button>` : ""}</p>` : "") +
                 pager("ready", true, "Search ready changes") + `<div class="gl-objwrap p2f-plan p2f-readywrap ${runDetail ? "with-detail" : ""}"><div class="gl-objmain p2f-readylist"><div class="gl-olist p2f-rlist" role="list" aria-label="Changes ready to approve"><div class="gl-ohead p2f-rrow" aria-hidden="true"><span></span><span>From Purview</span><span></span><span>In Fabric</span><span>Change</span><span>Decided by</span><span>Outcome</span></div>${readyRows.join("") || `<div class="p2f-oempty">${K.empty("search", "No ready change matches", "Clear the search to see them all.")}</div>`}</div>${pagerFoot("ready")}</div>${runDetail}</div>`, sel ? `<button class="slls-p2f-btn primary" data-approve-selected data-testid="approve-selected" ${!running ? busyAttr() : "disabled"}>${I.check}<span>Approve ${esc(num(sel))} selected</span></button>` : `<button class="slls-p2f-btn" data-approve-selected data-testid="approve-selected" disabled title="Tick changes to approve them">Approve selected</button>`) + "</div>"
             : `<button class="slls-p2f-btn" data-approve-selected data-testid="approve-selected" hidden disabled>Approve selected</button>`;
-        box.innerHTML = pageHead("Run", "Approve what is ready, then run it. Nothing is written until you approve it.", planButtons()) + line + handoffHtml() + (s.askTarget && s.tab === "execute" ? askModalHtml() : "") +
-            `<div class="p2f-rungrid">${approveCard}${execCard}</div>` + chooseCard + guidedTasksCard() +
-            card(I.history, "Results", (st.outcomes ? pager("outcomes", true, "Search results") : "") + table(["Change", "Outcome", "Detail", "Actor", "When"], outcomes, "Nothing has run yet.") + pagerFoot("outcomes")) +
-            landingReadinessCard() +
-            `<details class="p2f-organize" data-testid="run-organize" data-organize ${s.orgOpen ? "open" : ""}><summary><span>${I.users}<b>Organize</b><span class="slls-p2f-muted">waves, assignees and priorities</span></span></summary><div data-organize-body></div></details>`;
+        // Run follows the admin's order of work: approve, run, manual tasks, results (UX v3).
+        const hf = (model.get("tasks") || {}).handoff || {};
+        const blockedGroups = hf.blocked || [];
+        const blockedN = blockedGroups.reduce((n, g) => n + (g.count || 0), 0);
+        const manualPage = view("manual"), outPage = view("outcomes");
+        const tasksTodo = manualPage.todo != null ? manualPage.todo : manualPage.total || 0;
+        const tasksAll = (manualPage.todo || 0) + (manualPage.done || 0) || manualPage.total || 0;
+        const attentionN = stale + (st.drifted || 0) + (st.attention || 0);
+        const notReady = outPage.not_ready || 0;
+        const RUN_TABS = ["approve", "run", "tasks", "results"];
+        if (!RUN_TABS.includes(s.runTab)) s.runTab = !toApprove && (approved || running) ? "run" : "approve";
+        const steps = [
+            ["approve", "Approve", toApprove ? `${num(toApprove)} ready` : approved || done ? "All approved" : "Nothing ready"],
+            ["run", "Run", running ? "Running\u2026" : approved ? `${num(approved)} approved` : done ? `${num(done)} applied` : "Nothing approved"],
+            ["tasks", "Manual tasks", tasksTodo ? `${num(tasksTodo)} to do` : tasksAll ? "All done" : "None"],
+            ["results", "Results", attentionN + notReady ? `${num(attentionN + notReady)} need attention` : st.outcomes ? `${num(st.outcomes)} run` : "Nothing run yet"],
+        ];
+        const stepper = `<div class="p2f-rstep" role="tablist" aria-label="Run steps" data-testid="run-stepper">${steps.map(([k, title, count], i) => `<button type="button" role="tab" id="p2f-rtab-${k}" aria-selected="${s.runTab === k}" aria-controls="p2f-rpanel" tabindex="${s.runTab === k ? 0 : -1}" data-run-tab="${k}" data-testid="run-tab-${k}"><span class="n" aria-hidden="true">${(k === "approve" && !toApprove && (approved || done)) || (k === "tasks" && tasksAll && !tasksTodo) ? I.check : i + 1}</span><span class="tx"><b>${esc(title)}</b><small>${esc(count)}</small></span></button>`).join('<span class="p2f-rstep-sep" aria-hidden="true"></span>')}</div>`;
+
+        // 1. Approve: one card per decision source, the work that needs someone with write,
+        // approve all, by change type, and individual changes.
+        const SRC_HINT = { rules: "Your policy's rules decided these.", you: "You decided these yourself.", recommendation: "You accepted the recommendation." };
+        const sourceCards = `<div class="p2f-srccards" data-testid="run-sources">${[["rules", "By rules"], ["you", "By your decisions"], ["recommendation", "By recommendation"]].map(([key, title]) => {
+            const group = sources[key] || {}, count = group.count || 0;
+            const ruleList = (group.rules || []).slice(0, 3).map((r) => `<li><span>${esc(r.title)}</span><b>${esc(num(r.count))}</b></li>`).join("");
+            return `<section class="p2f-srccard${count ? "" : " zero"}" data-testid="run-source-${key}"><header><button class="slls-p2f-link" data-plan-source="${key}" title="Open these changes in Plan">${esc(title)}</button><b class="p2f-srcn">${esc(num(count))}</b></header><p class="slls-p2f-muted">${esc(SRC_HINT[key])}</p>${ruleList ? `<ul class="p2f-srcrules">${ruleList}</ul>` : ""}${settledLine(key)}<div class="p2f-srcact"><button class="slls-p2f-btn" data-approve-source="${key}" ${count && !running ? busyAttr() : "disabled"}>${I.check}<span>Approve ${esc(num(count))}</span><span class="p2f-sr"> ${esc(title.toLowerCase())}</span></button></div></section>`;
+        }).join("")}</div>`;
+        const writersCard = blockedN ? `<div class="p2f-writers" data-testid="run-need-writer">${I.users}<div class="tx"><b>${esc(num(blockedN))} change${blockedN === 1 ? "" : "s"} in ${esc(num(blockedGroups.length))} workspace${blockedGroups.length === 1 ? "" : "s"} need someone with write</b><span class="slls-p2f-muted">They are not in what you approve. Hand them to someone who can write there; they approve and run them under their own identity.</span></div>${typeof handoffWritersBtn === "function" ? handoffWritersBtn() : `<button class="slls-p2f-btn" data-run-writers>Who can write there</button>`}</div>` : "";
+        const approveBar = `<div class="slls-p2f-card p2f-apcard" data-testid="run-approve"><div class="p2f-apnum"><b>${esc(num(toApprove))}</b><span>change${toApprove === 1 ? " is" : "s are"} ready to approve${approved ? ` \u00b7 ${esc(num(approved))} approved` : ""}</span></div>
+            <div class="p2f-apacts"><button class="slls-p2f-btn primary" data-approve data-testid="approve-ready" ${toApprove && !running ? busyAttr() : "disabled"}>${I.check}<span>Approve all ${esc(num(toApprove))}</span></button><button class="slls-p2f-btn" data-run-choose ${ready ? "" : "disabled"}>Choose individual changes</button>${approved ? `<button class="slls-p2f-btn" data-run-tab="run" data-testid="run-next">Next: run ${esc(num(approved))} approved \u2192</button>` : ""}</div>
+            ${qLeft ? `<p class="p2f-fine"><button class="slls-p2f-link" data-plan-questions data-testid="run-open-questions">${esc(num(qLeft))} decision${qLeft === 1 ? "" : "s"} still open</button> (their ${esc(num(qLeftChanges))} change${qLeftChanges === 1 ? "" : "s"} aren't included) \u2192 Plan</p>` : ""}${byKind}
+            <p class="p2f-fine">Approval is yours and exact. A later change to a source, destination or plan entry voids it; nothing is written until you run it.</p>${polApproveDialog()}</div>`;
+        const approvePanel = sourceCards + writersCard + approveBar + handoffHtml() + chooseCard;
+
+        // 2. Run: waves in dependency order, a pre-run check, then run with live progress.
+        const waves = st.waves || [];
+        const firstOpen = waves.findIndex((w) => w.approved);
+        const waveRows = waves.map((w, i) => {
+            const state = w.approved ? (running && i === firstOpen ? ["Running", "automatic"] : ["Waiting", "later"]) : w.attention ? ["Needs attention", "needs"] : ["Done", "done"];
+            return `<li data-testid="run-wave" data-wave="${esc(w.key)}"><span class="n">${i + 1}</span><b>${esc(w.title)}</b><span class="slls-p2f-muted">${[w.approved ? `${num(w.approved)} approved` : "", w.applied ? `${num(w.applied)} applied` : "", w.attention ? `${num(w.attention)} need attention` : ""].filter(Boolean).map(esc).join(" \u00b7 ")}</span><span class="ui-chip" data-tone="${state[1]}">${esc(state[0])}</span></li>`;
+        }).join("");
+        const wavesCard = card(I.workflow, "Waves", `<p class="slls-p2f-hint">Approved changes run in dependency order: structure, then landing, then metadata, then access.</p>${waveRows ? `<ol class="p2f-waves">${waveRows}</ol>` : K.empty("play", "Nothing approved yet", "Approve changes first; they appear here by wave.")}`);
+        const pf = model.get("preflight") || {};
+        const deniedN = (pf.checks || []).filter((x) => x.result === "denied").length;
+        const needConn = st.needs_connection || 0;
+        const checks = [
+            ["Permissions", deniedN || blockedN ? "needs" : pf.checks ? "done" : "manual",
+                deniedN ? `${num(deniedN)} permission check${deniedN === 1 ? "" : "s"} need access` : blockedN ? `${num(blockedN)} change${blockedN === 1 ? "" : "s"} need someone with write` : pf.checks ? "You can write where your approved changes land" : "Not checked yet",
+                deniedN ? `<button class="slls-p2f-link" data-home-go="connect">Review permissions</button>` : blockedN ? `<button class="slls-p2f-link" data-run-tab="approve">Hand them off</button>` : ""],
+            ["Connections", needConn ? "needs" : "done", needConn ? `${num(needConn)} change${needConn === 1 ? "" : "s"} still wait for a Fabric connection` : "Every approved change has its connection",
+                needConn ? `<button class="slls-p2f-link" data-plan-questions>Choose connections in Plan</button>` : ""],
+            ["Capacity", "manual", "Checked by Fabric when each item is created", ""],
+        ];
+        const prerun = card(I.shield, "Before you run", `<ul class="p2f-prerun" data-testid="run-prerun">${checks.map(([title, tone, text, fix]) => `<li data-tone="${tone}" data-testid="run-check">${tone === "done" ? I.check : tone === "needs" ? I.alert : I.info}<b>${esc(title)}</b><span>${esc(text)}</span>${fix}</li>`).join("")}</ul>`);
+        const pg = model.get("progress") || {};
+        if (running && !s.runStart) s.runStart = Date.now();
+        if (!running) s.runStart = 0;
+        const eta = running && pg.of && pg.done ? Math.max(0, Math.round((Date.now() - s.runStart) / pg.done * (pg.of - pg.done) / 1000)) : null;
+        const nowLine = running && (pg.phase || pg.of) ? `<p class="p2f-runnow" data-testid="run-now">${I.sync}<span>${esc(pg.phase || "Running")}${pg.of ? ` \u00b7 ${esc(num(pg.done || 0))} of ${esc(num(pg.of))}` : ""}${eta != null ? ` \u00b7 about ${esc(eta < 90 ? `${eta}s` : `${Math.round(eta / 60)} min`)} left` : ""}</span></p>` : "";
+        const execCard = `<div class="slls-p2f-card p2f-excard" data-testid="run-execute"><div class="p2f-aphead"><h3>Run approved changes</h3>${pill(state[0], state[1])}</div><p class="p2f-fine">Changes run in dependency order under your identity. A denied write is never retried as someone else.</p>${progress || `<div class="slls-p2f-progress"><div class="slls-p2f-track"><div class="slls-p2f-fill" style="width:0%"></div></div><div class="slls-p2f-progress-label">Nothing approved yet</div></div>`}${nowLine}${runLine}${rt && !running ? `<p class="p2f-fine"><button class="slls-p2f-link" data-run-tab="results" data-testid="run-see-results">See every result \u2192</button></p>` : ""}
+            <div class="p2f-apacts"><button class="slls-p2f-btn primary" data-execute ${approved && !running ? busyAttr() : "disabled"}>${I.play}<span>Run ${approved ? `${esc(num(approved))} approved` : "approved"}</span></button><button class="slls-p2f-btn" data-pause ${running ? "" : "disabled"}>Pause</button><button class="slls-p2f-btn" data-cancel ${approved || running ? "" : "disabled"}>Cancel</button></div>${attHtml}</div>`;
+        const organize = `<details class="p2f-organize" data-testid="run-organize" data-organize ${s.orgOpen ? "open" : ""}><summary><span>${I.users}<b>Organize</b><span class="slls-p2f-muted">waves, assignees and priorities</span></span></summary><div data-organize-body></div></details>`;
+        const runPanel = `<div class="p2f-rungrid">${execCard}<div>${prerun}${wavesCard}</div></div>` + organize;
+
+        // 3. Manual tasks, with To do / Done / Mine filters.
+        const tasksPanel = guidedTasksCard() || K.empty("check", "No manual tasks", "Nothing in this plan needs setup by hand.");
+
+        // 4. Results: one row per change that ran, its landing, and what to do next.
+        const LANDING = { ready: ["Ready", "done"], not_ready: ["Not ready", "needs"], unchecked: ["Not checked", "later"] };
+        const resRows = viewRows("outcomes").map((o) => {
+            const l = LANDING[o.landing];
+            const act = ["failed", "blocked", "uncertain", "pending"].includes(o.outcome) ? `<button class="slls-p2f-link" data-detail="${esc(o.op_id)}">Fix in Plan</button>` : o.outcome === "applied" ? `<button class="slls-p2f-link" data-home-go="history" title="Undo is in History">Undo</button>` : "";
+            return `<tr data-testid="result-row"><td>${objLine(o)}<div class="slls-p2f-muted">${esc(KIND_LABEL[o.kind] || o.kind)}</div></td><td>${pill(label(o.outcome), OUTCOME_CLASS[o.outcome])}</td><td>${l ? `<span class="ui-chip" data-tone="${l[1]}" data-testid="result-landing">${esc(l[0])}</span>` : '<span class="slls-p2f-muted">\u2013</span>'}</td><td>${esc(o.outcome_detail)}</td><td><span class="p2f-result-actor" title="${esc(o.outcome_actor)}">${esc(o.outcome_actor)}</span></td><td>${timeTag(o.outcome_at)}</td><td>${act}</td></tr>`;
+        });
+        const resFilter = (outPage.params || {}).landing || "";
+        const resChips = `<div class="p2f-fchips" role="group" aria-label="Show results">${[["", "All results"], ["not_ready", `Created but not ready (${num(notReady)})`]].map(([v, t]) => `<button class="slls-p2f-chip ${resFilter === v ? "on" : ""}" aria-pressed="${resFilter === v}" data-run-results="${v}" data-testid="results-filter-${v || "all"}">${esc(t)}</button>`).join("")}</div>`;
+        const resultsPanel = runLine + card(I.history, "Results", resChips + (st.outcomes ? pager("outcomes", true, "Search results") : "") + `<div class="p2f-restable">${table(["Change", "Outcome", "Landing", "Detail", "Actor", "When", "Next"], resRows, resFilter ? "Every created item is ready, or readiness has not been checked." : "Nothing has run yet.")}</div>` + pagerFoot("outcomes"), `<button class="slls-p2f-btn" data-readiness ${busyAttr()}>${I.refresh}<span>Check readiness</span></button>`) + landingReadinessCard(false) + (s.runTab === "results" ? runDetail : "");
+
+        const panels = { approve: approvePanel, run: runPanel, tasks: tasksPanel, results: resultsPanel };
+        box.innerHTML = pageHead("Run", "Approve what's ready, run it, finish manual setup, check results.", planButtons()) + line + (s.askTarget && s.tab === "execute" ? askModalHtml() : "") +
+            stepper + `<div id="p2f-rpanel" role="tabpanel" aria-labelledby="p2f-rtab-${s.runTab}" data-testid="run-panel-${s.runTab}">${panels[s.runTab]}</div>`;
         const orgEl = box.querySelector("[data-organize]");
         if (orgEl) orgEl.addEventListener("toggle", () => { s.orgOpen = orgEl.open; if (orgEl.open) drawTasks(); });
         if (s.orgOpen) drawTasks();
@@ -4805,16 +4915,20 @@ function render({ model, el }) {
     // Guided work the policy makes tasks: done by hand, then acknowledged (no decision).
     function guidedTasksCard() {
         const page = view("manual");
-        if (!page.total) return "";
+        const every = (page.todo || 0) + (page.done || 0) || page.total || 0;
+        if (!every) return "";
+        const show = (page.params || {}).show || "";
+        const chips = `<div class="p2f-fchips" role="group" aria-label="Show manual tasks">${[["", `All (${num(every)})`], ["todo", `To do (${num(page.todo || 0)})`], ["done", `Done (${num(page.done || 0)})`], ["mine", `Mine (${num(page.mine || 0)})`]].map(([v, t]) => `<button class="slls-p2f-chip ${show === v ? "on" : ""}" aria-pressed="${show === v}" data-run-manual-show="${v}" data-testid="manual-filter-${v || "all"}">${esc(t)}</button>`).join("")}</div>`;
         const pending = s.runManualConfirm;
         const confirm = pending ? banner("", I.alert, `${esc(pending.text)} <button class="slls-p2f-btn primary" data-run-manual-confirm ${busyAttr()}>Confirm</button> <button class="slls-p2f-btn" data-run-manual-cancel>Cancel</button>`) : "";
         const items = viewRows("manual").map((o) => {
             const done = (o.review || {}).status === "acknowledged";
             const manualOnly = o.kind === "guided_landing";
             const steps = (o.checklist || []).map((x) => `<label class="slls-p2f-check"><input type="checkbox" data-run-manual-step="${esc(o.op_id)}" data-key="${esc(x.key)}" data-testid="run-manual-step" ${x.done ? "checked" : ""} ${busyAttr()}><span>${esc(x.label)}${x.done ? ` <small>Recorded by ${esc(x.by || "you")}</small>` : ""}</span></label>`).join("");
-            return `<li>${manualOnly ? `<input type="checkbox" data-run-manual="${esc(o.op_id)}" data-testid="run-manual-check" aria-label="Mark ${esc(o.title)} ${done ? "not done" : "done"}" ${done ? "checked" : ""} ${busyAttr()}>` : I.guided}<span class="tx"><b>${esc(o.title)}</b><small>${esc(o.note || (manualOnly ? o.requires : "Complete these prerequisites outside this tool. The migration change still needs its own approval and run."))}</small>${done ? `<small>Recorded by ${esc(o.review.by || "you")} \u00b7 ${esc(ago(o.review.at))}</small>` : ""}${steps ? `<div class="p2f-manual-steps">${steps}</div>` : ""}</span>${manualOnly ? done ? pill("Acknowledged", "") : `<span class="ui-chip" data-tone="guided">To do</span>` : ""}</li>`;
+            const owner = o.assigned_actor ? `<small class="p2f-mowner">${ava(o.assigned_actor, "sm")}${esc(o.assigned_actor)}</small>` : "";
+            return `<li data-testid="manual-task">${manualOnly ? `<input type="checkbox" data-run-manual="${esc(o.op_id)}" data-testid="run-manual-check" aria-label="Mark ${esc(o.title)} ${done ? "not done" : "done"}" ${done ? "checked" : ""} ${busyAttr()}>` : I.guided}<span class="tx"><b>${esc(o.title)}</b><small>${esc(o.note || (manualOnly ? o.requires : "Complete these prerequisites outside this tool. The migration change still needs its own approval and run."))}</small>${done ? `<small>Recorded by ${esc(o.review.by || "you")} \u00b7 ${esc(ago(o.review.at))}</small>` : ""}${steps ? `<div class="p2f-manual-steps">${steps}</div>` : ""}${owner}</span>${manualOnly ? done ? pill("Acknowledged", "") : `<span class="ui-chip" data-tone="guided">To do</span>` : ""}</li>`;
         }).join("");
-        return `<div data-testid="run-guided">${card(I.guided, "Manual tasks", `<p class="slls-p2f-hint">Do the setup outside this tool, then check it off here. Confirming records your acknowledgement only; it creates no Fabric resources and runs no migration changes.</p>${confirm}${pager("manual", true, "Search manual tasks")}<ul class="p2f-mlist">${items}</ul>${pagerFoot("manual")}`, `<button class="slls-p2f-btn" data-home-go="decide" data-home-queue="needs" data-home-kind="guided_landing" data-testid="run-guided-open">Open in Plan</button>`)}</div>`;
+        return `<div data-testid="run-guided">${card(I.guided, "Manual tasks", `<p class="slls-p2f-hint">Do the setup outside this tool, then check it off here. Confirming records your acknowledgement only; it creates no Fabric resources and runs no migration changes.</p>${confirm}${chips}${pager("manual", true, "Search manual tasks")}<ul class="p2f-mlist">${items || `<li class="p2f-mempty">${K.empty("check", show === "mine" ? "Nothing assigned to you" : show === "done" ? "Nothing done yet" : "Nothing left to do", "Change the filter to see the other tasks.")}</li>`}</ul>${pagerFoot("manual")}`, `<button class="slls-p2f-btn" data-home-go="decide" data-home-queue="needs" data-home-kind="guided_landing" data-testid="run-guided-open">Open in Plan</button>`)}</div>`;
     }
     // Work handed to someone who can run it (FR-30, FR-44): what was asked of this person,
     // and what this person cannot run, by workspace, with who can.
@@ -4843,11 +4957,11 @@ function render({ model, el }) {
         return (mine ? `<div data-testid="run-for-me">${card(I.users, "Asked of you", mine)}</div>` : "")
             + (groups ? card(I.alert, "Needs someone who can write there", `<p class="slls-p2f-hint">Your identity cannot write to these workspaces, so their work is not in what you approve. Ask someone who can: they decide anything still open, then approve and run it under their own identity.</p>${groups}`) : "");
     }
-    function landingReadinessCard() {
+    function landingReadinessCard(withButton = true) {
         const landing = model.get("landing") || {};
         const readyRows = (landing.rows || []).map((r) => `<li><div><b>${esc(r.title)}</b><p>${esc(r.detail || "Waiting for Fabric to report readiness.")}</p>${(r.failed_tables || []).length ? `<p class="slls-p2f-note bad">Check failed tables: ${esc(r.failed_tables.join(", "))}</p>` : ""}${r.error ? `<p class="slls-p2f-note bad">${esc(r.error)}</p>` : ""}<small>Checked ${esc(r.checked_at ? ago(r.checked_at) : "not yet")}</small></div>${pill(label(r.state), READINESS_CLASS[r.state])}</li>`).join("");
         return card(I.sync, "Landing readiness", `<p class="slls-p2f-hint">Created does not mean ready. Mirrors must replicate; Tables shortcuts must be discovered by Fabric.</p><ul class="p2f-landing-list">${readyRows || '<li class="slls-p2f-muted">Nothing has landed yet, or readiness has not been checked.</li>'}</ul>`,
-            `<button class="slls-p2f-btn" data-readiness ${busyAttr()}>${I.refresh}<span>Check readiness</span></button>`);
+            withButton ? `<button class="slls-p2f-btn" data-readiness ${busyAttr()}>${I.refresh}<span>Check readiness</span></button>` : "");
     }
     // ---------------------------------------------------------------- Suggestions from people and AI agents
     const AGENT_NOTE = "An AI agent (Fabric Copilot in this notebook, or a coding agent using Python) can read the inventory and plan and suggest or make changes for your review. Approving and executing stay with you.";
@@ -4903,7 +5017,7 @@ function render({ model, el }) {
         const what = a.mode === "run" ? `Run ${num(a.ops || 0)} change${a.ops === 1 ? "" : "s"}${a.label ? `: ${a.label}` : ""}` : a.label || "A decision";
         const ans = a.answer;
         const state = a.open ? (inbox ? "" : K.chip("Waiting", "warn")) : K.chip(`${label(ASK_DONE[ans && ans.action] || "answered")}${ans && ans.value_label ? `: ${ans.value_label}` : ""}`, ans && ans.action === "withdrawn" ? "" : "good");
-        const open = a.mode === "run" ? `<button class="slls-p2f-btn primary" data-home-go="execute" data-testid="req-open">Open Run</button>` : a.row ? `<button class="slls-p2f-btn primary" data-wl-go="${esc(a.row)}" data-testid="req-open">${inbox ? "Answer" : "Open"}</button>` : "";
+        const open = a.mode === "run" ? `<button class="slls-p2f-btn primary" data-home-go="execute" data-run-tab="approve" data-testid="req-open">Open Run</button>` : a.row ? `<button class="slls-p2f-btn primary" data-wl-go="${esc(a.row)}" data-testid="req-open">${inbox ? "Answer" : "Open"}</button>` : "";
         const acts = inbox ? `${open}<button class="slls-p2f-btn" data-ask-done="${esc(a.id)}" data-testid="req-done" ${busyAttr()}>Mark done</button>` : a.open ? `${open}<button class="slls-p2f-link" data-ask-withdraw="${esc(a.id)}" data-testid="req-withdraw" ${busyAttr()}>Withdraw</button>` : open;
         return `<li class="p2f-req" data-testid="${inbox ? "req-in" : "req-out"}">${ava(who, "sm")}<div class="p2f-req-main"><div class="p2f-req-t"><span class="p2f-req-mode">${esc(ASK_MODE[a.mode] || "Decision")}</span><b>${esc(what)}</b></div><div class="slls-p2f-muted">${inbox ? `From ${esc(a.by)}` : `To ${esc(a.to || "someone")}`} \u00b7 ${esc(ago(a.at))}${a.note ? ` \u00b7 \u201c${esc(a.note)}\u201d` : ""}</div>${!inbox && !a.open && ans && ans.action !== "withdrawn" ? `<div class="slls-p2f-muted" data-testid="req-answer">${esc(answerText(a))} \u00b7 ${esc(ago(ans.at))}</div>` : ""}</div>${state}<div class="p2f-req-acts">${acts}</div></li>`;
     }
@@ -5230,6 +5344,13 @@ function render({ model, el }) {
     s.activeAt = Date.now();
     ["click", "keydown"].forEach((name) => root.addEventListener(name, () => { s.activeAt = Date.now(); }, true));
     root.addEventListener("keydown", (e) => {
+        // Run's stepper is a tab list: arrows, Home and End move between its steps.
+        const rt = e.target && e.target.closest && e.target.closest('[role="tab"][data-run-tab]');
+        if (rt && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
+            const tabs = [...root.querySelectorAll('[role="tab"][data-run-tab]')], i = tabs.indexOf(rt);
+            const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
+            e.preventDefault(); tabs[next].click(); return;
+        }
         if (e.key === "Escape" && s.pickGid) { s.pickGid = null; s.createForm = null; drawDecide(); return; }
         if (e.key === "Escape" && s.qListOpen && e.target.closest && e.target.closest(".p2f-qlist, [data-q-switch]")) { s.qListOpen = false; drawDecide(); const sw = root.querySelector("[data-q-switch]"); if (sw) sw.focus(); return; }
         // Questions in focus mode: 1-9 choose, Enter confirms, J/K move, S later, A ask.
@@ -5790,6 +5911,14 @@ function render({ model, el }) {
         if (myUndo) { undoAnswer(myUndo.dataset.myUndo); K.toast("Answer undone: the decision is open again."); draw(); return; }
         if (event.target.closest("[data-conn-change]")) { s.connFormOpen = !s.connFormOpen; drawConnection(); return; }
         if (event.target.closest("[data-side-toggle]")) { s.side = !s.side; drawDecide(); return; }
+        const runTab = event.target.closest("[data-run-tab]");
+        if (runTab && runTab.dataset.homeGo) s.runTab = runTab.dataset.runTab;
+        else if (runTab) { s.runTab = runTab.dataset.runTab; drawExecute(); const b = root.querySelector(`[data-run-tab="${s.runTab}"][role="tab"]`); if (b && runTab.getAttribute("role") === "tab") b.focus(); return; }
+        const runRes = event.target.closest("[data-run-results]");
+        if (runRes) { dispatch("view", { view: "outcomes", landing: runRes.dataset.runResults }); return; }
+        const manShow = event.target.closest("[data-run-manual-show]");
+        if (manShow) { dispatch("view", { view: "manual", show: manShow.dataset.runManualShow }); return; }
+        if (event.target.closest("[data-run-writers]")) { const g = root.querySelector('[data-testid="run-blocked"]'); if (g && g.scrollIntoView) g.scrollIntoView({ behavior: "smooth", block: "start" }); const b = g && g.querySelector("button"); if (b) b.focus({ preventScroll: true }); return; }
         if (event.target.closest("[data-run-choose]")) { const c = root.querySelector("[data-testid='run-choose']"); if (c) { if (c.scrollIntoView) c.scrollIntoView({ behavior: "smooth", block: "start" }); const f = c.querySelector("input"); if (f) f.focus({ preventScroll: true }); } return; }
         const qOpt = event.target.closest("[data-q-opt]");
         if (qOpt) { const cur = wlCurrent().row; if (cur) { s.qSel = s.qSel || {}; s.qSel[cur.id] = Number(qOpt.dataset.qOpt); drawDecide(); const c = root.querySelector("[data-q-confirm]"); if (c && !c.disabled) c.focus(); } return; }
@@ -5875,7 +6004,7 @@ function render({ model, el }) {
         const askDone = event.target.closest("[data-ask-done]");
         if (askDone) { dispatch("ask_done", { ask_id: askDone.dataset.askDone }); return; }
         if (event.target.closest("[data-run-organize]")) {
-            s.orgOpen = true; openStep("run");
+            s.orgOpen = true; s.runTab = "run"; openStep("run");
             setTimeout(() => { const o = root.querySelector("[data-organize]"); if (o) { if (o.scrollIntoView) o.scrollIntoView({ block: "start", behavior: "smooth" }); const sm = o.querySelector("summary"); if (sm) sm.focus({ preventScroll: true }); } }, 0);
             return;
         }
@@ -7266,6 +7395,23 @@ def _approval_source(row: Dict[str, Any]) -> str:
     return "rules" if source in ("your_rules", "profile_rules") else source
 
 
+# Changes that create something Fabric must still make ready (replicate, discover).
+LANDING_KINDS = ("create_mirror", "create_shortcut")
+
+
+def manual_done(row: Dict[str, Any]) -> bool:
+    """A manual task is done once acknowledged, or once every step is recorded."""
+
+    if (row.get("review") or {}).get("status") == "acknowledged":
+        return True
+    steps = row.get("checklist") or []
+    return (
+        row.get("kind") != "guided_landing"
+        and bool(steps)
+        and all(x.get("done") for x in steps)
+    )
+
+
 # Run order shown as waves: what each change builds, in dependency order.
 RUN_WAVES = (
     ("structure", "Structure"),
@@ -7365,6 +7511,13 @@ def plan_stats(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "outcomes": sum(1 for r in rows if r.get("outcome")),
         # Approved and run changes by wave (Run > Run).
         "waves": _run_waves(rows),
+        # The pre-run check: changes still waiting for a Fabric connection.
+        "needs_connection": sum(
+            1
+            for r in rows
+            if r.get("status") == "needs_decision"
+            and any("connection" in str(b).lower() for b in r.get("blockers") or [])
+        ),
     }
 
 
@@ -7480,20 +7633,30 @@ class MigrationController(
                 if is_ready(r) and _matches_query(r, _OP_SEARCHED, query)
             ]
         if name == "outcomes":
-            return [
+            rows = [
                 r
                 for r in self.rows
                 if r.get("outcome") and _matches_query(r, _OP_SEARCHED, query)
             ]
+            if params.get("landing") == "not_ready":
+                states = self._landing_states()
+                rows = [r for r in rows if self._landing_of(r, states) == "not_ready"]
+            return rows
         if name == "tasks":
             return task_filter(self.rows, params)
         if name == "manual":
-            return [
+            rows = [
                 r
                 for r in self.rows
                 if (r.get("kind") == "guided_landing" or bool(r.get("checklist")))
                 and _matches_query(r, _OP_SEARCHED, query)
             ]
+            show = params.get("show") or ""
+            if show in ("todo", "done"):
+                rows = [r for r in rows if manual_done(r) == (show == "done")]
+            elif show == "mine":
+                rows = [r for r in rows if r.get("assigned_to_me")]
+            return rows
         rows = self._lists[name]
         if name == "assets" and params.get("disposition"):
             rows = [a for a in rows if a.get("disposition") == params["disposition"]]
@@ -7520,6 +7683,26 @@ class MigrationController(
         if name == "tasks":
             by_id = {r["op_id"]: r for r in self.rows}
             page["rows"] = [dict(r, waits=self._waits(r, by_id)) for r in page["rows"]]
+        if name == "outcomes":
+            # The Landing column: created is not ready until Fabric reports it.
+            states = self._landing_states()
+            page["rows"] = [
+                dict(r, landing=self._landing_of(r, states)) for r in page["rows"]
+            ]
+            page["not_ready"] = sum(
+                1
+                for r in self.rows
+                if r.get("outcome") and self._landing_of(r, states) == "not_ready"
+            )
+        if name == "manual":
+            every = [
+                r
+                for r in self.rows
+                if r.get("kind") == "guided_landing" or bool(r.get("checklist"))
+            ]
+            page["todo"] = sum(1 for r in every if not manual_done(r))
+            page["done"] = len(every) - page["todo"]
+            page["mine"] = sum(1 for r in every if r.get("assigned_to_me"))
         if name == "ready":
             from sempy_labs.migration._purview_to_fabric._decision_flow import (
                 decision_source,
@@ -7533,6 +7716,27 @@ class MigrationController(
             page["rows"] = [self._with_comments(r) for r in page["rows"]]
         page["params"] = {k: v for k, v in params.items() if k != "offset"}
         setattr(self.widget, f"view_{name}", page)
+
+    def _landing_states(self) -> Dict[str, Dict[str, Any]]:
+        """The last readiness check of each landing, by its title."""
+
+        return {
+            str(r.get("title")): r
+            for r in (getattr(self.widget, "landing", None) or {}).get("rows") or []
+        }
+
+    @staticmethod
+    def _landing_of(row: Dict[str, Any], states: Dict[str, Dict[str, Any]]) -> Any:
+        """ready, not_ready, unchecked, or None when the change lands nothing."""
+
+        if row.get("kind") not in LANDING_KINDS:
+            return None
+        if row.get("outcome") != contract.APPLIED:
+            return None
+        found = states.get(str(row.get("title")))
+        if found is None:
+            return "unchecked"
+        return "ready" if found.get("state") == "ready" else "not_ready"
 
     def _with_comments(self, row: Dict[str, Any]) -> Dict[str, Any]:
         from sempy_labs.migration._purview_to_fabric._proposals import comment_view
@@ -9435,6 +9639,7 @@ class MigrationController(
             # Another queue starts without the previous queue's facets.
             params = {k: params[k] for k in ("query", "show_hidden") if k in params}
         keys = ("query", "actor", "scope", "wave", "disposition", "proposal_id", "all")
+        keys += ("landing", "show")
         if name == "groups":
             keys = (
                 ("query", "queue", "sort")

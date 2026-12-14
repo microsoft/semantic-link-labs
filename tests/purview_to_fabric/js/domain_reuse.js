@@ -42,7 +42,7 @@ const live = require("./live.js");
     await click(pick);
     await click($('[data-testid="approve-selected"]'));
     out(/including 1 ready (?:operation|change)\(s\) they depend on/.test(status()), "approving it adds the reused domain: " + status().slice(0, 90));
-    await click($("[data-execute]"));
+    await click($('[data-run-tab="run"]')); await click($("[data-execute]"));
     for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) await t.settle();
     out(((t.traits.execution || {}).applied || 0) >= 2 && !((t.traits.execution || {}).blocked || 0), "both ran: " + JSON.stringify(t.traits.execution || {}).slice(0, 80));
   }

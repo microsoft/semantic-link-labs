@@ -159,8 +159,10 @@ const live = require("./live.js");
 
   // Run: approve the exact current Rules subset, without applying it.
   await click($('[data-step="run"]'));
+  await click($('[data-run-tab="tasks"]'));
   const guided = $('[data-testid="run-guided"]');
   out(!!guided && /Manual tasks/.test(guided.textContent) && /acknowledgement only/.test(guided.textContent), "Run lists guided work as manual tasks with acknowledgement-only semantics");
+  await click($('[data-run-tab="approve"]'));
   const ap = $('[data-approve-source="rules"]');
   out(!!ap && !ap.disabled, "Run offers source-scoped rule approval");
   if (ap && !ap.disabled) {

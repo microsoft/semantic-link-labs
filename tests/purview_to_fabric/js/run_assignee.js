@@ -14,7 +14,7 @@ const live = require("./live.js");
   out(!!mine && /asked you to decide what is left, then approve and run 9 operations/.test(mine.textContent) && /4 ready for you/.test(mine.textContent) && /1 still needs your decision/.test(mine.textContent) && /please run these/.test(mine.textContent), "Run leads with what was asked, and the note");
   await click($("[data-ask-approve]"));
   out(/Approved 4 (operation|change)/.test((t.traits.status || {}).message || ""), "Ren approves them as himself: " + ((t.traits.status || {}).message || ""));
-  await click($("[data-execute]"));
+  await click($('[data-run-tab="run"]')); await click($("[data-execute]"));
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) { const b = $("[data-execute]"); await settle(); }
   out(((t.traits.execution || {}).applied || 0) === 4, "and runs them: " + JSON.stringify((t.traits.execution || {}).applied));
   await click($('[data-step="plan"]'));

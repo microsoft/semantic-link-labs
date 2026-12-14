@@ -29,6 +29,7 @@ const live = require("./live.js");
     assert.equal($('[data-auth-mode="key_vault"]').getAttribute("aria-pressed"), "false");
 
     await click($('[data-step="run"]'));
+    await click($('[data-run-tab="tasks"]'));
     const manual = $('[data-testid="run-manual-check"]');
     assert(manual && !manual.disabled, "manual work can be checked off in Run");
     const manualId = manual.dataset.runManual;
@@ -66,6 +67,7 @@ const live = require("./live.js");
     const source = ["rules", "you", "recommendation"].find((key) => sources[key].count);
     assert(source, "there is a ready decision source");
     const shown = sources[source];
+    await click($('[data-run-tab="approve"]'));
     await click($(`[data-approve-source="${source}"]`));
     const approval = t.sent.filter((a) => a.action === "approve").pop();
     assert.equal(approval.source, source);
@@ -73,10 +75,11 @@ const live = require("./live.js");
     assert.equal(approval.count, shown.count);
     assert(!approval.fingerprints, "source approval stays bounded instead of shipping every fingerprint");
     assert(t.traits.plan.stats.approved > 0);
-    await click($("[data-execute]"));
+    await click($('[data-run-tab="run"]')); await click($("[data-execute]"));
     console.log("Checking applied results");
     for (let i = 0; i < 20 && t.traits.execution.running; i++) await t.settle();
     assert(Number($('[data-run-outcome="done"] b').textContent) > 0);
+    await click($('[data-run-tab="results"]'));
     const resultTimes = $$('[data-pane="execute"] table time');
     assert(resultTimes.length && resultTimes.every((e) => !/\d{4}-\d\d-\d\dT/.test(e.textContent)), "Run results use readable local timestamps");
 

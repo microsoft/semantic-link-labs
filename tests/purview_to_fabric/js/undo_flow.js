@@ -12,7 +12,7 @@ const live = require("./live.js");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
   await click($('[data-step="run"]'));
   await click($("[data-approve]"));
-  await click($("[data-execute]"));
+  await click($('[data-run-tab="run"]')); await click($("[data-execute]"));
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) await t.settle();
   await click($('[data-step="history"]'));
   const pick = $("[data-undo-select]");
