@@ -23,6 +23,7 @@ const live = require("./live.js");
   out(!$('[data-testid="wl-answered"]'), "answers by the people asked are activity, not questions");
   out(!$$('[data-testid="wl-assigned-tier"] [data-wl-pick^="dest."]').filter((b) => /^Sales/.test(b.textContent)).length, "the answered decision leaves Assigned to me");
   await click($('[data-step="history"]'));
+  await click($('[data-h-type="requests"]'));
   out(/ren@contoso.com confirmed/.test(text('[data-testid="history-asks"]')) && /Sales/.test(text('[data-testid="history-asks"]')), "History lists who asked whom and the answer, with who gave it: " + text('[data-testid="history-asks"]').trim().slice(0, 160));
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);

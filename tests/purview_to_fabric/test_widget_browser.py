@@ -300,3 +300,11 @@ def test_verify_gates_and_tabs_in_the_real_widget():
         "verify.js",
         P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
     )
+
+
+def test_history_activity_and_applied_changes_in_the_real_widget():
+    # History: Activity (filters, runs, export) and Applied changes (undo).
+    _run(
+        "history.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )

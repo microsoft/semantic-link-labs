@@ -158,7 +158,7 @@ def test_create_tests_chooses_and_never_keeps_the_secret(caplog, capsys):
     assert widget.conn_create["created"]["chosen"] == account["ops"]
     assert "Fabric tested it" in widget.status["message"]
     assert widget.history["connections"][0]["id"] == cid
-    assert any(e["what"] == "connection_created" for e in widget.history["timeline"])
+    assert any(e["kind"] == "connection_created" for e in ctl._lists["activity"])
     assert len(ctl.secret_inbox) == 0
     fabric.created_payloads.clear()  # Fabric itself received it; nothing else may
     assert SECRET not in _everything(ctl, widget, fabric)

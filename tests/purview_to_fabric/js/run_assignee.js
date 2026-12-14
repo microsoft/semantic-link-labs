@@ -20,6 +20,7 @@ const live = require("./live.js");
   await click($('[data-step="plan"]'));
   out(!$('[data-testid="wl-answered"]'), "a finished run is activity, not a question");
   await click($('[data-step="history"]'));
+  await click($('[data-h-type="requests"]'));
   out(/ren@contoso.com/.test(text('[data-testid="history-asks"]')) && /Sales/.test(text('[data-testid="history-asks"]')), "History records the request and who answered it: " + text('[data-testid="history-asks"]').trim().slice(0, 160));
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);

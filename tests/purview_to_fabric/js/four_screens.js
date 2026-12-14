@@ -84,6 +84,7 @@ const live = require("./live.js");
     assert(resultTimes.length && resultTimes.every((e) => !/\d{4}-\d\d-\d\dT/.test(e.textContent)), "Run results use readable local timestamps");
 
     await click($('[data-step="history"]'));
+    await click($('[data-hist-tab="applied"]'));
     console.log("Checking History and undo");
     const one = $("[data-undo-one]");
     assert(one, "a safe applied change offers Undo");
@@ -92,18 +93,12 @@ const live = require("./live.js");
     const undo = t.sent.filter((a) => a.action === "undo_plan").pop();
     assert.deepEqual(undo.task_ids, [task]);
     assert.equal($('[data-testid="undo-execute"]').disabled, true, "planning alone never authorizes undo");
-    const history = t.traits.history;
-    t.apply({ history: { ...history, timeline: [
-      { at: "2026-01-01T10:00:00Z", what: "policy_saved", actor: "Earlier" },
-      { at: "2026-01-02T10:00:00Z", what: "policy_saved", actor: "Latest" },
-      { at: "2026-01-03T10:00:00Z", what: "plan_revised", actor: "Routine" },
-    ] } });
-    await t.settle();
-    assert($('[data-testid="history-timeline"] li').textContent.includes("Latest"));
-    assert($('[data-testid="history-timeline"]').textContent.includes("Policy saved"));
-    assert(!$('[data-testid="history-timeline"]').textContent.includes("Routine"));
-    assert($('[data-testid="history-audit"]').textContent.includes("Routine"), "routine activity stays accessible in audit disclosure");
-    assert.equal($('[data-testid="history-audit"]').open, false);
+    await click($('[data-hist-tab="activity"]'));
+    await click($('[data-h-type="runs"]'));
+    assert($('[data-testid="history-timeline"]').textContent.includes("Run"), "runs have their own filter");
+    assert(!$('[data-testid="history-timeline"]').textContent.includes("Plan revised"), "routine activity is filtered out");
+    await click($('[data-h-type=""]'));
+    assert($('[data-testid="history-timeline"]').textContent.includes("Plan revised"), "routine activity stays in the log");
 
     await click($('[data-step="verify"]'));
   await click($('[data-verify-tab="report"]'));

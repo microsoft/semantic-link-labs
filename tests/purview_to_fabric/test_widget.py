@@ -302,7 +302,10 @@ def test_history_tab_shows_provenance_and_runs_an_approved_undo():
     assert rows[description]["reversed_by"] == f"undo|{description}"
     assert rows[f"undo|{description}"]["provenance"] == "undo"
     assert rows[f"undo|{description}"]["link"] == description
-    assert any("reversed" in (t["what"] or "") for t in widget.history["timeline"])
+    assert any(
+        t["outcome"] == "undone" and t["type"] == "undo"
+        for t in controller._lists["activity"]
+    )
 
     controller.handle({"action": "reassess"})
     assert widget.reassessment["snapshot_id"] and widget.tab == "history"

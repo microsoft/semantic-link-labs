@@ -58,9 +58,10 @@ const live = require("./live.js");
   // History: the connection and its Delete (undo).
   await click($('[data-step="history"]'));
   await settle();
+  out([...doc.querySelectorAll('[data-testid="history-timeline"] b')].some((b) => /Connection created/.test(b.textContent)), "the activity log shows Connection created");
+  await click($('[data-hist-tab="applied"]'));
   out($$('[data-testid="history-connection"]').length === 1 && /Service principal/.test(text('[data-testid="history-connection"]')), "History lists the connection you created: " + text('[data-testid="history-connection"]').slice(0, 120));
   out(!JSON.stringify(t.traits.history || {}).includes(SECRET) && !doc.body.innerHTML.includes(SECRET), "History and the page never show the secret");
-  out([...doc.querySelectorAll('[data-testid="history-timeline"] b')].some((b) => /Connection created/.test(b.textContent)), "the timeline shows Connection created");
   // Delete (undo) asks first, then deletes and puts the accounts back to their earlier decision.
   await click($('[data-testid="history-connection-undo"]'));
   out(!!$('[data-testid="history-connection-undo-confirm"]'), "Delete asks for confirmation first");

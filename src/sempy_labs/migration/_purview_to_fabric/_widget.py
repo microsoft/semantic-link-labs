@@ -31,6 +31,7 @@ from sempy_labs._ui_components import (
 )
 from sempy_labs.migration._purview_to_fabric import _contract as contract
 from sempy_labs.migration._purview_to_fabric import _destinations as destinations
+from sempy_labs.migration._purview_to_fabric import _history_query as history_query
 from sempy_labs.migration._purview_to_fabric import _glance as glance
 from sempy_labs.migration._purview_to_fabric import _queues as queues
 from sempy_labs.migration._purview_to_fabric._policy_ui import PolicyMixin
@@ -97,6 +98,7 @@ VIEWS = (
     "assets",
     "undo",
     "suggestions",
+    "activity",
 )  # Minimum seconds between progress messages of one phase sent to the browser.
 PROGRESS_INTERVAL = 0.5
 
@@ -1622,6 +1624,41 @@ _WIDGET_CSS += r"""
 .slls-p2f .p2f-reports li > svg { width:16px; height:16px; color:var(--ui-text-secondary); flex:none; }
 .slls-p2f .p2f-reports li > span:not(.ui-chip) { flex:1; display:flex; flex-direction:column; }
 .slls-p2f .p2f-reports small { color:var(--ui-text-secondary); }
+/* History (UX v3): filters, day groups and one-line events */
+.slls-p2f .p2f-hfilters { display:flex; flex-direction:column; gap:10px; margin:0 0 12px; }
+.slls-p2f .p2f-hrow { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.slls-p2f .p2f-hrow .slls-p2f-search { flex:1 1 280px; min-width:0; margin:0; }
+.slls-p2f .p2f-hf { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-hf select, .slls-p2f .p2f-hf input { width:auto; min-width:0; max-width:220px; }
+.slls-p2f .p2f-hwhen { margin:0; }
+.slls-p2f .p2f-odot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--ui-text-tertiary); }
+.slls-p2f .p2f-odot[data-tone="done"] { background:var(--ui-success, #2f855a); }
+.slls-p2f .p2f-odot[data-tone="blocked"] { background:var(--ui-c-blocked-bar, #c53030); }
+.slls-p2f .p2f-odot[data-tone="needs"] { background:var(--ui-c-needs-bar, #b7791f); }
+.slls-p2f .p2f-day + .p2f-day { margin-top:6px; }
+.slls-p2f .p2f-dayh { position:sticky; top:0; z-index:1; margin:0; padding:8px 4px; font-size:12px; font-weight:600; letter-spacing:.02em; text-transform:uppercase; color:var(--ui-text-secondary); background:var(--ui-surface, var(--ui-bg)); border-bottom:1px solid var(--ui-border); }
+.slls-p2f .p2f-acts { list-style:none; margin:0; padding:0; }
+.slls-p2f .p2f-act { display:grid; grid-template-columns:28px minmax(0,1fr) minmax(110px,200px) minmax(80px,auto); align-items:center; column-gap:12px; padding:8px 4px; border-bottom:1px solid var(--ui-border); }
+.slls-p2f .p2f-act:last-child { border-bottom:0; }
+.slls-p2f .p2f-act.child { padding-left:36px; background:var(--ui-bg-secondary); }
+.slls-p2f .p2f-act-ic { display:inline-grid; place-items:center; width:28px; height:28px; border-radius:8px; background:var(--ui-bg-secondary); color:var(--ui-text-secondary); }
+.slls-p2f .p2f-act.child .p2f-act-ic { background:transparent; }
+.slls-p2f .p2f-act-ic svg { width:15px; height:15px; }
+.slls-p2f .p2f-act-ic[data-type="runs"], .slls-p2f .p2f-act-ic[data-type="applied"] { color:var(--ui-c-ready-fg, var(--ui-text-secondary)); }
+.slls-p2f .p2f-act-ic[data-type="undo"] { color:var(--ui-c-needs-fg, var(--ui-text-secondary)); }
+.slls-p2f .p2f-act-main { min-width:0; }
+.slls-p2f .p2f-act-h { display:flex; align-items:center; gap:10px; min-width:0; flex-wrap:wrap; }
+.slls-p2f .p2f-act-h b { font-weight:600; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.slls-p2f .p2f-act-main p { margin:2px 0 0; color:var(--ui-text-secondary); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slls-p2f .p2f-act-run { display:inline-flex; align-items:center; gap:4px; min-height:24px; padding:0 8px 0 2px; border:1px solid var(--ui-border); border-radius:999px; background:var(--ui-surface, transparent); color:var(--ui-text); font:inherit; font-size:12.5px; cursor:pointer; }
+.slls-p2f .p2f-act-run:hover { background:var(--ui-bg-secondary); }
+.slls-p2f .p2f-act-run:focus-visible { outline:2px solid var(--ui-focus, var(--ui-accent)); outline-offset:2px; }
+.slls-p2f .p2f-act-meta { display:flex; flex-direction:column; align-items:flex-end; font-size:12.5px; color:var(--ui-text-secondary); min-width:0; text-align:right; }
+.slls-p2f .p2f-act-meta span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:220px; }
+.slls-p2f .p2f-act-oc { display:flex; align-items:center; justify-content:flex-end; gap:8px; white-space:nowrap; }
+.slls-p2f .p2f-act-more { display:flex; align-items:center; gap:12px; justify-content:center; padding:12px 0 0; }
+.slls-p2f .p2f-act-end { text-align:center; margin:12px 0 0; }
+@media (max-width: 900px) { .slls-p2f .p2f-act { grid-template-columns:28px minmax(0,1fr) auto; } .slls-p2f .p2f-act-meta { grid-column:2; grid-row:2; flex-direction:row; gap:8px; align-items:center; justify-content:flex-start; text-align:left; } .slls-p2f .p2f-act-oc { grid-column:3; grid-row:1 / span 2; } }
 """
 
 _WIDGET_JS = r"""
@@ -5310,23 +5347,86 @@ function render({ model, el }) {
             <td>${esc(op.destination_label)}</td><td><span class="slls-p2f-muted">${esc(fmt(op.before))}</span> \u2192 ${esc(fmt(op.after))}</td>
             <td>${esc(op.requires || "No write")}</td><td>${pill(label(op.status === "ready" ? "reversible" : op.status === "noop" ? "nothing to reverse" : op.status), OP_STATUS_CLASS[op.status])} ${approval}${notes}${opControls(op)}${outcome}</td></tr>`;
     }
+    // History (UX v3): Activity (every event, filtered and paged in the notebook) and
+    // Applied changes (the undo workbench), with Reassess in the header.
+    const HIST_TABS = [["activity", "Activity"], ["applied", "Applied changes"]];
+    const ACT_TYPES = [["runs", "Runs", "play"], ["applied", "Changes applied", "check"], ["undo", "Undo", "refresh"], ["policy", "Policy saves", "sliders"], ["decisions", "Decisions", "book"], ["requests", "Requests", "users"], ["connections", "Connections", "link"], ["reads", "Reads and reassess", "scan"], ["other", "Other", "history"]];
+    const ACT_OUTCOMES = [["applied", "Applied", "done"], ["failed", "Failed", "blocked"], ["undone", "Undone", "needs"]];
+    const ACT_WHEN = [["today", "Today"], ["7d", "7 days"], ["30d", "30 days"], ["all", "All"], ["custom", "Custom"]];
+    const histView = () => (s.histTab === "applied" ? "history" : "activity");
+    const historyText = (value) => String(value || "").replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, "a migration item");
+    function dayLabel(at) {
+        const d = new Date(at);
+        if (!at || isNaN(d)) return "Date not recorded";
+        const today = new Date(), y = new Date(); y.setDate(today.getDate() - 1);
+        const text = d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
+        return d.toDateString() === today.toDateString() ? `Today \u00b7 ${text}` : d.toDateString() === y.toDateString() ? `Yesterday \u00b7 ${text}` : text;
+    }
+    const timeOnly = (at) => { const d = new Date(at); return !at || isNaN(d) ? "" : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }); };
+    function histFilters(name) {
+        const v = view(name), p = v.params || {}, act = view("activity");
+        const types = String(p.types || "").split(",").filter(Boolean);
+        const counts = act.counts || {};
+        const typeChips = name !== "activity" ? "" : `<div class="p2f-fchips p2f-htypes" role="group" aria-label="Type" data-testid="act-types"><button class="slls-p2f-chip ${types.length ? "" : "on"}" aria-pressed="${!types.length}" data-h-type="">All types</button>${ACT_TYPES.filter(([k]) => k !== "other" || counts[k] || types.includes(k)).map(([k, l]) => `<button class="slls-p2f-chip ${types.includes(k) ? "on" : ""}" aria-pressed="${types.includes(k)}" data-h-type="${k}" data-testid="act-type-${k}">${esc(l)} <b>${esc(num(counts[k] || 0))}</b></button>`).join("")}</div>`;
+        const whoList = act.who || [];
+        const who = `<label class="p2f-hf"><span>Who</span><select class="slls-p2f-input" data-h-who data-testid="act-who"><option value="">Anyone</option>${whoList.map(([a, n]) => `<option value="${esc(a)}" ${p.who === a ? "selected" : ""}>${esc(a)} (${esc(num(n))})</option>`).join("")}${p.who && !whoList.some(([a]) => a === p.who) ? `<option value="${esc(p.who)}" selected>${esc(p.who)}</option>` : ""}</select></label>`;
+        const when = p.when || "all";
+        const whenSeg = `<div class="p2f-seg p2f-hwhen" role="group" aria-label="When">${ACT_WHEN.map(([k, l]) => `<button type="button" aria-pressed="${when === k}" data-h-when="${k}" data-testid="act-when-${k}">${esc(l)}</button>`).join("")}</div>`;
+        const custom = when !== "custom" ? "" : `<label class="p2f-hf"><span>From</span><input type="date" class="slls-p2f-input" data-h-since value="${esc(p.since || "")}"></label><label class="p2f-hf"><span>To</span><input type="date" class="slls-p2f-input" data-h-until value="${esc(p.until || "")}"></label>`;
+        const oc = name === "activity" ? act.outcomes || {} : null;
+        const outcome = `<div class="p2f-fchips" role="group" aria-label="Outcome">${ACT_OUTCOMES.map(([k, l, tone]) => `<button class="slls-p2f-chip ${p.outcome === k ? "on" : ""}" aria-pressed="${p.outcome === k}" data-h-outcome="${k}" data-testid="act-outcome-${k}"><i class="p2f-odot" data-tone="${tone}" aria-hidden="true"></i>${esc(l)}${oc ? ` <b>${esc(num(oc[k] || 0))}</b>` : ""}</button>`).join("")}</div>`;
+        const any = p.query || types.length || p.who || when !== "all" || p.outcome;
+        const search = `<div class="slls-p2f-search">${I.search}<input class="slls-p2f-input" data-view-search="${name}" placeholder="Search an object, rule or person (press Enter)" aria-label="Search history" value="${esc(p.query || "")}"></div>`;
+        const exp = name === "activity" ? `<button class="slls-p2f-btn" data-act-export data-testid="act-export" ${(act.total || 0) ? "" : "disabled"}>${I.download}<span>Export CSV</span></button>` : "";
+        return `<div class="p2f-hfilters" data-testid="history-filters"><div class="p2f-hrow">${search}${exp}</div>${typeChips}<div class="p2f-hrow">${who}${whenSeg}${custom}${outcome}${any ? `<button class="slls-p2f-link" data-h-clear data-testid="act-clear">Clear filters</button>` : ""}</div></div>`;
+    }
+    function activityHtml() {
+        const v = view("activity");
+        if (v !== s.actLast) {
+            s.actLast = v;
+            if (!v.offset) s.actRows = v.rows || [];
+            else if (v.offset === (s.actRows || []).length) s.actRows = (s.actRows || []).concat(v.rows || []);
+        }
+        const rows = s.actRows || [];
+        if (v.total == null) return `<div aria-busy="true">${K.skeleton(4)}</div>`;
+        if (!rows.length) return v.all_total ? K.empty("search", "Nothing matches these filters", "Try another type, person or time range.") : K.empty("history", "No activity yet", "Runs, decisions, policy saves and Purview reads will appear here.");
+        const p = v.params || {};
+        const open = new Set(String(p.expand || "").split(",").filter(Boolean));
+        const byType = Object.fromEntries(ACT_TYPES.map((x) => [x[0], x]));
+        const tone = { applied: "done", failed: "blocked", undone: "needs" };
+        const days = [];
+        rows.forEach((r) => { const k = String(r.at || "").slice(0, 10); const last = days[days.length - 1]; if (last && last.k === k) last.rows.push(r); else days.push({ k, at: r.at, rows: [r] }); });
+        const row = (r) => {
+            const t = byType[r.type] || byType.other;
+            const tally = r.tally || {};
+            const runSum = [tally.applied ? `${num(tally.applied)} applied` : "", tally.undone ? `${num(tally.undone)} undone` : "", tally.failed ? `${num(tally.failed)} failed` : ""].filter(Boolean).join(", ") || `${num(r.children)} change${r.children === 1 ? "" : "s"}`;
+            const isOpen = open.has(r.id);
+            const toggle = r.run && r.children && !v.flat ? `<button class="p2f-act-run" data-act-run="${esc(r.id)}" aria-expanded="${isOpen}" data-testid="act-run" title="${isOpen ? "Hide" : "Show"} the changes in this run">${CHEV(isOpen)}<span>${esc(runSum)}</span></button>` : "";
+            const detail = toggle ? "" : historyText(r.detail);
+            const oc = r.outcome ? `<span class="ui-chip" data-tone="${tone[r.outcome]}">${esc(label(r.outcome))}</span>` : "";
+            const undo = r.undoable ? `<button class="slls-p2f-link" data-undo-one="${esc(r.task_id)}" ${busyAttr()}>Undo\u2026</button>` : "";
+            return `<li class="p2f-act${r.child ? " child" : ""}" data-type="${esc(r.type)}" data-testid="act-row"><span class="p2f-act-ic" data-type="${esc(r.type)}" aria-hidden="true">${I[t[2]] || I.history}</span><div class="p2f-act-main"><div class="p2f-act-h"><b>${esc(historyText(r.title))}</b>${toggle}</div>${detail ? `<p>${esc(detail)}</p>` : ""}</div><span class="p2f-act-meta"><span>${esc(r.actor || "Not recorded")}</span><time datetime="${esc(r.at || "")}" title="${esc(r.at || "")}">${esc(timeOnly(r.at))}</time></span><span class="p2f-act-oc">${oc}${undo}</span></li>`;
+        };
+        const more = rows.length < (v.total || 0) ? `<div class="p2f-act-more"><button class="slls-p2f-btn" data-act-more data-testid="act-more" ${busyAttr()}>Load older</button><span class="slls-p2f-muted">${esc(num(rows.length))} of ${esc(num(v.total))}</span></div>` : `<p class="slls-p2f-muted p2f-act-end">${esc(num(v.total))} event${v.total === 1 ? "" : "s"}${v.flat ? "" : " \u00b7 runs show their changes when opened"}</p>`;
+        return `<div data-testid="history-timeline" class="p2f-acts-wrap">${days.map((d) => `<section class="p2f-day"><h4 class="p2f-dayh">${esc(dayLabel(d.at))}</h4><ol class="p2f-acts">${d.rows.map(row).join("")}</ol></section>`).join("")}</div>${more}`;
+    }
     function drawHistory() {
         const box = pane("history");
         if (!connected()) { box.innerHTML = `<div class="slls-p2f-empty">Connect to a Purview account first.</div>`; return; }
         s.undoSelect = s.undoSelect || {};
+        s.histTab = s.histTab || "activity";
         const h = model.get("history") || {};
         const reading = h.operations_total == null;
         const ra = model.get("reassessment") || {};
         const u = model.get("undo") || {};
-        const running = !!model.get("busy");
         const list = (title, items) => (items || []).length ? `<div class="slls-p2f-note">${esc(title)}: ${esc(items.slice(0, 12).join(", "))}${items.length > 12 ? ` and ${items.length - 12} more` : ""}</div>` : "";
         const titled = (ids) => (ids || []).map((id) => (ra.titles || {})[id] || "A source item");
         const raBody = ra.snapshot_id ? statCards([["Proposed changes", (ra.proposed_changes || []).length], ["New work", (ra.new_work || []).length], ["Superseding", (ra.superseding || []).length], ["Changed in Fabric", (ra.drifted || []).length], ["Source removed", (ra.source_removed || []).length], ["Capability changes", (ra.capability_changes || []).length]]) +
             `<p class="slls-p2f-hint">${esc(ra.message)}</p>` + list("New in Purview", (ra.source || {}).new) + list("Changed in Purview", (ra.source || {}).changed) + list("No longer in Purview (kept in Fabric)", (ra.source || {}).removed) +
             list("Proposed for review", titled(ra.proposed_changes)) + list("Changed in Fabric after the migration (kept)", titled(ra.drifted)) + list("Applied, but no longer planned from the source (kept)", titled(ra.source_removed)) +
             (ra.capability_changes || []).map((c) => `<div class="slls-p2f-note warn">${esc(c.capability)}: ${esc(fmt(c.previous))} \u2192 ${esc(fmt(c.current))}. ${esc(c.note)}</div>`).join("") : "";
-        const reassessCard = card(I.sync, "Reassess", `<p class="slls-p2f-hint">Reads Purview and Fabric again. New or changed metadata becomes new work to review; edits made in Fabric are reported, never overwritten.</p>` + raBody,
-            `<button class="slls-p2f-btn" data-reassess ${busyAttr()}>${I.sync}<span>Reassess</span></button>`);
+        const reassessBtn = `<button class="slls-p2f-btn" data-reassess data-testid="reassess" title="Read Purview and Fabric again. New or changed metadata becomes new work; edits made in Fabric are reported, never overwritten." ${busyAttr()}>${I.sync}<span>Reassess</span></button>`;
+        const raCard = ra.snapshot_id ? `<div data-testid="history-reassess">${card(I.sync, "Last reassess", raBody)}</div>` : "";
         const selected = Object.keys(s.undoSelect).filter((k) => s.undoSelect[k]);
         const rows = viewRows("history").map((o) => {
             const [provText, provClass] = PROVENANCE[o.provenance] || [o.provenance, ""];
@@ -5336,7 +5436,7 @@ function render({ model, el }) {
                 <td>${o.status === "reversed" ? `<span data-testid="history-undone">${pill("Undone", "warn")}</span><div class="slls-p2f-muted">Undo restored the prior value.</div>` : `${pill(label(o.status), OUTCOME_CLASS[o.status])}<div class="slls-p2f-muted">${esc(o.detail)}</div>`}</td><td><span>${esc(o.actor)}</span><div class="slls-p2f-muted">${timeTag(o.at)}</div></td><td>${o.undoable ? `<button class="slls-p2f-btn" data-undo-one="${esc(o.task_id)}" ${busyAttr()}>Undo\u2026</button>` : ""}</td></tr>`;
         });
         const opsCard = card(I.history, "Applied changes", `<p class="slls-p2f-hint">Each change with who made it, the prior value and the result. Tick changes to plan their undo.</p>` +
-            (reading ? `<p class="slls-p2f-hint">Reading applied changes\u2026</p>${K.skeleton(3)}` : (h.operations_total ? pager("history", true, "Search history") : "") + `<div class="p2f-history-changes">${table(["", "Change", "Result", "Who and when", ""], rows, h.operations_total ? "No changes match the search." : "Nothing has run yet.")}</div>${pagerFoot("history")}`),
+            (reading ? `<p class="slls-p2f-hint">Reading applied changes\u2026</p>${K.skeleton(3)}` : (h.operations_total ? histFilters("history") + pager("history", false) : "") + `<div class="p2f-history-changes">${table(["", "Change", "Result", "Who and when", ""], rows, h.operations_total ? "No changes match these filters." : "Nothing has run yet.")}</div>${pagerFoot("history")}`),
             `<button class="slls-p2f-btn" data-undo-plan data-testid="undo-plan" ${selected.length ? busyAttr() : "disabled"}>${I.refresh}<span>Plan undo of ${esc(selected.length)} selected</span></button>`);
         const counts = u.counts || {};
         const undoCard = u.plan_id ? card(I.alert, "Undo plan",
@@ -5347,30 +5447,22 @@ function render({ model, el }) {
             `<div class="slls-p2f-toolbar"><button class="slls-p2f-btn" data-undo-approve data-testid="undo-approve" ${u.reversible ? busyAttr() : "disabled"}>${I.check}<span>Approve ${esc(num(u.reversible))} reversal(s)</span></button>` +
             `<button class="slls-p2f-btn primary" data-undo-execute data-testid="undo-execute" ${u.approved ? busyAttr() : "disabled"}>${I.play}<span>Run the approved undo</span></button></div>`,
             `<span class="slls-p2f-muted">Undo plan revision ${esc(u.revision)}</span>`) : "";
-        const tl = [...(h.timeline || [])].sort((a,b) => String(b.at || "").localeCompare(String(a.at || "")));
-        const historyText = (value) => String(value || "").replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, "a migration item");
-        const eventTitle = (what) => /policy.*(adopt|sav|updat)/i.test(what) ? "Policy saved" : /policy.*clear/i.test(what) ? "Policy removed" : what === "execution" ? "Migration run recorded" : what === "undo_execution" ? "Undo run recorded" : what === "connection_created" ? "Connection created" : what === "connection_deleted" ? "Connection deleted" : historyText(label(what));
-        const isHighlight = (x) => /^(policy_saved|policy_cleared|execution|undo_execution|connection_created|connection_deleted)$/.test(x.what || "") || /: (applied|failed|blocked|uncertain|pending)$/.test(x.what || "");
-        const renderEvents = (events, testid) => events.length ? `<ol class="p2f-tl" data-testid="${testid}">${events.map((x) => {
-            const title = eventTitle(x.what || "Migration activity");
-            const result = /: (applied|failed|blocked|uncertain|pending)$/.exec(x.what || "");
-            const applied = viewRows("history").find((o) => o.undoable && o.at === x.at && (x.what || "").startsWith(o.title || "\u0000"));
-            const fallback = x.what === "execution" || x.what === "undo_execution" ? "Run recorded. Review the individual change results below; this event does not include a result count." : x.what === "policy_saved" ? "Policy saved. Nothing applied to Fabric." : x.what === "plan_approved" ? "Approval recorded. This event did not run any changes." : x.what === "plan_revised" ? "The saved plan was revised. This event did not apply changes to Fabric." : "Activity recorded in the migration audit; no further result details were recorded.";
-            return `<li><span class="p2f-tl-dot" aria-hidden="true"></span><article class="p2f-history-event"><header><b>${esc(title)}</b>${result ? pill(label(result[1]), OUTCOME_CLASS[result[1]]) : /Policy saved/.test(title) ? pill("Saved", "good") : x.what === "connection_created" ? pill("Tested", "good") : ""}</header><p>${esc(historyText(x.detail || fallback))}</p><footer><span>${esc(x.actor || "Not recorded")}</span><time datetime="${esc(x.at || "")}" title="${esc(x.at)}">${esc(ago(x.at))}</time>${applied ? `<button class="slls-p2f-link" data-undo-one="${esc(applied.task_id)}" ${busyAttr()}>Undo this change\u2026</button>` : ""}</footer></article></li>`;
-        }).join("")}</ol>` : reading ? K.skeleton(3) : `<div class="slls-p2f-muted">No activity yet. Runs and saved policy changes will appear here.</div>`;
-        const timeline = renderEvents(tl.filter(isHighlight), "history-timeline");
-        const routine = tl.filter((x) => !isHighlight(x));
-        const audit = routine.length ? `<details class="p2f-more p2f-audit-details" data-testid="history-audit"><summary>Other audit activity \u00b7 ${esc(num(routine.length))} events</summary><p class="slls-p2f-hint">Connection checks, reads, plan revisions and approvals from this history. Run results and policy saves are shown above.</p>${renderEvents(routine, "history-audit-timeline")}</details>` : "";
+        const types = String((view("activity").params || {}).types || "").split(",").filter(Boolean);
         const snapList = model.get("snapshots") || [];
         const snaps = snapList.map((x, i) => `<tr><td><span title="${esc(`ID ${x.snapshot_id}`)}">Read ${esc(num(snapList.length - i))}</span></td><td>${timeTag(x.started_at)}</td><td>${pill(label(x.status), x.status === "complete" ? "good" : "warn")}</td><td>${esc(x.actor)}</td><td class="num">${esc(x.objects)}</td></tr>`);
+        const readsCard = types.includes("reads") ? card(I.scan, "Purview reads", table(["Read", "Started", "Status", "Actor", "Objects"], snaps, "No reads yet.")) : "";
         const asks = (h.asks || []).map((a) => `<tr><td>${esc(a.label || "")}</td><td>${esc(a.by)} \u2192 ${esc(a.to)}<div class="slls-p2f-muted">${esc(a.mode === "review" ? `review: ${a.value_label || ""}` : a.mode === "run" ? "approve and run" : "decide")}</div></td><td>${a.answer ? `${esc(a.answer.by)} ${esc(ASK_DONE[a.answer.action] || a.answer.action)}${a.answer.value_label ? `: ${esc(a.answer.value_label)}` : ""}<div class="slls-p2f-muted">${timeTag(a.answer.at)}</div>` : pill("waiting", "warn")}</td><td>${timeTag(a.at)}</td></tr>`);
+        const asksCard = asks.length && types.includes("requests") ? `<div data-testid="history-asks">${card(I.users, "Requests to decide, review or run", `<p class="slls-p2f-hint">Who asked whom, and who answered. Answers are recorded under the person's own name.</p>` + table(["Decision", "Asked", "Answer", "Asked at"], asks, ""))}</div>` : "";
         const made = h.connections || [];
         const connRows = made.map((r) => `<tr data-testid="history-connection"><td><strong>${esc(r.name)}</strong><div class="slls-p2f-muted">${esc([r.type, r.network, r.credential].filter(Boolean).join(" \u00b7 "))}</div></td><td>${r.for ? esc(r.for) : '<span class="slls-p2f-muted">Not chosen for a change</span>'}${r.chosen ? `<div class="slls-p2f-muted">Chosen for ${esc(num(r.chosen))} decision${r.chosen === 1 ? "" : "s"}</div>` : ""}</td><td><span>${esc(r.actor || "Not recorded")}</span><div class="slls-p2f-muted">${timeTag(r.created_at)}</div></td><td>${r.deleted_at ? `<span data-testid="history-connection-deleted">${pill("Deleted", "warn")}</span>` : s.connUndoArm === r.id ? `<div class="p2f-cc-arm"><span class="slls-p2f-muted">Decisions that chose it go back to what they were.</span><button class="slls-p2f-btn primary" data-conn-undo="${esc(r.id)}" ${busyAttr()} data-testid="history-connection-undo-confirm">Delete from Fabric</button></div>` : `<button class="slls-p2f-btn" data-conn-undo="${esc(r.id)}" ${busyAttr()} data-testid="history-connection-undo">Delete\u2026</button>`}</td></tr>`);
         const connCard = made.length ? `<div data-testid="history-connections">${card(I.link, "Connections you created", `<p class="slls-p2f-hint">Created from this notebook; only these can be deleted here, and only while no decision or applied change uses them. Others who run the plan need access to them. <a href="https://app.fabric.microsoft.com/groups/me/gateways" target="_blank" rel="noopener">Manage users</a></p>` + table(["Connection", "Used for", "Who and when", ""], connRows, ""))}</div>` : "";
-        const asksCard = asks.length ? `<div data-testid="history-asks">${card(I.users, "Requests to decide or review", `<p class="slls-p2f-hint">Who asked whom to make a decision, and who answered it. Answers are recorded under the person's own name.</p>` + table(["Decision", "Asked", "Answer", "Asked at"], asks, ""))}</div>` : "";
-        box.innerHTML = pageHead("History", "Who changed what, when it happened, and the result. Newest first.") + automaticPlanNotice(model.get("home") || {}) + undoCard +
-            card(I.history, "Runs and policy saves", timeline + audit) + opsCard + connCard + asksCard + reassessCard +
-            card(I.history, "Purview reads", table(["Read", "Started", "Status", "Actor", "Objects"], snaps, "No reads yet."));
+        const tabCount = { activity: view("activity").all_total, applied: h.operations_total };
+        const tabs = `<div class="p2f-seg p2f-vtabs" role="tablist" aria-label="History">${HIST_TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${s.histTab === k}" tabindex="${s.histTab === k ? 0 : -1}" data-hist-tab="${k}" data-testid="hist-tab-${k}">${esc(t)}${tabCount[k] != null ? ` <b>${esc(num(tabCount[k]))}</b>` : ""}</button>`).join("")}</div>`;
+        const body = s.histTab === "applied" ? undoCard + opsCard + connCard
+            : card(I.history, "Activity", histFilters("activity") + activityHtml()) + raCard + asksCard + readsCard;
+        const focusTab = document.activeElement && box.contains(document.activeElement) && document.activeElement.getAttribute("data-hist-tab");
+        box.innerHTML = pageHead("History", "Who changed what, when it happened, and the result. Newest first.", reassessBtn) + automaticPlanNotice(model.get("home") || {}) + tabs + `<div role="tabpanel" data-testid="hist-panel-${s.histTab}">${body}</div>`;
+        if (focusTab) { const b = box.querySelector(`[role="tab"][data-hist-tab="${focusTab}"]`); if (b) b.focus({ preventScroll: true }); }
     }
     // data-state on [data-testid=status]: pending (sent), busy (running), done or error
     // (the notebook finished request data-seq; data-done-seq is the last one finished).
@@ -5472,9 +5564,9 @@ function render({ model, el }) {
     ["click", "keydown"].forEach((name) => root.addEventListener(name, () => { s.activeAt = Date.now(); }, true));
     root.addEventListener("keydown", (e) => {
         // Run's stepper and Verify's tabs are tab lists: arrows, Home and End move between them.
-        const rt = e.target && e.target.closest && e.target.closest('[role="tab"][data-run-tab], [role="tab"][data-verify-tab]');
+        const rt = e.target && e.target.closest && e.target.closest('[role="tab"][data-run-tab], [role="tab"][data-verify-tab], [role="tab"][data-hist-tab]');
         if (rt && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
-            const attr = rt.hasAttribute("data-run-tab") ? "data-run-tab" : "data-verify-tab";
+            const attr = ["data-run-tab", "data-verify-tab", "data-hist-tab"].find((a) => rt.hasAttribute(a));
             const tabs = [...root.querySelectorAll(`[role="tab"][${attr}]`)], i = tabs.indexOf(rt);
             const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
             const key = tabs[next].getAttribute(attr);
@@ -6044,6 +6136,30 @@ function render({ model, el }) {
         if (myUndo) { undoAnswer(myUndo.dataset.myUndo); K.toast("Answer undone: the decision is open again."); draw(); return; }
         if (event.target.closest("[data-conn-change]")) { s.connFormOpen = !s.connFormOpen; drawConnection(); return; }
         if (event.target.closest("[data-side-toggle]")) { s.side = !s.side; drawDecide(); return; }
+        const hTab = event.target.closest("[data-hist-tab]");
+        if (hTab) { s.histTab = hTab.dataset.histTab; drawHistory(); const b = root.querySelector(`[role="tab"][data-hist-tab="${s.histTab}"]`); if (b) b.focus(); return; }
+        const hType = event.target.closest("[data-h-type]");
+        if (hType) {
+            const cur = String((view("activity").params || {}).types || "").split(",").filter(Boolean);
+            const k = hType.dataset.hType;
+            const next = !k ? [] : cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k];
+            dispatch("view", { view: "activity", types: next.join(","), expand: "" }); return;
+        }
+        const hWhen = event.target.closest("[data-h-when]");
+        if (hWhen) { dispatch("view", { view: histView(), when: hWhen.dataset.hWhen, ...(hWhen.dataset.hWhen === "custom" ? {} : { since: "", until: "" }) }); return; }
+        const hOut = event.target.closest("[data-h-outcome]");
+        if (hOut) { const cur = (view(histView()).params || {}).outcome; dispatch("view", { view: histView(), outcome: cur === hOut.dataset.hOutcome ? "" : hOut.dataset.hOutcome }); return; }
+        if (event.target.closest("[data-h-clear]")) { dispatch("view", { view: histView(), query: "", types: "", who: "", when: "", since: "", until: "", outcome: "", expand: "" }); return; }
+        const actRun = event.target.closest("[data-act-run]");
+        if (actRun) {
+            const open = new Set(String((view("activity").params || {}).expand || "").split(",").filter(Boolean));
+            if (open.has(actRun.dataset.actRun)) open.delete(actRun.dataset.actRun); else open.add(actRun.dataset.actRun);
+            s.actFocus = actRun.dataset.actRun;
+            dispatch("view", { view: "activity", expand: [...open].join(",") }); return;
+        }
+        if (event.target.closest("[data-act-more]")) { dispatch("view", { view: "activity", offset: (s.actRows || []).length }); return; }
+        if (event.target.closest("[data-act-export]")) { dispatch("history_export"); return; }
+        if (event.target.closest("[data-undo-one]") && s.tab === "history") s.histTab = "applied";
         const runTab = event.target.closest("[data-run-tab]");
         const vTab = event.target.closest("[data-verify-tab]");
         if (vTab && !vTab.dataset.homeGo) {
@@ -6746,6 +6862,8 @@ function render({ model, el }) {
         if (event.target.matches("[data-pick-search]")) { pickRequest({ state: { query: event.target.value.trim() } }); return; }
         if (event.target.matches("[data-accept-confirm]")) { s.acceptConfirm = event.target.checked; drawDecide(); return; }
         if (event.target.matches("select[data-create]")) { s.createForm = s.createForm || {}; s.createForm[event.target.dataset.create] = event.target.value; return; }
+        if (event.target.matches("[data-h-who]")) { dispatch("view", { view: histView(), who: event.target.value }); return; }
+        if (event.target.matches("[data-h-since], [data-h-until]")) { dispatch("view", { view: histView(), when: "custom", [event.target.matches("[data-h-since]") ? "since" : "until"]: event.target.value }); return; }
         if (event.target.matches("[data-view-search]")) { dispatch("view", { view: event.target.dataset.viewSearch, query: event.target.value.trim() }); return; }
         if (event.target.matches("[data-decide-search]")) { s.pick = {}; s.allSel = null; dispatch("view", { view: "groups", query: event.target.value.trim() }); return; }
         if (event.target.matches("[data-facet]")) { s.pick = {}; s.allSel = null; dispatch("view", { view: "groups", [event.target.dataset.facet]: event.target.value }); return; }
@@ -7195,7 +7313,7 @@ def _op_decided_by(op: Dict[str, Any]) -> Optional[str]:
 
 
 def _history(state: contract.MigrationState, undoable: List[str]) -> Dict[str, Any]:
-    """Timeline and per-operation provenance (AC-13.1, AC-13.2)."""
+    """Per-operation provenance (AC-13.1, AC-13.2)."""
 
     tasks = state.records("tasks")
     titles = {t["task_id"]: t.get("title") or t["task_id"] for t in tasks}
@@ -7203,34 +7321,6 @@ def _history(state: contract.MigrationState, undoable: List[str]) -> Dict[str, A
         t["supersedes"]: t["task_id"] for t in tasks if t.get("supersedes")
     }
     operations = []
-    timeline = [
-        {
-            "at": e.get("at"),
-            "what": e.get("kind"),
-            "actor": _actor_label(e),
-            "detail": (e.get("properties") or {}).get("summary"),
-        }
-        for e in state.records("events")
-    ]
-    for decision in state.records("decisions"):
-        if decision.get("choice") != "policy":
-            continue
-        provenance = decision.get("provenance") or {}
-        value = (decision.get("destination") or {}).get("value")
-        ref = (value or {}).get("profile") or {}
-        timeline.append(
-            {
-                "at": provenance.get("decided_at"),
-                "what": "policy_saved",
-                "actor": provenance.get("actor"),
-                "detail": (
-                    f"{ref.get('name') or ref.get('id') or 'Your rules'} "
-                    f"{ref.get('version') or ''}. Policy saved; nothing applied."
-                    if value
-                    else "Stopped using policy rules; nothing applied."
-                ).strip(),
-            }
-        )
     for task in tasks:
         outcomes = task.get("outcomes") or []
         applied = next(
@@ -7269,23 +7359,9 @@ def _history(state: contract.MigrationState, undoable: List[str]) -> Dict[str, A
                 and task.get("status") == contract.APPLIED,
             }
         )
-        for outcome in outcomes:
-            if outcome.get("detail") == "Dispatching.":
-                continue
-            timeline.append(
-                {
-                    "at": outcome.get("at"),
-                    "what": f"{task.get('title') or task['task_id']}: {outcome.get('status')}",
-                    "actor": outcome.get("actor"),
-                    "detail": plain_detail(outcome.get("detail")),
-                }
-            )
-    timeline.sort(key=lambda r: r.get("at") or "", reverse=True)
     operations.sort(key=lambda r: r.get("at") or "", reverse=True)
-    return {
-        "operations": operations,
-        "timeline": timeline[:300],
-    }
+    # The Activity log is its own paged view (see _history_query).
+    return {"operations": operations}
 
 
 # ---------------------------------------------------------------------------
@@ -7867,6 +7943,13 @@ class MigrationController(
             return rows
         if name == "tasks":
             return task_filter(self.rows, params)
+        if name == "activity":
+            rows, self._activity_facets = history_query.query_activity(
+                self._lists.get("activity") or [], params
+            )
+            return rows
+        if name == "history":
+            return history_query.filter_changes(self._lists["history"], params)
         if name == "manual":
             rows = [
                 r
@@ -7917,6 +8000,9 @@ class MigrationController(
                 for r in self.rows
                 if r.get("outcome") and self._landing_of(r, states) == "not_ready"
             )
+        if name == "activity":
+            page.update(getattr(self, "_activity_facets", None) or {})
+            page["all_total"] = len(self._lists.get("activity") or [])
         if name == "manual":
             every = [
                 r
@@ -9863,6 +9949,8 @@ class MigrationController(
             params = {k: params[k] for k in ("query", "show_hidden") if k in params}
         keys = ("query", "actor", "scope", "wave", "disposition", "proposal_id", "all")
         keys += ("landing", "show", "open")
+        # History: the Activity and Applied changes filters.
+        keys += ("types", "who", "when", "since", "until", "outcome", "expand")
         if name == "groups":
             keys = (
                 ("query", "queue", "sort")
@@ -10142,6 +10230,7 @@ class MigrationController(
             "execute_wave": self.execute_wave,
             "readiness": self.readiness,
             "continuity": self.continuity,
+            "history_export": self.history_export,
             "closeout": self.closeout,
             "closeout_accept": self.closeout_accept,
             "closeout_export": self.closeout_export,
@@ -10721,10 +10810,27 @@ class MigrationController(
         history["operations_total"] = len(self._lists["history"])
         history["asks"] = self._history_asks()
         history["connections"] = self.connection_receipts()
+        # Activity: every event, filtered and paged here (the timeline is not sent).
+        self._lists["activity"] = history_query.activity_events(
+            session.state, _actor_label, undoable
+        )
+        history["activity_total"] = len(self._lists["activity"])
         self.widget.history = history
         # The page shown is rebuilt from the new list, so an execution or an undo
         # shows at once (it lagged one step behind when views were published first).
         self._publish_view("history")
+        self._publish_view("activity")
+
+    def history_export(self, data: Dict[str, Any]) -> None:
+        """Export CSV: every Activity row matching the current filter."""
+
+        if "activity" not in self._lists:
+            self._publish_history()
+        rows = history_query.matching(
+            self._lists.get("activity") or [], self._view_params["activity"]
+        )
+        self._send_csv(history_query.to_csv(rows), "purview-to-fabric-history.csv")
+        self._status(f"Exported {len(rows):,} history event(s) as CSV.", "success")
 
     def _history_asks(self) -> List[Dict[str, Any]]:
         """Who asked whom to decide what, and who answered (latest 50)."""

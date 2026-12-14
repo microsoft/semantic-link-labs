@@ -1527,6 +1527,58 @@ class PurviewToFabricSession:
         )
         return proposals.comment_view(record)
 
+    def history(
+        self,
+        query: str = "",
+        types: Optional[List[str]] = None,
+        who: str = "",
+        when: str = "all",
+        since: Optional[str] = None,
+        until: Optional[str] = None,
+        outcome: str = "",
+        offset: int = 0,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """One page of the History activity log, filtered on the notebook side.
+
+        ``types`` are any of runs, applied, undo, policy, decisions, requests,
+        connections, reads and other; ``when`` is today, 7d, 30d, all or custom (with
+        ``since``/``until`` dates, YYYY-MM-DD); ``outcome`` is applied, failed or
+        undone. Changes are listed on their own (``in_run`` names their run). The
+        result holds ``rows``, ``total``, ``offset`` and the facet ``counts`` (per
+        type), ``who`` and ``outcomes``.
+        """
+
+        from sempy_labs.migration._purview_to_fabric import _history_query as hq
+        from sempy_labs.migration._purview_to_fabric._widget import _actor_label
+
+        state = self._session._require_connected()
+        undoable = [t["task_id"] for t in self._session.undo_candidates()]
+        params = {
+            "query": query,
+            "types": ",".join(types or []),
+            "who": who,
+            "when": when,
+            "since": since or "",
+            "until": until or "",
+            "outcome": outcome,
+        }
+        events = hq.activity_events(state, _actor_label, undoable)
+        _, facets = hq.query_activity(events, params)
+        rows = hq.matching(events, params)
+        offset = max(0, int(offset or 0))
+        limit = max(1, min(int(limit or 50), 500))
+        end = offset + limit
+        return {
+            "rows": rows[offset:end],
+            "total": len(rows),
+            "offset": offset,
+            "limit": limit,
+            "counts": facets["counts"],
+            "who": [{"actor": a, "events": n} for a, n in facets["who"]],
+            "outcomes": facets["outcomes"],
+        }
+
     # -- read models -----------------------------------------------------------------------
     def read_models(self, plan: bool = True) -> Dict[str, List[Dict[str, Any]]]:
         """The rows of the derived read-model tables (see :data:`READ_MODELS`)."""

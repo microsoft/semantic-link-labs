@@ -160,7 +160,7 @@ def test_direct_changes_are_recorded_with_the_agents_provenance():
     assert via["wave"] == {"via": "agent", "agent": "Test Agent", "model": "model-1"}
     _connect(controller)
     timeline = [
-        t for t in widget.history["timeline"] if t["what"] == "changes_recorded"
+        t for t in controller._lists["activity"] if t["kind"] == "changes_recorded"
     ]
     assert timeline and timeline[0]["actor"] == "adi@contoso.com via Test Agent"
 

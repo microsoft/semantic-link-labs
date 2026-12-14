@@ -30,6 +30,7 @@ const live = require("./live.js");
 
   // 2. An undo run shows its own result.
   await click($('[data-step="history"]'));
+  await click($('[data-hist-tab="applied"]'));
   await click($("[data-undo-select]"));
   await click($('[data-testid="undo-plan"]'));
   await click($('[data-testid="undo-approve"]'));
