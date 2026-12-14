@@ -1607,6 +1607,7 @@ class MigrationSession:
             operations = self.saved_operations(plan=latest)
         except plan_storage.PlanStorageError:
             return rejected("rows_unreadable")
+        self._saved_checked = (latest["plan_id"], operations)
         if restore:
             try:
                 self._restore_policy(state, operations)
@@ -1694,13 +1695,82 @@ class MigrationSession:
     ) -> Dict[str, Any]:
         """The saved plan when it is current, else a plan built from the reads made
         while checking it (moments ago: Fabric did not change) and from the policy's
-        decisions over it."""
+        decisions over it. Pending approvals from any actor prevent an automatic
+        rebuild; an explicit refresh is required. Automatic revisions retain a
+        bounded change summary for Overview and History."""
 
         plan = self.saved_plan(hold=True)
         if plan is not None:
             return plan
+        latest = self.latest_plan()
+        checked = getattr(self, "_saved_checked", None)
+        previous = (
+            checked[1]
+            if latest and checked and checked[0] == latest["plan_id"]
+            else self.saved_operations(plan=latest) if latest else []
+        )
+        approvals = {}
+        for approval in sorted(
+            self.state.records("approvals"), key=lambda a: a.get("approved_at") or ""
+        ):
+            for op_id, fingerprint in approval["operations"].items():
+                key = (approval.get("actor"), op_id)
+                if approval.get("revoked"):
+                    approvals.pop(key, None)
+                else:
+                    approvals[key] = fingerprint
+        pending = {
+            (op["op_id"], op["fingerprint"])
+            for op in previous
+            if (self.state.get("tasks", op["op_id"]) or {}).get("status")
+            != contract.APPLIED
+        }
+        if any((op_id, fp) in pending for (_, op_id), fp in approvals.items()):
+            raise MigrationBlockedError(
+                "The saved plan has approved work. It was not updated automatically. "
+                "Review it and use Refresh plan explicitly; changed work will need "
+                "approval again. Nothing has been written to Fabric."
+            )
+        reason = self.saved_plan_rejected
         with self._reusing_reads():
-            return self.plan(progress=progress)
+            plan = self.plan(progress=progress)
+        if latest and plan["plan_id"] != latest["plan_id"]:
+            before = {op["op_id"]: op for op in previous}
+            after = {op["op_id"]: op for op in plan["operations"]}
+            changed = [
+                op_id
+                for op_id in sorted(before.keys() | after.keys())
+                if op_id not in before
+                or op_id not in after
+                or plan_storage.op_hash(before[op_id])
+                != plan_storage.op_hash(after[op_id])
+            ]
+            update = {
+                "from_revision": latest["revision"],
+                "revision": plan["revision"],
+                "reason": reason,
+                "changed": len(changed),
+                "before": len(previous),
+                "after": len(after),
+                "items": [
+                    {
+                        "title": (after.get(key) or before[key]).get("title", "Change"),
+                        "change": (
+                            "Added"
+                            if key not in before
+                            else "Removed" if key not in after else "Updated"
+                        ),
+                        "before": (before.get(key) or {}).get("status", "not planned"),
+                        "after": (after.get(key) or {}).get("status", "not planned"),
+                    }
+                    for key in changed[:20]
+                ],
+            }
+            self.state.update("plans", plan["plan_id"], automatic_update=update)
+            plan["automatic_update"] = update
+            if not self._try_save("The automatic plan update summary"):
+                raise MigrationBlockedError(self.persistence_error)
+        return plan
 
     def _restore_policy(
         self, state: contract.MigrationState, operations: List[Dict[str, Any]]

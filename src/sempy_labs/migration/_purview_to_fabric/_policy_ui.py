@@ -49,7 +49,10 @@ class PolicyMixin:
         try:
             self._publish_policy_data(**extra)
         except Exception as exc:  # noqa: BLE001 - the Policy view shows why
-            self.widget.policy = {"problem": f"{type(exc).__name__}: {exc}"}
+            self.widget.policy = {
+                "problem": f"{type(exc).__name__}: {exc}",
+                "plan_id": (self._policy_plan() or {}).get("plan_id"),
+            }
 
     @_timed("publish.policy")
     def _publish_policy_data(self, **extra: Any) -> None:
@@ -155,6 +158,7 @@ class PolicyMixin:
         for field in structure["fields"]:
             field["default"] = profile_defaults[field["key"]]
         data = {
+            "plan_id": (plan or {}).get("plan_id"),
             "adopted": summary.get("adopted"),
             "first": bool(
                 self.open_policy_first and not summary.get("adopted") and not ever

@@ -8,6 +8,37 @@ const live = require("./live.js");
     await click($('[data-step="policy"]'));
     await click($('[data-pol-adopt="microsoft-default"]'));
     const healthy = structuredClone(traits.policy);
+    await click($('[data-step="overview"]'));
+    const home = structuredClone(traits.home);
+    // Trait messages arrive separately. No frame may combine a new plan with
+    // old policy buckets, even if the kernel pauses between those messages.
+    apply({ home: { ...home, evaluating: true } });
+    await t.settle();
+    assert.ok($('[data-testid="home-counting"]'));
+    assert.ok(!$('[data-testid="overview-journey"]'));
+    apply({ home: { ...home, plan_id: "new-revision", operations: 7206 } });
+    await t.settle();
+    assert.ok($('[data-testid="home-counting"]'));
+    assert.ok(!$('[data-testid="overview-outcomes"]'));
+    const originalDecide = structuredClone(traits.decide);
+    apply({
+      decide: { ...originalDecide, stale: true },
+      policy: { ...healthy, plan_id: "new-revision", counts: { approve: 3072, left: 4134, decisions: 47 } },
+    });
+    await t.settle();
+    assert.ok(!$('[data-testid="home-counting"]'));
+    assert.match($('[data-testid="overview-journey"]').textContent, /43% decided/);
+    apply({ home: { ...home, plan_update: {
+      from_revision: 85, revision: 86, changed: 65, before: 7271, after: 7206,
+      items: [{ title: "Sales shortcut", before: "ready", after: "needs_decision" }],
+    } }, policy: healthy, decide: originalDecide });
+    await t.settle();
+    assert.match($('[data-testid="automatic-plan-update"]').textContent, /65 changes updated/);
+    await click($('[data-testid="automatic-plan-update"] summary'));
+    assert.match($('[data-testid="automatic-plan-update"]').textContent, /Sales shortcut/);
+    await click($('[data-step="history"]'));
+    assert.ok($('[data-pane="history"] [data-testid="automatic-plan-update"]'));
+    apply({ home });
     await click($('[data-step="plan"]'));
     await click($('[data-dtab="worklist"]'));
     apply({

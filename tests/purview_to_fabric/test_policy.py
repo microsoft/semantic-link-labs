@@ -1658,6 +1658,86 @@ def test_a_rejected_saved_plan_is_checked_once_and_planned_once():
     assert shown == fresh
 
 
+def test_automatic_replan_is_visible_and_not_repeated_for_unchanged_inputs():
+    ctl, widget, fabric = hp.restarted_with_policy()
+    session = ctl.session
+    before = session.latest_plan()
+    fabric.connections.clear()
+    ctl.handle({"action": "home_summary"})
+    ctl.handle({"action": "plan", "saved": True})
+    notice = widget.home["plan_update"]
+    assert notice["from_revision"] == before["revision"]
+    assert notice["revision"] == before["revision"] + 1
+    assert notice["changed"] > 0 and notice["items"]
+    assert notice["reason"] == "policy_decides_differently"
+    assert session.latest_plan()["automatic_update"] == notice
+    revisions = len(session.state.records("plans"))
+    session._held_plan = None
+    ctl.handle({"action": "plan", "saved": True})
+    assert len(session.state.records("plans")) == revisions
+    assert widget.home["plan_update"] == notice
+
+
+@pytest.mark.parametrize("actor", ["another-reviewer", "current"])
+def test_automatic_replan_preserves_approved_work(actor):
+    from sempy_labs.migration._purview_to_fabric import _contract as contract
+
+    ctl, widget, fabric = hp.restarted_with_policy()
+    session = ctl.session
+    before = deepcopy(session.latest_plan())
+    operations = session.saved_operations(plan=before)
+    op = next(o for o in operations if o["status"] == "ready")
+    approval = contract.make_approval(
+        session.state.migration["migration_id"],
+        before,
+        {op["op_id"]: op["fingerprint"]},
+        session._actor_name() if actor == "current" else actor,
+    )
+    approval = deepcopy(session.state.put("approvals", approval))
+    session._try_save("Test approval")
+    fabric.connections.clear()
+    ctl.handle({"action": "home_summary"})
+    ctl.handle({"action": "plan", "saved": True})
+    assert session.latest_plan() == before
+    assert session.saved_operations(plan=before) == operations
+    assert session.state.get("approvals", approval["approval_id"]) == approval
+    assert widget.home["plan_state"] == "review"
+    assert "not updated automatically" in widget.home["problem"]
+
+
+def test_replanned_home_is_published_only_with_matching_policy(monkeypatch):
+    ctl, widget, fabric = hp.restarted_with_policy()
+    fabric.connections.clear()
+    ctl.handle({"action": "home_summary"})
+    seen = []
+    publish = ctl._publish_home
+
+    def recording(*args, **kwargs):
+        assert widget.home["evaluating"]
+        assert widget.policy["plan_id"] == widget.plan["plan_id"]
+        assert widget.policy["counts"]
+        publish(*args, **kwargs)
+        seen.append(widget.home)
+
+    monkeypatch.setattr(ctl, "_publish_home", recording)
+    ctl.handle({"action": "plan", "saved": True})
+    assert seen and not seen[-1].get("evaluating")
+    assert seen[-1]["plan_id"] == widget.policy["plan_id"]
+
+
+def test_failed_plan_publication_exits_counting_with_an_error(monkeypatch):
+    ctl, widget, _ = hp.restarted_with_policy()
+
+    def failed(*args, **kwargs):
+        raise RuntimeError("Plan display unavailable")
+
+    monkeypatch.setattr(ctl, "_publish_tasks", failed)
+    ctl.handle({"action": "plan", "saved": True})
+    assert not widget.home.get("evaluating")
+    assert widget.home["plan_state"] == "review"
+    assert "Plan display unavailable" in widget.home["problem"]
+
+
 # -- Fabric round 13b ------------------------------------------------------------------------
 def _landing_op(op_id, *aspects, task=("connection",)):
     return {

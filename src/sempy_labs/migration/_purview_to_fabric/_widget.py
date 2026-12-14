@@ -34,6 +34,7 @@ from sempy_labs.migration._purview_to_fabric import _destinations as destination
 from sempy_labs.migration._purview_to_fabric import _glance as glance
 from sempy_labs.migration._purview_to_fabric import _queues as queues
 from sempy_labs.migration._purview_to_fabric._policy_ui import PolicyMixin
+from sempy_labs.migration._purview_to_fabric._engine import MigrationBlockedError
 from sempy_labs.migration._purview_to_fabric._dest_ui import DestinationsMixin
 from sempy_labs.migration._purview_to_fabric._auth import (
     device_code_token_provider,
@@ -1977,6 +1978,10 @@ function render({ model, el }) {
         if (ok !== wasConnected || signIn !== s.wasSignIn) { $("[data-connect-box]").open = !ok || signIn; wasConnected = ok; s.wasSignIn = signIn; }
         const h = model.get("home") || {};
         const snapId = (model.get("snapshot") || {}).snapshot_id;
+        if (h.evaluating || (h.plan_id && pol().plan_id !== h.plan_id)) {
+            box.innerHTML = `<div data-testid="home-counting" role="status">${card(I.history, "Counting changes against your policy\u2026", K.skeleton(4))}</div>`;
+            return;
+        }
         if (ok && snapId && !h.queues && !h.partial && !plan().plan_id) {
             // A saved plan's summary loads with Home, without planning or opening Decide.
             const key = `${(model.get("connection") || {}).migration_id}|${snapId}`;
@@ -1992,7 +1997,7 @@ function render({ model, el }) {
         if (ok && h.partial) {
             if (s.kernelHeard && h.plan_state === "stale") requestSavedPlan();
             // No current saved plan: requests still show; the plan is built on request.
-            const what = h.plan_state === "stale" ? "Decisions or outcomes changed since the plan was saved, so its summary is built with the plan." : "No plan has been built for this inventory yet.";
+            const what = h.problem || (h.plan_state === "stale" ? "Decisions or outcomes changed since the plan was saved, so its summary is built with the plan." : "No plan has been built for this inventory yet.");
             const opening = s.lastAction === "plan" && (model.get("busy") || s.pending);
             if (opening) {
                 const pg = model.get("progress") || {};
@@ -2000,16 +2005,22 @@ function render({ model, el }) {
                 box.innerHTML = `<div data-testid="home-plan-opening">${card(I.history, `${h.plan_state === "stale" ? "Opening the saved plan" : "Building the plan"}${n}\u2026`, `<p class="slls-p2f-hint">${esc(pg.phase ? `${pg.phase}${pg.of ? ` \u00b7 ${num(pg.done || 0)} of ${num(pg.of)}` : ""}` : "Decisions changed since it was saved, so its outcomes are worked out again. Nothing is written to Fabric.")}</p>` + K.skeleton(4))}</div>`;
                 return;
             }
-            box.innerHTML = card(I.history, "Since your last visit", askLinesOf(h.asks || {}) + `<p class="slls-p2f-hint" data-testid="home-plan-pending">${esc(what)}</p>`, `<button class="slls-p2f-btn primary" data-plan ${busyAttr()}>${I.refresh}<span>${h.plan_state === "stale" ? "Load the plan" : "Build the plan"}</span></button>`);
+            box.innerHTML = card(I.history, "Since your last visit", askLinesOf(h.asks || {}) + `<p class="slls-p2f-hint" data-testid="home-plan-pending">${esc(what)}</p>`, `<button class="slls-p2f-btn primary" data-plan ${busyAttr()}>${I.refresh}<span>${h.plan_state === "review" ? "Refresh plan" : h.plan_state === "stale" ? "Load the plan" : "Build the plan"}</span></button>`);
             homeTour(h);
             return;
         }
         if (!ok || !h.queues) { box.innerHTML = ""; return; }
-        box.innerHTML = overviewHtml(h, askOpenLines(h.asks || {}), askActivityLines(h.asks || {}));
+        box.innerHTML = automaticPlanNotice(h) + overviewHtml(h, askOpenLines(h.asks || {}), askActivityLines(h.asks || {}));
         homeTour(h);
         // Go through the same ordered request queue as clicks; never start work in
         // a restored output whose kernel has not spoken to this widget.
         if (s.kernelHeard && h.saved) requestSavedPlan();
+    }
+    function automaticPlanNotice(h) {
+        const u = h.plan_update;
+        if (!u) return "";
+        const rows = (u.items || []).map(x => `<li><b>${esc(x.title)}</b>: ${esc(x.change || "Updated")} \u00b7 ${esc(label(x.before))} \u2192 ${esc(label(x.after))}</li>`).join("");
+        return `<div class="slls-p2f-card" data-testid="automatic-plan-update" role="status"><h3>Plan updated to your current policy and inputs</h3><p>${esc(num(u.changed))} changes updated \u00b7 revision ${esc(u.from_revision)} \u2192 ${esc(u.revision)}. Nothing was written to Fabric.</p><details class="p2f-more"><summary>See what changed</summary><p>${esc(num(u.before))} \u2192 ${esc(num(u.after))} planned changes. Saved inputs or policy decisions no longer matched. Approvals were not changed.</p><ul>${rows}</ul>${u.changed > (u.items || []).length ? `<p>Showing the first ${esc(num((u.items || []).length))} changes. Review the current plan for all changes.</p>` : ""}<button class="slls-p2f-link" data-step="plan">Review plan</button></details></div>`;
     }
     // The five outcomes of every change: from the policy's buckets when the plan is
     // loaded, else from the saved plan's queues (questions are then not counted apart).
@@ -4498,7 +4509,7 @@ function render({ model, el }) {
         const snaps = snapList.map((x, i) => `<tr><td><span title="${esc(`ID ${x.snapshot_id}`)}">Read ${esc(num(snapList.length - i))}</span></td><td>${timeTag(x.started_at)}</td><td>${pill(label(x.status), x.status === "complete" ? "good" : "warn")}</td><td>${esc(x.actor)}</td><td class="num">${esc(x.objects)}</td></tr>`);
         const asks = (h.asks || []).map((a) => `<tr><td>${esc(a.label || "")}</td><td>${esc(a.by)} \u2192 ${esc(a.to)}<div class="slls-p2f-muted">${esc(a.mode === "review" ? `review: ${a.value_label || ""}` : a.mode === "run" ? "approve and run" : "decide")}</div></td><td>${a.answer ? `${esc(a.answer.by)} ${esc(ASK_DONE[a.answer.action] || a.answer.action)}${a.answer.value_label ? `: ${esc(a.answer.value_label)}` : ""}<div class="slls-p2f-muted">${timeTag(a.answer.at)}</div>` : pill("waiting", "warn")}</td><td>${timeTag(a.at)}</td></tr>`);
         const asksCard = asks.length ? `<div data-testid="history-asks">${card(I.users, "Requests to decide or review", `<p class="slls-p2f-hint">Who asked whom to make a decision, and who answered it. Answers are recorded under the person's own name.</p>` + table(["Decision", "Asked", "Answer", "Asked at"], asks, ""))}</div>` : "";
-        box.innerHTML = pageHead("History", "Who changed what, when it happened, and the result. Newest first.") + undoCard +
+        box.innerHTML = pageHead("History", "Who changed what, when it happened, and the result. Newest first.") + automaticPlanNotice(model.get("home") || {}) + undoCard +
             card(I.history, "Runs and policy saves", timeline + audit) + opsCard + asksCard + reassessCard +
             card(I.history, "Purview reads", table(["Read", "Started", "Status", "Actor", "Objects"], snaps, "No reads yet."));
     }
@@ -8278,6 +8289,10 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             bucket = progress.setdefault(row.get("source") or "Other", {})
             bucket[row["queue"]] = bucket.get(row["queue"], 0) + 1
         self.widget.home = {
+            "plan_id": (ctx.plan if ctx is not None else {}).get("plan_id"),
+            "plan_update": (
+                ctx.plan if ctx is not None else session.latest_plan() or {}
+            ).get("automatic_update"),
             "objects": (
                 sum((snapshot or {}).get("counts", {}).values()) if snapshot else 0
             ),
@@ -8791,6 +8806,17 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             failed = True
             self._stopped(limit)
         finally:
+            status = getattr(self.widget, "status", None) or {}
+            if (
+                failed
+                or (status is not status_before and status.get("kind") == "error")
+            ) and (getattr(self.widget, "home", None) or {}).get("evaluating"):
+                self.widget.home = {
+                    "partial": True,
+                    "plan_state": "review",
+                    "problem": (self.widget.status or {}).get("message")
+                    or "The plan could not be evaluated. Refresh the plan to retry.",
+                }
             if output is not None:
                 diagnostic = output.diagnostic()
                 if diagnostic:
@@ -9313,6 +9339,9 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             # Source groups can change with the plan; shared tokens are recomputed.
             self._dest_cache["noise"] = None
         session = self._require_session()
+        self.widget.home = dict(
+            getattr(self.widget, "home", None) or {}, evaluating=True
+        )
         if plan is None:
 
             def stage(text: str) -> None:
@@ -9408,7 +9437,6 @@ class MigrationController(DestinationsMixin, PolicyMixin):
                 continue
             self._publish_view(name)
         self._publish_destinations()
-        self._publish_home()
         if self._detail_op:
             self._publish_detail()
         from sempy_labs.migration._purview_to_fabric._report import operation_summary
@@ -9422,6 +9450,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         self._publish_handoff()
         self._refresh_closeout(plan)
         self._publish_policy()
+        self._publish_home()
 
     def _publish_approvals(self) -> None:
         """After approving: only the approval of each shown operation, the counts and
@@ -9781,7 +9810,18 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             def stage(text: str) -> None:
                 self._status(f"Building the plan: {text}\u2026 Nothing is changed.")
 
-            self._publish_plan(session.plan_from_saved(progress=stage))
+            try:
+                updated = session.plan_from_saved(progress=stage)
+            except MigrationBlockedError as exc:
+                self.widget.home = {
+                    "partial": True,
+                    "plan_state": "review",
+                    "problem": str(exc),
+                    "asks": self._home_asks(),
+                }
+                self._status(str(exc), "warning")
+                return
+            self._publish_plan(updated)
         else:
             self._publish_plan()
         stats = self.widget.plan.get("stats") or {}
