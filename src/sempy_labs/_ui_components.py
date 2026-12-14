@@ -3313,11 +3313,13 @@ function sllsKit(root, opt) {
     const kill = () => { if (!el.isConnected) return; el.classList.add("out"); setTimeout(() => el.remove(), reduce() ? 0 : 180); };
     el.querySelector(".ui-toast-x").onclick = kill;
     if (o.undo) el.querySelector(".ui-toast-undo").onclick = () => { kill(); try { o.undo(); } catch (e) {} };
+    if (o.undo) el.dataset.undo = "1";
     h.appendChild(el);
-    while (h.children.length > 3) h.firstChild.remove();
+    // Over the limit, plain messages go first so an Undo stays reachable.
+    while (h.children.length > 3) (h.querySelector(".ui-toast:not([data-undo])") || h.firstChild).remove();
     // The countdown pauses while the person hovers or focuses the toast, and while
     // o.hold() says the work it reports has not finished.
-    let left = o.ms || (o.undo ? 9000 : 4000);
+    let left = o.ms || (o.undo ? 30000 : 4000);
     const tick = () => {
       if (!el.isConnected) return;
       const paused = el.matches(":hover") || el.contains(document.activeElement) || (o.hold && o.hold());
