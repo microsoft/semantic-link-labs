@@ -614,14 +614,18 @@ def pinned(ref: Dict[str, Any]) -> Dict[str, Any]:
 
     stored = (ref or {}).get("snapshot")
     if isinstance(stored, dict):
-        profile = validate(stored)
-        if ref.get("hash") and profile["hash"] != ref["hash"]:
+        stored_hash = contract.payload_hash(
+            {k: v for k, v in stored.items() if k != "hash"}
+        )[:16]
+        # Validate adds defaults introduced by newer packages. Integrity belongs to
+        # the saved document, not its projection through today's normalizer.
+        if ref.get("hash") and ref["hash"] != stored_hash:
             raise PolicyError(
                 [
                     f"The stored profile '{ref.get('id')}' does not match its pinned hash."
                 ]
             )
-        return profile
+        return validate(stored)
     return get_profile(str((ref or {}).get("id")))
 
 
@@ -666,7 +670,12 @@ def update_of(ref: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         before = pinned(ref)
     except PolicyError:
         before = None
-    if before is not None and _behavior(before) == _behavior(shipped):
+    stored = ref.get("snapshot")
+    if (
+        isinstance(stored, dict)
+        and before is not None
+        and _behavior(stored) == _behavior(shipped)
+    ):
         return None
     return {
         "version": shipped["version"],

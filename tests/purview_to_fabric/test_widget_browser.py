@@ -51,6 +51,13 @@ def test_ux_regressions_in_the_real_widget():
     _run("ux_regressions.js")
 
 
+def test_upgrade_failure_keeps_questions_honest_and_policy_sections_reachable():
+    _run(
+        "upgrade_recovery.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
+
+
 def test_approved_decision_flow_policy_links_preview_and_shared_inspector():
     _run(
         "decision_flow.js",

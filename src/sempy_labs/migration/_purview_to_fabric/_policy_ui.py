@@ -74,6 +74,11 @@ class PolicyMixin:
                     "imported": (value or {}).get("imported"),
                     "rules": policy_rules.rules_view(policy, None) if policy else [],
                     "mappings": policy.mappings if policy else None,
+                    "update": (
+                        policy_rules.update_of(ref)
+                        if ref.get("id") in policy_rules.shipped()
+                        else None
+                    ),
                 }
             else:
                 summary = session.policy_summary(plan)
@@ -440,6 +445,7 @@ class PolicyMixin:
                     "version": found["version"],
                     "counts": found["counts"],
                     "diff": found["diff"],
+                    "same_version": found["same_version"],
                 }
                 if found
                 else None

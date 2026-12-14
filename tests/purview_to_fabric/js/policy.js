@@ -14,9 +14,9 @@ const live = require("./live.js");
   await click($('[data-step="policy"]'));
   await t.settle();
   // The segmented control only shows the views that belong to the current rail step;
-  // Before adoption the profile choice is the Rules view.
+  // Configuration stays reachable even before adoption or after a policy failure.
   const tabs = $$('[data-testid="decide-tabs"] [role="tab"]').map((b) => b.textContent.replace(/\d[\d,]*$/, "").trim());
-  out(tabs.join("|") === "Rules", "Profile selection view: " + tabs.join(", "));
+  out(tabs.join("|") === "Rules|Structure|People and access|Concepts", "Profile selection view: " + tabs.join(", "));
   out(!!$('[data-testid="policy-view"]'), "a first visit opens on Policy");
   // Each card is one line, the counts, and the full description behind Details.
   const sums = $$('[data-testid="policy-profile-summary"]').map((n) => n.textContent.trim());

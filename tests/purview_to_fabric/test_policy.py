@@ -4,6 +4,7 @@ overlay of derived decisions, the single policy approve, and the NFR-10 budget."
 import os
 import time
 import tracemalloc
+from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +12,109 @@ import pytest
 from sempy_labs.migration._purview_to_fabric import _policy as policy
 from sempy_labs.migration._purview_to_fabric._planning import Decisions
 from tests.purview_to_fabric import happy_path as hp
+
+
+def _older_builtin_policy():
+    """A signed pre-owners/access snapshot, with a person's edits and own rule."""
+
+    from sempy_labs.migration._purview_to_fabric import _contract as contract
+
+    value = deepcopy(policy.adopt("microsoft-default"))
+    stored = value["profile"]["snapshot"]
+    stored["mappings"].pop("access_roles", None)
+    stored["mappings"]["concepts"].pop("owners", None)
+    value["profile"]["hash"] = contract.payload_hash(stored)[:16]
+    value["edits"] = {"reuse-same-named-domain": {"enabled": False}}
+    value["user_rules"] = [policy.validate_rule(_rule(id="my-old-rule", outcome="ask"))]
+    return value
+
+
+def test_older_builtin_snapshot_survives_new_mapping_defaults():
+    """A valid old signature is checked before today's normalization adds fields."""
+
+    value = _older_builtin_policy()
+    before = deepcopy(value)
+    assert (
+        policy.validate(value["profile"]["snapshot"])["hash"]
+        != value["profile"]["hash"]
+    )
+    compiled = policy.Policy(value)
+    assert (
+        compiled.profile["rules"]
+        == policy.validate(value["profile"]["snapshot"])["rules"]
+    )
+    assert not next(r for r in compiled.rules if r["id"] == "reuse-same-named-domain")[
+        "enabled"
+    ]
+    assert any(r["id"] == "my-old-rule" for r in compiled.rules)
+    assert value == before
+    assert policy.update_of(value["profile"])
+
+    ctl, _, fabric = hp.controller()
+    ctl.session.save_policy(value)
+    ctl, widget, _ = hp.controller(store=ctl.session.store, fabric=fabric)
+    ctl.handle({"action": "policy_view"})
+    assert widget.policy["adopted"] and not widget.policy["problem"]
+    assert widget.policy["update"] and widget.policy["rules"]
+    ctl.handle({"action": "policy_update_preview"})
+    assert widget.policy["update_diff"] is not None
+    assert ctl.session.policy_value() == before
+
+
+def test_old_builtin_reference_without_snapshot_uses_current_profile_keeps_edits():
+    """Legacy references cannot brick a migration and still offer the update review."""
+
+    value = _older_builtin_policy()
+    value["profile"].pop("snapshot")
+    clean = policy.validate_policy(value)
+    assert policy.Policy(clean).profile == policy.get_profile("microsoft-default")
+    assert clean["edits"] == value["edits"]
+    assert clean["user_rules"][0]["id"] == "my-old-rule"
+    assert policy.update_of(clean["profile"])
+
+
+@pytest.mark.parametrize("profile_id", ["microsoft-default", "custom-profile"])
+def test_tampered_snapshot_is_not_mistaken_for_a_package_upgrade(profile_id):
+    """Changing signed content is different from normalization adding defaults."""
+
+    from sempy_labs.migration._purview_to_fabric import _contract as contract
+
+    value = _older_builtin_policy()
+    ref = value["profile"]
+    ref["id"] = ref["snapshot"]["id"] = profile_id
+    ref["hash"] = contract.payload_hash(ref["snapshot"])[:16]
+    ref["snapshot"]["rules"][0]["title"] += " modified"
+    with pytest.raises(policy.PolicyError, match="pinned hash"):
+        policy.pinned(ref)
+
+
+@pytest.mark.parametrize("empty_instead_of_failure", [False, True])
+def test_questions_never_complete_with_6728_needs_you_changes(
+    monkeypatch, empty_instead_of_failure
+):
+    """A failed or inconsistent Worklist keeps the plan-derived Needs you count."""
+
+    ctl, widget, _ = hp.controller()
+    seed = next(r for r in ctl.rows if r["status"] == "needs_decision")
+    ready = next(r for r in ctl.rows if r["status"] == "ready")
+    ctl.rows = [
+        dict(seed, op_id=f"needs-{n}", source_qn=f"source-{n % 61}")
+        for n in range(6728)
+    ] + [dict(ready, op_id=f"ready-{n}") for n in range(543)]
+
+    def broken():
+        if empty_instead_of_failure:
+            return {"left": 0, "rows": []}
+        raise policy.PolicyError(["An unavailable policy"])
+
+    monkeypatch.setattr(ctl, "_worklist", broken)
+    ctl._publish_groups()
+    worklist = widget.decide["worklist"]
+    assert worklist["changes"] == 6728
+    assert worklist["left"] > 0
+    assert worklist["problem"]
+    assert worklist["items"] == 7271
+    assert worklist["items_resolved"] == 543
 
 
 def test_policy_document_opens_without_loading_or_building_a_plan(monkeypatch):

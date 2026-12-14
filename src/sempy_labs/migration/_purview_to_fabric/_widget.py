@@ -901,6 +901,11 @@ _WIDGET_CSS = """
 .slls-p2f .p2f-auth { display:flex; flex-wrap:wrap; gap:3px; padding:4px; background:var(--ui-bg-secondary); border:1px solid var(--ui-border); border-radius:8px; }
 .slls-p2f .p2f-auth button { flex:1 1 125px; padding:8px 10px; border:0; border-radius:6px; background:transparent; color:var(--ui-text-secondary); font:inherit; font-size:12px; cursor:pointer; }
 .slls-p2f .p2f-auth button.active { background:var(--ui-bg); color:var(--ui-text); box-shadow:var(--ui-elev-1); font-weight:600; }
+.slls-p2f [data-testid="purview-sign-in-choice"] .slls-p2f-row { flex-wrap:wrap; }
+.slls-p2f [data-testid="purview-sign-in-choice"] .slls-p2f-btn { flex-shrink:0; white-space:nowrap; }
+@container p2f (max-width:1000px) {
+    .slls-p2f [data-connect-box] > .slls-p2f-grid { grid-template-columns:minmax(0,1fr); }
+}
 .slls-p2f .p2f-connect-health { padding:22px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg); }
 .slls-p2f .p2f-health-title { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
 .slls-p2f .p2f-health-title > svg { width:28px; height:28px; padding:8px; box-sizing:content-box; border-radius:12px; color:var(--ui-c-done-fg); background:var(--ui-c-done-bg); }
@@ -2010,7 +2015,7 @@ function render({ model, el }) {
     // loaded, else from the saved plan's queues (questions are then not counted apart).
     function outcomeData(h) {
         const pc = (pol().counts && Object.keys(pol().counts).length) ? pol().counts : null;
-        if (pc) return { five: fiveShown(pc), questions: decLeft(pc), exact: true };
+        if (pc) return { five: fiveShown(pc), questions: wlData().problem ? (wlData().left || null) : decLeft(pc), exact: true };
         const q = h.queues || {};
         return { five: fiveOf({ approve: q.ready, done: q.done != null ? q.done : h.applied, left: q.needs, blocked: q.blocked, hidden: q.hidden }), questions: wlData().left || null, exact: false };
     }
@@ -2042,7 +2047,7 @@ function render({ model, el }) {
         const od = outcomeData(h);
         const total = h.operations || 0;
         const needs = (od.five.find((o) => o.key === "needs") || {}).count || 0;
-        const decided = total ? Math.max(0, total - needs) / total : 0;
+        const decided = total ? Math.min(needs ? 0.99 : 1, Math.max(0, total - needs) / total) : 0;
         const questions = od.questions;
         const applied = st.applied != null ? st.applied : (h.applied || 0);
         const approved = st.approved != null ? st.approved : (h.approved || 0);
@@ -2050,8 +2055,8 @@ function render({ model, el }) {
         const rows = [
             ["connect", "Connect", "done", `${c.purview_account || "Purview"} \u2192 ${c.workspace_name || "Fabric"}`, "Connected"],
             ["discover", "Discover", h.snapshot_status === "partial" ? "needs" : "done", `${num(assetCount(h.assets))} assets \u00b7 ${num(total)} changes`, h.snapshot_status === "partial" ? "Partial" : "Read"],
-            ["policy", "Policy", p.adopted ? (s.polDirty ? "needs" : "done") : "active", p.adopted ? `${p.label || "My rules"}${p.edits ? ` \u00b7 ${num(p.edits)} edit${p.edits === 1 ? "" : "s"}` : ""}` : "No policy yet: every question is yours", p.adopted ? (s.polDirty ? "Unsaved" : "Set") : "Choose"],
-            ["questions", "Questions", questions ? "needs" : "done", questions ? `${num(questions)} question${questions === 1 ? "" : "s"} covering ${num(needs)} changes` : needs ? `${num(needs)} changes need you` : "Nothing needs you", questions ? "Needs you" : "Answered"],
+            ["policy", "Policy", p.problem ? "needs" : p.adopted ? (s.polDirty ? "needs" : "done") : "active", p.problem ? "Your saved policy needs attention" : p.adopted ? `${p.label || "My rules"}${p.edits ? ` \u00b7 ${num(p.edits)} edit${p.edits === 1 ? "" : "s"}` : ""}` : "No policy yet: every question is yours", p.problem ? "Review" : p.adopted ? (s.polDirty ? "Unsaved" : "Set") : "Choose"],
+            ["questions", "Questions", questions || needs ? "needs" : "done", questions ? `${num(questions)} question${questions === 1 ? "" : "s"} covering ${num(needs)} changes` : needs ? `${num(needs)} changes need you` : "Nothing needs you", questions || needs ? "Needs you" : "Answered"],
             ["run", "Run", applied && !approved && !ready ? "done" : approved || ready ? "active" : "todo", `${num(ready)} ready to approve \u00b7 ${num(approved)} approved \u00b7 ${num(applied)} applied`, applied && !approved && !ready ? "Done" : approved ? "Approved" : ready ? "Ready" : "Not yet"],
             ["verify", "Verify", (model.get("closeout") || {}).accepted ? "done" : applied ? "active" : "todo", applied ? "Check readiness and close out" : "After the first run", (model.get("closeout") || {}).accepted ? "Closed" : "Not yet"],
         ];
@@ -2426,17 +2431,17 @@ function render({ model, el }) {
         const w = wlData();
         const left = w.left || 0;
         // Distinct changes: questions can share them, so their counts do not add up.
-        const changes = w.changes != null ? w.changes : qOpen(qRows()).reduce((n, r) => n + qChanges(r), 0);
+        const changes = Math.max(w.changes || 0, polCounts().left || 0, w.pending_changes || 0);
         // Progress in the same unit as everywhere else: changes with an outcome.
         const pcAll = pol().counts && Object.keys(pol().counts).length ? fiveShown(pol().counts) : null;
-        const items = pcAll ? pcAll.reduce((a, o) => a + o.count, 0) : (w.items || 0);
-        const resolved = pcAll ? items - changes : (w.items_resolved || 0);
-        const pct = items ? Math.round(100 * resolved / items) : (left ? 0 : 100);
+        const items = pcAll ? pcAll.reduce((a, o) => a + o.count, 0) : Math.max(w.items || 0, (model.get("home") || {}).operations || 0);
+        const resolved = changes ? Math.max(0, items - changes) : pcAll ? items : (w.items_resolved || 0);
+        const pct = Math.min(changes || left || w.problem ? 99 : 100, items ? Math.round(100 * resolved / items) : (left || w.problem ? 0 : 100));
         const later = qRows().filter((r) => qLater(r) && !r.done).length, mc = manualCount();
         const extra = [[later, `${num(later)} can wait (Later)`], [mc.tasks, `${manualText(mc)}, listed in Run`]].filter(([n]) => n).map(([, t]) => ` \u00b7 ${t}`).join("");
-        const sub = left ? `${num(changes)} change${changes === 1 ? "" : "s"} waiting on them${extra}` : `Nothing needs you${extra}`;
+        const sub = left || changes ? `${num(changes)} change${changes === 1 ? "" : "s"} need you${extra}` : w.problem ? "Questions are unavailable; completion has not been checked." : `Nothing needs you${extra}`;
         const mode = dtab() === "worklist" && left ? `<div class="p2f-seg p2f-qmode" role="tablist" aria-label="Show questions as"><button role="tab" aria-selected="${s.qMode !== "list"}" data-q-mode="focus" data-testid="q-mode-focus">Focus</button><button role="tab" aria-selected="${s.qMode === "list"}" data-q-mode="list" data-testid="q-mode-list">List</button></div>` : "";
-        return `<div class="slls-p2f-hero gl-hero" data-testid="decide-hero"><div class="slls-p2f-hero-n" data-testid="decisions-left">${esc(num(left))}</div>
+        return `<div class="slls-p2f-hero gl-hero" data-testid="decide-hero"><div class="slls-p2f-hero-n" data-testid="decisions-left">${w.problem && !left ? "\u2014" : esc(num(left))}</div>
             <div class="slls-p2f-hero-text"><div class="gl-hero-top"><strong>${left === 1 ? "question left" : "questions left"}</strong><span class="slls-p2f-muted">${esc(sub)}</span></div>
             <div class="gl-hero-prog"><div class="slls-p2f-track" role="progressbar" aria-label="Changes decided" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="slls-p2f-fill" style="width:${pct}%"></div></div><span class="slls-p2f-muted">${esc(pct)}% decided \u00b7 ${esc(num(resolved))} of ${esc(num(items))} ${pcAll ? "changes" : "items"}</span></div></div>${mode}${dtab() === "worklist" && s.qMode !== "list" ? `<button class="slls-p2f-btn p2f-hero-side" data-side-toggle aria-expanded="${!!s.side}" title="Show the details panel next to the question">${I.listTree}<span>Details</span></button>` : ""}</div>`;
     }
@@ -2881,13 +2886,14 @@ function render({ model, el }) {
         const checks = (p.checks || []).map((c) => banner("warn", I.alert, `${esc(c.text)}${c.ref ? ` <a href="${esc(c.ref)}" target="_blank" rel="noopener noreferrer">Learn more</a>` : ""}`)).join("");
         const problem = (p.problem ? banner("bad", I.alert, esc(p.problem)) : "") + (p.retired ? `<div data-testid="policy-retired">${banner("", I.info, esc(p.retired))}</div>` : "");
         const tools = `<div class="pol-tools" data-testid="policy-tools"><button class="slls-p2f-btn" data-pol-export ${p.adopted ? busyAttr() : "disabled"}>${I.download}<span>Export</span></button><label class="slls-p2f-btn" data-testid="policy-import">Import\u2026<input type="file" accept=".yaml,.yml,.json" data-pol-import hidden></label>${p.adopted && p.profile ? `<button class="slls-p2f-btn" data-pol-reset ${busyAttr()}>Reset to profile</button>` : ""}${p.adopted ? `<button class="slls-p2f-btn gl-ghost" data-pol-clear ${busyAttr()}>Stop using rules</button>` : ""}</div>`;
-        if (!p.adopted && !s.polDirty) {
+        if (!p.adopted && !s.polDirty && (s.polTab || "rules") === "rules") {
             const first = p.first ? `<button class="slls-p2f-btn" data-pol-skip>Not now</button>` : "";
             return `<div data-testid="policy-view"><div class="pol-choose"><h3>Choose where to start</h3><p class="slls-p2f-muted">A profile is a set of rules that answer the recurring questions. You can edit every rule after choosing one. Nothing is approved or written until you approve it in Run.</p></div>${polProfiles()}<div class="pol-firstrow">${first}${tools}</div>${upd}${checks}${problem}${polImpact()}</div>`;
         }
         const pt = s.polTab || "rules";
         const prof = p.profile || {};
-        const head = `<div class="pol-current" data-testid="policy-current"><div><b>${esc(p.label || "My rules")}</b>${prof.version && !String(p.label || "").endsWith(prof.version) ? ` <span class="slls-p2f-muted">${esc(prof.version)}</span>` : ""}<span class="slls-p2f-muted"> · ${esc(num(p.edits))} edits · ${esc(num(p.mine))} of your rules · </span><button class="slls-p2f-link" data-plan-source="you" data-testid="policy-your-decisions">${esc(num(p.your_decisions || 0))} decisions made by you</button>${p.imported ? `<span class="slls-p2f-muted"> · imported from ${esc(p.imported.name)}</span>` : ""}</div><div class="pol-current-acts">${p.update ? `<button class="slls-p2f-btn" data-pol-update-preview data-testid="policy-update">${p.update.same_version ? "Profile rules updated" : `Update available: ${esc(p.update.version)}`}</button>` : ""}<button class="slls-p2f-btn" data-pol-profiles aria-expanded="${!!s.polProfilesOpen}">${s.polProfilesOpen ? "Hide profiles" : "Change profile"}</button>${tools}</div></div>${s.polProfilesOpen ? polProfiles() : ""}`;
+        const updateNotice = p.update ? `<div class="slls-p2f-note" data-testid="policy-update-notice">${esc(prof.name || p.label || "Your profile")} has been updated \u00b7 <button class="slls-p2f-link" data-pol-update-preview data-testid="policy-update">Review what changed</button> \u00b7 <button class="slls-p2f-link" data-pol-update-adopt ${busyAttr()}>Update</button></div>` : "";
+        const head = `<div class="pol-current" data-testid="policy-current"><div><b>${esc(p.label || "My rules")}</b>${prof.version && !String(p.label || "").endsWith(prof.version) ? ` <span class="slls-p2f-muted">${esc(prof.version)}</span>` : ""}<span class="slls-p2f-muted"> · ${esc(num(p.edits))} edits · ${esc(num(p.mine))} of your rules · </span><button class="slls-p2f-link" data-plan-source="you" data-testid="policy-your-decisions">${esc(num(p.your_decisions || 0))} decisions made by you</button>${p.imported ? `<span class="slls-p2f-muted"> · imported from ${esc(p.imported.name)}</span>` : ""}</div><div class="pol-current-acts"><button class="slls-p2f-btn" data-pol-profiles aria-expanded="${!!s.polProfilesOpen}">${s.polProfilesOpen ? "Hide profiles" : "Change profile"}</button>${tools}</div></div>${updateNotice}${s.polProfilesOpen ? polProfiles() : ""}`;
         let body = "";
         if (pt === "mappings") body = polMappings();
         else if (pt === "structure") body = polStructure();
@@ -2939,6 +2945,7 @@ function render({ model, el }) {
     function questionsWhy() {
         const p = pol();
         if (!p.profiles) return "";
+        if (p.problem) return banner("bad", I.alert, `Your saved policy needs attention: ${esc(p.problem)} <button class="slls-p2f-link" data-dtab-go="policy">Review Policy</button>`);
         if (!p.adopted) return `<div class="p2f-qwhy" data-testid="policy-left-bar">${I.info}<span>No policy yet, so every question is yours.</span><button class="slls-p2f-link" data-dtab-go="policy">Choose a policy</button></div>`;
         const rs = (polCounts().reasons || []);
         if (!rs.length) return "";
@@ -3087,7 +3094,13 @@ function render({ model, el }) {
     const DTABS = [["policy", "Rules"], ["worklist", "Questions"], ["all", "Changes"], ["where", "Where it lands"]];
     // A first visit with no profile adopted opens on Policy (AC-94.1).
     const dtab = () => s.dtab || (pol().first && !s.policySkip ? "policy" : "worklist");
-    const wlData = () => decideView().worklist || { rows: [], stages: [], left: 0 };
+    const wlData = () => {
+        const w = decideView().worklist || { rows: [], stages: [], left: 0 };
+        const pc = pol().counts || {};
+        const needs = pc.left != null ? pc.left : ((model.get("home") || {}).queues || {}).needs || 0;
+        if (!w.left && needs) return { ...w, pending_changes: needs, problem: w.problem || "Changes still need you. Their questions are not available yet; review them in Changes." };
+        return w;
+    };
     function wlCurrent() {
         const rows = qRows();
         if (!rows.length) return { rows, at: -1, row: null };
@@ -3119,7 +3132,7 @@ function render({ model, el }) {
         if (mine.length < 2 && step !== "policy") return "";
         const btn = (k, text, extra, on) => `<button role="tab" ${extra} aria-selected="${on}" ${on ? "" : 'tabindex="-1"'}>${esc(text)}${counts[k] ? `<span class="n">${esc(num(counts[k]))}</span>` : ""}</button>`;
         // Policy's own sections (rules, concepts and landing, structure) sit in the same control.
-        const polSections = step === "policy" && (pol().adopted || s.polDirty);
+        const polSections = step === "policy" && (pol().profiles || pol().problem || s.polDirty);
         const tabs = mine.map(([k, text]) => k === "policy" && polSections
             ? [["rules", "Rules"], ["structure", "Structure"], ["people", "People and access"], ["mappings", "Concepts"]].map(([pk, pt]) => btn(pk === "rules" ? "policy" : "", pt, `data-pol-tab="${pk}" data-testid="policy-section-${pk}"`, dtab() === "policy" && (s.polTab || "rules") === pk)).join("")
             : btn(k, text, `data-dtab="${k}" data-testid="plan-view-${k}"`, dtab() === k)).join("");
@@ -3808,6 +3821,9 @@ function render({ model, el }) {
     function worklistHtml(dv) {
         const { rows, at, row } = wlCurrent();
         const w = wlData();
+        if (w.problem) {
+            return `<div class="slls-p2f-card" data-testid="questions-degraded" role="alert"><h3>Questions need attention</h3><p>${esc(w.problem)}</p><button class="slls-p2f-btn" data-dtab-go="all">Review changes</button><button class="slls-p2f-btn" data-plan ${busyAttr()}>Try again</button></div>`;
+        }
         if (!row) {
             return `<div class="slls-p2f-card" data-testid="wl-empty">${K.empty("check", "All changes are decided", `${num(stats().ready || 0)} ready`)}<button class="slls-p2f-btn primary" data-step="run">${esc(num(stats().ready || 0))} ready → Run</button></div>`;
         }
@@ -7505,10 +7521,34 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         )
         # The meter's denominator is the most decisions that were ever open.
         self._decide_total = max(getattr(self, "_decide_total", 0), left)
+        buckets = self.session.outcome_buckets(self.rows)
+        needs = [r for r in self.rows if buckets[r["op_id"]] == "left"]
+        problem = None
         try:
             worklist = self._worklist()
-        except Exception:
-            worklist = {"left": 0, "rows": [], "rows_total": 0, "stages": []}
+        except Exception as exc:  # noqa: BLE001 - expose the failure, never completion
+            problem = f"Questions could not be prepared: {type(exc).__name__}: {exc}"
+            worklist = {}
+        if needs and not worklist.get("left"):
+            problem = problem or (
+                "Some changes still need you, but their questions could not be "
+                "prepared. Review them in Changes."
+            )
+        if problem:
+            # Group directly from the plan, without profile-dependent enrichment.
+            # Keep the error visible; a failed read is never a successful empty list.
+            worklist = {
+                "left": len(queues.worklist(needs)) or len(needs),
+                "changes": len(needs),
+                "items": len(self.rows),
+                "items_resolved": len(self.rows) - len(needs),
+                "rows": [],
+                "rows_total": 0,
+                "stages": [],
+                "problem": problem,
+            }
+        elif self.session.policy_problem:
+            worklist["problem"] = self.session.policy_problem
         self.widget.decide = {
             "total": self._decide_total,
             "worklist": worklist,
