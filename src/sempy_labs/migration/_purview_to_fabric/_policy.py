@@ -2768,7 +2768,7 @@ def suggestions(reason: Dict[str, Any], policy: Optional["Policy"]) -> List[Dict
     if reason["code"] == "connection":
         found.append(
             {
-                "label": "Draft a rule: guided tasks to create them",
+                "label": "Draft a rule: manual tasks to create them",
                 "rule": {
                     "id": "my-connection-tasks",
                     "title": "Ask someone to create the missing connections (a guided "
@@ -2818,7 +2818,7 @@ def suggest(reason: Dict[str, Any], policy: Optional["Policy"]) -> Optional[Dict
         },
         "guided": {
             "id": "my-guided-as-tasks",
-            "title": "Guided work becomes a task in Run > Guided work",
+            "title": "Work done by hand becomes a manual task in Run",
             "outcome": "settle",
             "stage": "landing",
             "when": {"guided_steps": True},

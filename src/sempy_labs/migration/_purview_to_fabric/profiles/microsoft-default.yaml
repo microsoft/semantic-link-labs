@@ -86,7 +86,7 @@ rules:
     rationale: Cleaning only; the full text stays in the migration record and in Purview.
     refs: [R29, https://learn.microsoft.com/en-us/rest/api/fabric/core/items/update-item]
   - id: guided-as-tasks
-    title: Guided work becomes a task in Run > Guided work (done by hand, no decision)
+    title: Work done by hand becomes a manual task in Run, not a question
     outcome: settle
     stage: landing
     priority: 5
@@ -166,7 +166,7 @@ rules:
     when: {type: label, on_mirror: true}
     refs: [R38, AC-27.7, https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-limitations]
   - id: promote-certified
-    title: Recommend the Promoted endorsement for assets certified in Purview (guided; never Certified)
+    title: Recommend the Promoted endorsement for assets certified in Purview (a manual task; never Certified)
     outcome: decide
     stage: content
     priority: 5
@@ -240,14 +240,14 @@ rules:
     when: {type: concept, concept: [objective, access_policy, data_quality]}
     refs: [R75, R11]
   - id: defer-uncurated
-    title: Defer landing assets nobody curates
+    title: Keep assets nobody curates for later
     outcome: defer
     stage: triage
     priority: 40
     when: {type: [shortcut, mirror], curated: false}
     refs: [FR-89, R22]
   - id: defer-stale
-    title: Defer items Purview has not updated or scanned for {days} days, unless someone curates them
+    title: Keep items Purview has not updated or scanned for {days} days for later, unless someone curates them
     outcome: defer
     stage: triage
     priority: 40
@@ -255,7 +255,7 @@ rules:
     when: {type: [shortcut, mirror], age_days: {min: $days}, has_owner: false, has_description: false, has_term: false}
     refs: [R17, https://learn.microsoft.com/en-us/purview/data-map-scan-ingestion]
   - id: defer-scratch-names
-    title: Defer temporary, staging, scratch, backup and sandbox items, unless someone curates them
+    title: Keep temporary, staging, scratch, backup and sandbox items for later, unless someone curates them
     outcome: defer
     stage: triage
     priority: 40

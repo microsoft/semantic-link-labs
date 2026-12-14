@@ -484,14 +484,21 @@ class DestinationsMixin(GlanceMixin):
         top = set().union(
             *(k for _, k in sorted(keysets, key=lambda x: -x[0])[:25]), set()
         )
+        # Questions are open decisions only: what can wait (a concept Fabric cannot
+        # receive yet, uncurated work) is Later, and guided work is Manual.
         open_rows = [r for r in rows if not r.get("done") and r["type"] != "review"]
+        questions = [
+            r
+            for r in open_rows
+            if r["type"] not in ("defer", "curate") and not r.get("guided")
+        ]
         stages: Dict[str, int] = {}
         tiers: Dict[str, int] = {}
         for r in open_rows:
             stages[r["stage"]] = stages.get(r["stage"], 0) + 1
             tiers[r["tier"]] = tiers.get(r["tier"], 0) + 1
         return {
-            "left": len(open_rows),
+            "left": len(questions),
             "covered": covered,
             "top25": round(100 * len(top) / covered) if covered else 0,
             "items": prog["items"],
@@ -501,7 +508,6 @@ class DestinationsMixin(GlanceMixin):
             "tiers": [
                 [t, name, note, tiers.get(t, 0)] for t, name, note in glance.TIERS
             ],
-            # The largest open decision, when tier order puts it out of first view.
             # The largest open decision, when tier order puts it out of first view.
             "biggest": glance.biggest(rows, covered),
             "rows": rows[:WORKLIST_CAP],

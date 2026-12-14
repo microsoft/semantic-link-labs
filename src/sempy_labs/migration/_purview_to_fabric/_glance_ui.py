@@ -11,6 +11,7 @@ from collections import Counter
 from typing import Any, Dict, Iterable, List, Optional
 
 from sempy_labs.migration._purview_to_fabric import _glance as glance
+from sempy_labs.migration._purview_to_fabric import _outcomes as outcomes
 
 OBJECT_PAGE = 25
 # Worklist rows sent with their items; any other row's card is sent when it is opened.
@@ -929,7 +930,18 @@ class GlanceMixin:
         params = self._objects_params = dict(
             self._objects_params or {"mode": "objects", "offset": 0}
         )
-        for k in ("mode", "query", "curation", "status", "coll", "ckind"):
+        for k in (
+            "mode",
+            "query",
+            "curation",
+            "status",
+            "coll",
+            "ckind",
+            "outcome",
+            "source",
+            "dest",
+            "by",
+        ):
             if k in data:
                 params[k] = str(data.get(k) or "")
                 params["offset"] = 0
@@ -952,8 +964,14 @@ class GlanceMixin:
         code = params.get("curation") or ""
         status = params.get("status") or ""
         coll = params.get("coll") or ""
+        outcome = params.get("outcome") or ""
+        source = params.get("source") or ""
+        dest = params.get("dest") or ""
+        by = params.get("by") or ""
         by_asset = self._ops_by_asset()
         assets = self._asset_index()
+        tree = self._object_tree(by_asset, assets)
+        facets: Dict[str, Dict[str, int]] = {"outcome": {}, "source": {}, "by": {}}
         pool = []
         for key, asset in assets.items():
             if (
@@ -971,6 +989,26 @@ class GlanceMixin:
                 continue
             if status == "needs" and not any(
                 r.get("status") == "needs_decision" for r in rows
+            ):
+                continue
+            primary = self._primary_row(rows)
+            op_id = primary["op_id"] if primary else ""
+            # A tree node is its path: "Domain" or "Domain > Workspace".
+            path = " \u203a ".join(tree["of"].get(op_id, ()))
+            if dest and path != dest and not path.startswith(dest + " \u203a "):
+                continue
+            facts = (
+                outcomes.outcome_of_status(primary.get("status")) if primary else "",
+                str(asset.get("source") or ""),
+                self._decided_by(primary) if primary else "",
+            )
+            for name, value in zip(("outcome", "source", "by"), facts):
+                if value:
+                    facets[name][value] = facets[name].get(value, 0) + 1
+            if (
+                (outcome and facts[0] != outcome)
+                or (source and facts[1] != source)
+                or (by and facts[2] != by)
             ):
                 continue
             pool.append(
@@ -1010,7 +1048,83 @@ class GlanceMixin:
             "offset": offset,
             "page": OBJECT_PAGE,
             "total_assets": len(assets),
+            "facets": facets,
+            "tree": tree["nodes"],
         }
+
+    def _primary_row(self, rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        return next(
+            (r for r in rows if r.get("kind") in self._PRIMARY_KINDS),
+            rows[0] if rows else None,
+        )
+
+    @staticmethod
+    def _decided_by(row: Dict[str, Any]) -> str:
+        """Who decided an operation: a policy rule, a person, or the recommendation."""
+
+        if (row.get("policy") or {}).get("rule"):
+            return "policy"
+        if row.get("decided_by"):
+            return "you"
+        return "recommended"
+
+    def _object_tree(
+        self, by_asset: Dict[str, List[Dict[str, Any]]], assets: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Where the Purview objects land: domain, then workspace, with counts.
+
+        ``of`` maps each primary operation to its (domain, workspace) path so the list
+        can filter by a tree node; ``nodes`` is the tree itself.
+        """
+
+        from sempy_labs.migration._purview_to_fabric import (
+            _destinations as destinations,
+        )
+
+        crumbs: Dict[Any, Any] = {}
+        of: Dict[str, Any] = {}
+        domains: Dict[str, Dict[str, Any]] = {}
+        for key, rows in by_asset.items():
+            primary = self._primary_row(rows) if key in assets else None
+            if primary is None:
+                continue
+            gid = primary.get("destination_group")
+            if gid not in crumbs:
+                value = (
+                    destinations.entry(self._ctx.decisions, gid)
+                    if gid and self._ctx is not None
+                    else None
+                )
+                crumb = (
+                    glance.crumb_of_entry(destinations.summarize(value), value)
+                    if value
+                    else []
+                )
+                names = [str(c.get("n") or "") for c in crumb if c.get("n")]
+                crumbs[gid] = tuple(names[:2])
+            path = crumbs[gid] or (
+                ("Landed by hand",)
+                if primary.get("kind") == "guided_landing"
+                else ("No Fabric place yet",)
+            )
+            of[primary["op_id"]] = path
+            needs = outcomes.outcome_of_status(primary.get("status")) == "needs"
+            dom = domains.setdefault(
+                path[0], {"n": path[0], "count": 0, "needs": 0, "ws": {}}
+            )
+            dom["count"] += 1
+            dom["needs"] += needs
+            if len(path) > 1:
+                ws = dom["ws"].setdefault(
+                    path[1], {"n": path[1], "count": 0, "needs": 0}
+                )
+                ws["count"] += 1
+                ws["needs"] += needs
+        nodes = [
+            dict(d, ws=sorted(d["ws"].values(), key=lambda w: -w["count"])[:12])
+            for d in sorted(domains.values(), key=lambda d: -d["count"])
+        ]
+        return {"of": of, "nodes": nodes}
 
     def _concept_page(
         self, index: glance.CurationIndex, params: Dict[str, Any]

@@ -174,8 +174,8 @@ class PolicyMixin:
         counts = (getattr(self.widget, "policy", None) or {}).get("counts") or {}
         self._status(
             f"Adopted {profile['name']} {profile['version']}: {_left_text(counts)}, "
-            f"{counts.get('settled', 0):,} settled, {counts.get('deferred', 0):,} "
-            f"deferred, {counts.get('hidden', 0):,} hidden "
+            f"{counts.get('settled', 0):,} automatic, {counts.get('deferred', 0):,} "
+            f"later, {counts.get('hidden', 0):,} skipped "
             f"({time.perf_counter() - started:.1f} s). Nothing is approved "
             "or written: rules decide, you approve.",
             "success",
@@ -230,8 +230,8 @@ class PolicyMixin:
         counts = (getattr(self.widget, "policy", None) or {}).get("counts") or {}
         self._status(
             f"Policy saved: {_left_text(counts)}, {counts.get('settled', 0):,} "
-            f"settled, {counts.get('deferred', 0):,} deferred, "
-            f"{counts.get('hidden', 0):,} hidden. Approvals of changes it edited "
+            f"automatic, {counts.get('deferred', 0):,} later, "
+            f"{counts.get('hidden', 0):,} skipped. Approvals of changes it edited "
             "no longer apply.",
             "success",
         )
@@ -503,7 +503,7 @@ def draft_rule(
         when["curated"] = False
         return {
             "id": f"my-defer-uncurated-{_slug(name)}",
-            "title": f"Defer what nobody curates in {name}",
+            "title": f"Keep what nobody curates in {name} for later",
             "outcome": "defer",
             "when": when,
             "then": {},

@@ -59,6 +59,23 @@ SUB_NOTES: Dict[str, str] = {
 }
 
 
+# One operation's status as one of the five outcomes (the Plan list and its filters).
+STATUS_OUTCOME: Dict[str, str] = {
+    "needs_decision": "needs",
+    "blocked": "needs",
+    "guided": "manual",
+    "manual": "manual",
+    "deferred": "later",
+    "excluded": "skipped",
+}
+
+
+def outcome_of_status(status: Any) -> str:
+    """The outcome of an operation status; anything else planned is Automatic."""
+
+    return STATUS_OUTCOME.get(str(status or ""), "automatic")
+
+
 def five_outcomes(counts: Mapping[str, Any]) -> List[Dict[str, Any]]:
     """The five outcomes for a dict of bucket counts (the policy's ``counts``)."""
 
