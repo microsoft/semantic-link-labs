@@ -772,6 +772,29 @@ _V2_CSS = r"""
 .slls-p2f .p2f-src-to svg { width:14px; height:14px; flex:none; }
 .slls-p2f .p2f-src-to span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .slls-p2f .p2f-srclist .num { text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+.slls-p2f .p2f-keptlist li { grid-template-columns:minmax(170px,1fr) minmax(0,2fr) auto 80px; }
+.slls-p2f .p2f-keptlist li > .slls-p2f-muted { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slls-p2f .p2f-keptlist li > button { justify-self:end; }
+.slls-p2f [data-testid="discover-objects-card"] .slls-p2f-btn { white-space:nowrap; }
+.slls-p2f td.p2f-orgchange { min-width:220px; }
+.slls-p2f .p2f-apkinds { margin:4px 0 8px; font-size:13px; }
+.slls-p2f .p2f-approval-sources .p2f-settled { display:block; margin-top:2px; }
+.slls-p2f .p2f-approval-sources .p2f-settled .slls-p2f-link { color:var(--ui-accent); font-size:inherit; }
+.slls-p2f .p2f-apkinds > summary { cursor:pointer; color:var(--ui-text-secondary); padding:4px 0; }
+.slls-p2f .p2f-apkinds .p2f-apl { margin:6px 0 0; }
+.slls-p2f .p2f-subh { margin:14px 0 2px; font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-viewbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.slls-p2f .p2f-viewbar > .k { font-size:12px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-viewbar .p2f-seg { margin:0; }
+.slls-p2f .p2f-viewbar .sp { flex:1; }
+.slls-p2f .p2f-views { margin-top:12px; }
+.slls-p2f .p2f-views > .slls-p2f-card { margin:0; }
+.slls-p2f .p2f-progsrc { list-style:none; margin:0; padding:0; }
+.slls-p2f .p2f-progsrc li { display:grid; grid-template-columns:minmax(120px,1fr) minmax(0,1.6fr) 48px; align-items:center; gap:12px; padding:7px 0; border-bottom:1px solid var(--ui-border); font-size:13px; }
+.slls-p2f .p2f-progsrc li:last-child { border-bottom:0; }
+.slls-p2f .p2f-progsrc .slls-p2f-link { text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slls-p2f .p2f-progsrc b { text-align:right; font-variant-numeric:tabular-nums; }
+.slls-p2f .p2f-where-full { margin-top:16px; }
 .slls-p2f .p2f-ready { list-style:none; margin:0 0 8px; padding:0; display:flex; flex-direction:column; gap:12px; }
 .slls-p2f .p2f-ready li { display:grid; grid-template-columns:minmax(0,1fr) 44px; grid-template-areas:"l p" "t t" "s s"; gap:4px 8px; font-size:13px; }
 .slls-p2f .p2f-ready li > span { grid-area:l; font-weight:600; }
@@ -1687,7 +1710,7 @@ function render({ model, el }) {
         const head = pageHead("Discover", "What Purview holds, and what happens to it in Fabric. Purview is only read.", `${snap.status ? pill(statusText, statusClass) : ""}<button class="slls-p2f-btn ${snap.snapshot_id ? "" : "primary"}" data-inventory data-testid="discover-read" ${busy ? "disabled" : ""}>${snap.snapshot_id ? I.refresh : I.play}<span>${snap.snapshot_id ? "Read Purview again" : "Read Purview"}</span></button>${snap.snapshot_id ? `<button class="slls-p2f-btn primary" data-assessment="html" ${busyAttr()}>${I.download}<span>Assessment report</span></button>` : ""}`);
         const note = `<p class="slls-p2f-hint p2f-oneline">${I.sync} An interrupted read continues where it stopped. <details class="p2f-more"><summary>Learn more</summary><p>Reads the accessible Data Map and Unified Catalog metadata and saves progress while it runs, so an interrupted read is never mistaken for a complete one. ${conn.session_timeout_minutes ? `This notebook's Spark session stops after ${esc(conn.session_timeout_minutes)} idle minutes` : "A long read can outlast the notebook's Spark session idle timeout"}; change it from the session status at the bottom left of the notebook, or in Workspace settings \u2192 Data Engineering/Science \u2192 Spark settings \u2192 Jobs.</p><p>${esc(AGENT_NOTE)}</p></details></p>`;
         if (!snap.snapshot_id) { box.innerHTML = head + savedOnly + progress + card(I.scan, "Nothing read yet", note); return; }
-        box.innerHTML = head + savedOnly + visBanner + partner + progress + estateTiles(cov) + `<div class="p2f-cols">${sourcesCard(cov)}${readinessCard(cov)}</div>` + (plan().plan_id ? exploreHtml() : "") + discoverTech(snap, statusText, cov) + note;
+        box.innerHTML = head + savedOnly + visBanner + partner + progress + estateTiles(cov) + `<div class="p2f-cols">${sourcesCard(cov)}${readinessCard(cov)}</div>` + objectsCard(cov) + (plan().plan_id ? exploreHtml() : "") + discoverTech(snap, statusText, cov) + note;
         const tech = box.querySelector("[data-tech]");
         if (tech) tech.addEventListener("toggle", () => { s.techOpen = tech.open; });
     }
@@ -1732,6 +1755,26 @@ function render({ model, el }) {
             return `<li><span class="p2f-src-nm">${K.ico(gi(srcIcon(x.source)), "", "sm")}<b title="${esc(x.behavior || "")}">${esc(x.source)}</b></span><span class="p2f-src-to" title="${esc(x.destination || "")}">${ARROW}<span>${esc(x.destination || "")}</span></span><span class="num">${esc(num(x.assets))}</span>${outcomeChip(x.disposition === "Guided" ? "manual" : fate[0], how)}</li>`;
         }).join("");
         return card(I.database, "Data sources", rows ? `<ul class="p2f-srclist" data-testid="discover-sources">${rows}</ul>` : `<p class="slls-p2f-hint">No technical assets were read.</p>`);
+    }
+    // Discover's way into each Purview object and governance concept, and what Fabric cannot hold yet.
+    const COMING_KIND = [[/^Glossary terms/, "glossary_terms", "Glossary terms", "Fabric has no business glossary yet"], [/^Classification definitions$/, "classifications", "Classifications", "Fabric has no classifications yet"], [/^Data products$/, "data_products", "Data products", "Fabric has no data products yet"], [/^Critical data elements$/, "critical_data_elements", "Critical data elements", "Fabric has no critical data elements yet"]];
+    function objectsCard(cov) {
+        const caps = (cov.by_capability || []).filter((c) => c.kind === "definition");
+        const coming = COMING_KIND.map(([re, kind, name, why]) => {
+            const n = caps.filter((c) => re.test(c.capability)).reduce((a, c) => a + (c.count || 0), 0);
+            return n ? `<li data-testid="discover-coming"><span class="p2f-src-nm">${K.ico(gi(kind === "glossary_terms" ? "glossary" : kind.replace(/s$/, "")), "", "sm")}<b>${esc(name)}</b></span><span class="slls-p2f-muted">${esc(num(n))} \u00b7 ${esc(why)}</span>${outcomeChip("later")}<button class="slls-p2f-link" data-discover-objects="concepts" data-ckind="${esc(kind)}">Show them</button></li>` : "";
+        }).join("");
+        const comingSet = /^(Glossary terms|Critical data elements|Classification definitions|Data products|Term assignments|Classification assignments|Data-product endorsement)/;
+        const kept = (plan().deferred || []).filter((d) => !comingSet.test(d.capability || "") && !/assignments$/i.test(d.capability || "")).map((d) => {
+            const owners = /owners/i.test(d.capability || "");
+            return `<li data-testid="discover-kept"><span class="p2f-src-nm">${K.ico(gi(owners ? "owner" : "later"), "later", "sm")}<b>${esc(owners ? "Owners and stewards" : d.capability)}</b></span><span class="slls-p2f-muted">${owners ? "kept on each asset" : esc(num(d.count))} \u00b7 ${esc(d.reason || "")}</span>${K.chip("Kept", "")}<span></span></li>`;
+        }).join("");
+        const acts = `<button class="slls-p2f-btn" data-discover-objects="objects" data-testid="discover-objects">${I.scan}<span>Browse objects</span></button><button class="slls-p2f-btn" data-discover-objects="concepts" data-testid="discover-concepts">Browse concepts</button>`;
+        const body = `<p class="slls-p2f-hint">Each Purview object with its curation and what it becomes in Fabric, or each governance concept with its configuration. Both open in Plan with search and filters.</p>` +
+            (coming ? `<h4 class="p2f-subh">Coming later: Fabric cannot receive these yet</h4><ul class="p2f-srclist p2f-keptlist">${coming}</ul>` : "") +
+            (kept ? `<h4 class="p2f-subh">Kept, no Fabric destination planned</h4><ul class="p2f-srclist p2f-keptlist">${kept}</ul>` : "") +
+            (coming || kept ? `<p class="slls-p2f-hint">Nothing kept for later is written to Fabric or turned into tags, labels or permissions. Each item stays in the migration record with its Purview identity.</p>` : "");
+        return `<div data-testid="discover-objects-card">${card(I.scan, "Objects and concepts", body, acts)}</div>`;
     }
     function readinessCard(cov) {
         const r = cov.readiness;
@@ -2021,13 +2064,25 @@ function render({ model, el }) {
     }
     function blockersCard(h) {
         const qs = qOpen(qRows()).slice(0, 5);
+        // Changes held back by something other than a question: prerequisites, manual setup.
+        const waiting = (h.blockers || []).filter((b) => b.queue !== "needs" || !qs.length).slice(0, 5);
+        const waitRows = waiting.map((b) => `<li><span><b>${esc(b.text)}</b><small>${esc(kindText(b.kind))} \u00b7 ${esc(num(b.count))} change${b.count === 1 ? "" : "s"}</small></span><button class="slls-p2f-btn" data-home-go="decide" data-home-queue="${esc(b.queue)}" data-home-kind="${esc(b.kind)}" data-home-reason="${esc(b.reason || "")}" data-home-label="${esc(b.text)}">Review</button></li>`).join("");
+        const waitCard = waitRows ? card(I.alert, qs.length ? "Waiting on other work" : "Needs attention", `<ul class="p2f-blockers" data-testid="${qs.length ? "home-waiting" : "home-blockers"}">${waitRows}</ul>`) : "";
         if (qs.length) {
             const rows = qs.map((r) => `<li><span><b>${esc(qTitle(r))}</b><small>${esc(num(qChanges(r)))} change${qChanges(r) === 1 ? "" : "s"}</small></span><button class="slls-p2f-btn" data-wl-go="${esc(r.id)}">Answer</button></li>`).join("");
             const more = qOpen(qRows()).length > qs.length ? `<button class="slls-p2f-link" data-step="questions">All ${esc(num(qOpen(qRows()).length))} questions</button>` : "";
-            return card(I.alert, "Top questions", `<ul class="p2f-blockers" data-testid="home-blockers">${rows}</ul>${more}`);
+            return card(I.alert, "Top questions", `<ul class="p2f-blockers" data-testid="home-blockers">${rows}</ul>${more}`) + waitCard;
         }
-        const rows = (h.blockers || []).slice(0, 5).map((b) => `<li><span><b>${esc(b.text)}</b><small>${esc(kindText(b.kind))} \u00b7 ${esc(num(b.count))} change${b.count === 1 ? "" : "s"}</small></span><button class="slls-p2f-btn" data-home-go="decide" data-home-queue="${esc(b.queue)}" data-home-kind="${esc(b.kind)}" data-home-reason="${esc(b.reason || "")}" data-home-label="${esc(b.text)}">Review</button></li>`).join("");
-        return rows ? card(I.alert, "Needs attention", `<ul class="p2f-blockers" data-testid="home-blockers">${rows}</ul>`) : "";
+        return waitCard;
+    }
+    // Each Purview source's changes by status; a source opens its drill-down in Discover.
+    function progressCard(h) {
+        const rows = (h.progress || []).slice(0, 8);
+        if (!rows.length) return "";
+        const parts = (p) => [["applied", "done", "Done"], ["ready", "ready", "Ready"], ["needs", "needs", "Needs you"], ["blocked", "blocked", "Blocked"], ["hidden", "deferred", "Later or skipped"]].map(([k, tone, l]) => ({ n: p[k] || 0, tone, label: l }));
+        const list = rows.map((p) => `<li data-testid="home-progress-row"><button class="slls-p2f-link" data-explore-path="${esc(p.source)}" title="Open ${esc(p.source)} in Discover">${esc(p.source)}</button>${K.svg.stack(parts(p), { h: 8, label: `${p.source}: changes by status` })}<b>${esc(num(p.total))}</b></li>`).join("");
+        const more = (h.progress || []).length > rows.length ? `<button class="slls-p2f-link" data-explore-path="">All ${esc(num(h.progress.length))} sources in Discover</button>` : "";
+        return `<div data-testid="home-progress">${card(I.workflow, "Progress by Purview source", `<ul class="p2f-progsrc">${list}</ul>${K.legend(parts({}).map((x) => [x.tone, x.label]))}${more}`)}</div>`;
     }
     function overviewHtml(h, askLines, askActivity) {
         const si = h.since || {};
@@ -2041,7 +2096,7 @@ function render({ model, el }) {
         const assess = `<div class="p2f-foot-row" data-testid="home-assessment"><span class="slls-p2f-muted">Read-only assessment (writes nothing to Fabric):</span><button class="slls-p2f-btn" data-assessment="html" ${busyAttr()}>${I.download}<span>Assessment report</span></button><button class="slls-p2f-link" data-assessment="json">JSON</button><button class="slls-p2f-link" data-assessment="csv">CSV</button></div>`;
         const agents = `<div class="p2f-foot-row slls-p2f-muted">${I.sync}<span>${esc(AGENT_NOTE)}</span></div>`;
         return `<div data-testid="overview">${pageHead("Overview", "Where the migration stands, and what to do next.")}${savedNote}${nx ? K.nba(nx[0], nx[1], nx[2]) : ""}` +
-            `<div class="p2f-ov-grid"><div>${journeyCard(h)}${blockersCard(h)}</div><div>${outcomeCard(h)}` +
+            `<div class="p2f-ov-grid"><div>${journeyCard(h)}${blockersCard(h)}${progressCard(h)}</div><div>${outcomeCard(h)}` +
             card(I.users, "Requests for you", requests) +
             card(I.history, "Recent activity", activity, si.tracked && !si.first ? `<button class="slls-p2f-btn" data-mark-seen ${busyAttr()}>Mark all as seen</button>` : si.tracked ? `<button class="slls-p2f-btn" data-mark-seen ${busyAttr()}>Mark as seen</button>` : "") +
             `</div></div>${assess}${agents}</div>`;
@@ -2090,7 +2145,7 @@ function render({ model, el }) {
             const values = (dv.facets || {})[f] || [];
             if (values.length < 2 && !p[f]) return "";
             const text = (v, l) => f === "kind" ? kindText(v) : f === "status" ? label(v) : l;
-            return `<select class="slls-p2f-input slls-p2f-facet" data-facet="${f}" aria-label="${esc(FACET_LABEL[f])}"><option value="">${esc(FACET_LABEL[f])}: all</option>${values.map(([v, l, n]) => `<option value="${esc(v)}" ${String(p[f] || "") === String(v) ? "selected" : ""}>${esc(text(v, l))} (${esc(num(n))})</option>`).join("")}</select>`;
+            return `<select class="slls-p2f-input slls-p2f-facet" data-facet="${f}" aria-label="${esc(FACET_LABEL[f])}"><option value="">${esc(FACET_LABEL[f])}: all</option>${values.map(([v, l, n]) => `<option value="${esc(v)}" ${String(p[f] || "") === String(v) ? "selected" : ""}>${esc(FACET_LABEL[f])}: ${esc(text(v, l))} (${esc(num(n))})</option>`).join("")}</select>`;
         };
         return `<div class="slls-p2f-toolbar"><div class="slls-p2f-search">${I.search}<input class="slls-p2f-input" data-decide-search placeholder="Search changes, sources, qualified names (press Enter)" aria-label="Search" value="${esc(p.query || "")}"></div>
             <label class="slls-p2f-check" style="margin:0"><input type="checkbox" data-show-hidden ${p.show_hidden ? "checked" : ""}><span>Show hidden (${esc(num(dv.hidden))})</span></label>
@@ -3826,7 +3881,12 @@ function render({ model, el }) {
         return planContextHtml() + `<div class="slls-p2f-toolbar"><span>${esc(num(sim.changes_total || 0))} changed items · before → after</span><span class="sp"></span><button class="slls-p2f-btn" data-plan-draft-page="${offset - page}" ${offset ? "" : "disabled"}>Previous</button><button class="slls-p2f-btn" data-plan-draft-page="${offset + page}" ${offset + rows.length < (sim.changes_total || 0) ? "" : "disabled"}>Next</button></div>` + table(["Change", "Before", "After"], rows.map((r) => `<tr data-testid="draft-change"><td><strong title="${esc(r.title)}">${esc(readable(shortName(r.title || kindText(r.kind))))}</strong><div class="slls-p2f-muted">${esc(kindText(r.kind))}</div><details><summary style="white-space:nowrap">Technical details</summary><pre>${esc(JSON.stringify({ before: r.before, after: r.after }, null, 2))}</pre></details></td><td>${summary(r.before)}</td><td>${summary(r.after)}</td></tr>`), "No item outcomes or values change.");
     }
     function allModes() {
-        return `<details data-testid="plan-saved-views"><summary>Saved views</summary>${viewsCard(decideView())}</details><details><summary>Purview objects and capabilities</summary><button class="slls-p2f-link" data-all-mode="objects">Explore Purview objects</button> · <button class="slls-p2f-link" data-all-mode="concepts">Governance concepts</button> · <button class="slls-p2f-link" data-all-mode="ops">Bulk decisions</button> · <button class="slls-p2f-link" data-all-mode="changes">All changes</button></details>`;
+        // What Plan lists is always one visible choice; saved views open in place.
+        const pm = planMode(), om = (objView().params || {}).mode;
+        const cur = pm === "ops" ? "ops" : pm === "changes" ? "changes" : om === "concepts" ? "concepts" : "objects";
+        const nv = (decideView().views || []).length;
+        const seg = [["changes", "Changes", "Every planned change"], ["objects", "Purview objects", "Each Purview object, what it becomes and what happens to its curation"], ["concepts", "Governance concepts", "Glossaries, terms, classifications, data products and domains, with their configuration"], ["ops", "Bulk decisions", "Work queues, rules you made from decisions, and decisions for many changes at once"]].map(([k, t, tip]) => `<button type="button" data-all-mode="${k}" aria-pressed="${cur === k}" data-testid="plan-mode-${k}" title="${esc(tip)}">${esc(t)}</button>`).join("");
+        return `<div class="p2f-viewbar"><span class="k">Show</span><div class="p2f-seg sm" role="group" aria-label="Show in Plan">${seg}</div><span class="sp"></span><button class="slls-p2f-btn" data-views-toggle aria-expanded="${!!s.viewsOpen}" data-testid="plan-views-toggle">${I.workflow}<span>Saved views${nv ? ` (${esc(num(nv))})` : ""}</span></button></div>${s.viewsOpen ? `<div data-testid="plan-saved-views" class="p2f-views">${viewsCard(decideView())}</div>` : ""}`;
     }
     function destinationPlanHtml() {
         const v = objView(), p = v.params || {}, nodes = v.tree || [];
@@ -3834,7 +3894,7 @@ function render({ model, el }) {
         const branch = p.dest
             ? `<section data-testid="plan-destination-contents"><h3>${esc(p.dest)}</h3><div class="slls-p2f-toolbar"><span>${esc(num(total))} changes in this destination and the current Plan filters</span><span class="sp"></span><button class="slls-p2f-btn" data-obj-page="${offset - page}" ${offset ? "" : "disabled"}>Previous</button><button class="slls-p2f-btn" data-obj-page="${offset + page}" ${offset + page < total ? "" : "disabled"}>Next</button></div>${objListHtml(v)}</section>`
             : card(I.listTree, "Browse the destination tree", `<p>Expand a domain, workspace or lakehouse to see the changes that land there. Select a change to open the same before/after inspector.</p>${facts([["Groups", num(nodes.length)], ["Workspaces", num(nodes.reduce((n, d) => n + (d.ws || []).length, 0))], ["Changes in current filters", num(total)]])}`);
-        return `<div data-testid="plan-destination-view"><p class="slls-p2f-hint">The Fabric hierarchy, not another change list. Your Plan filters stay in effect. <button class="slls-p2f-link" data-dtab="all">Review or change filters in Changes</button></p>${branch}<details><summary>Source-to-destination choices</summary>${whereHtml()}</details></div>`;
+        return `<div data-testid="plan-destination-view"><p class="slls-p2f-hint">The Fabric hierarchy, not another change list. Your Plan filters stay in effect. <button class="slls-p2f-link" data-dtab="all">Review or change filters in Changes</button></p>${branch}</div>`;
     }
     // Where the Purview objects land: All, then each domain and its workspaces.
     function planTreeHtml(v) {
@@ -3881,7 +3941,7 @@ function render({ model, el }) {
         const clear = p.coll ? `<button class="slls-p2f-chip on" data-obj-clear="coll" title="Remove this filter">Collection: ${esc(p.coll)} \u00d7</button>` : "";
         // Purview objects with no Fabric place (mostly columns) are behind their own filter.
         const moved = p.mode === "objects" ? `<div class="p2f-fgroup" role="group" aria-label="Moved"><div class="p2f-fchips">${[["landing", "Moved"], ["unmoved", `Not moved (${num(v.unmoved || 0)})`], ["", "Every object"]].map(([k, text]) => `<button class="p2f-fchip ${(p.status || "") === k ? "on" : ""}" aria-pressed="${(p.status || "") === k}" data-obj-moved="${k}" data-testid="plan-moved-${k || "all"}" title="${k === "unmoved" ? "Purview objects nothing is planned for in Fabric, such as columns" : ""}">${esc(text)}</button>`).join("")}</div></div>` : "";
-        return `<div class="p2f-pfilters">${allModes()}${moved}<div class="p2f-fgroup" role="group" aria-label="Outcome"><span class="k">Outcome</span><div class="p2f-fchips">${outs}</div></div><div class="p2f-fgroup"><span class="k">Filter</span>${by}${kind}${src}${group}${p.mode === "changes" ? "" : cur}${clear}</div></div>`;
+        return `<div class="p2f-pfilters">${moved}<div class="p2f-fgroup" role="group" aria-label="Outcome"><span class="k">Outcome</span><div class="p2f-fchips">${outs}</div></div><div class="p2f-fgroup"><span class="k">Filter</span>${by}${kind}${src}${group}${p.mode === "changes" ? "" : cur}${clear}</div></div>`;
     }
     const STATUS_TEXT = { needs_decision: "Needs you", ready: "Ready", blocked: "Blocked", guided: "Manual", applied: "Done", noop: "Nothing to do", excluded: "Skipped", deferred: "Later" };
     function objLine(o) {
@@ -3905,10 +3965,10 @@ function render({ model, el }) {
         if (!concepts) {
             const ch = p.mode === "changes";
             const head = `<div class="slls-p2f-toolbar gl-objtools"><div class="slls-p2f-search">${I.search}<input class="slls-p2f-input" data-obj-search placeholder="${ch ? "Find a change by its source or destination" : "Find a Purview object"} (press Enter)" aria-label="Search" value="${esc(p.query || "")}"></div><span class="sp"></span><span class="slls-p2f-muted" data-testid="plan-range">${esc(num(first))}\u2013${esc(num(last))} of ${esc(num(total))} ${ch ? "changes" : "objects"}</span>${pager}<button class="slls-p2f-btn" data-export="objects" ${total ? busyAttr() : "disabled"} title="Every Purview object with what it becomes, where it lands and what happens to its curation, as CSV">${I.download}<span>Export CSV</span></button></div>`;
-            return head + planFiltersHtml(v) + objListHtml(v);
+            return `<div class="gl-modebar">${allModes()}</div>` + head + planFiltersHtml(v) + objListHtml(v);
         }
         const filters = `<select class="slls-p2f-input slls-p2f-facet" data-obj-ckind aria-label="Kind">${[["", "Every kind"], ["governance_domain", "Governance domains"], ["glossary_terms", "Glossary terms"], ["classifications", "Classifications"], ["data_products", "Data products"], ["critical_data_elements", "Critical data elements"]].map(([a, b]) => option(a, b, p.ckind || "")).join("")}</select>`;
-        const tools = `<div class="slls-p2f-toolbar gl-objtools">${allModes()}<div class="slls-p2f-search">${I.search}<input class="slls-p2f-input" data-obj-search placeholder="Find a governance concept (press Enter)" aria-label="Search" value="${esc(p.query || "")}"></div>${filters}<span class="sp"></span><span class="slls-p2f-muted">${esc(num(first))}\u2013${esc(num(last))} of ${esc(num(total))} concepts</span>${pager}</div>`;
+        const tools = `<div class="gl-modebar">${allModes()}</div><div class="slls-p2f-toolbar gl-objtools"><div class="slls-p2f-search">${I.search}<input class="slls-p2f-input" data-obj-search placeholder="Find a governance concept (press Enter)" aria-label="Search" value="${esc(p.query || "")}"></div>${filters}<span class="sp"></span><span class="slls-p2f-muted">${esc(num(first))}\u2013${esc(num(last))} of ${esc(num(total))} concepts</span>${pager}</div>`;
         const rows = (v.rows || []).map((c) => {
             const f = c.fabric || {};
             const cfg = [c.status ? `Status: ${c.status}` : "", ...(c.owners || []), ...(c.extra || [])].filter(Boolean).map((x) => `<span class="gl-tag">${esc(x)}</span>`).join("");
@@ -3989,7 +4049,7 @@ function render({ model, el }) {
         // Once shown, Policy stays the view until the person leaves it (adopting ends the first visit).
         if (dtab() === "byrule") { s.dtab = "all"; s.allMode = "changes"; bgDispatch("objects", { mode: "changes", group: "rule" }); }
         if (dtab() === "worklist") { box.innerHTML = conns0 + decideHead(dv) + questionsWhy() + worklistHtml(dv); return; }
-        if (dtab() === "where") { box.innerHTML = conns0 + decideHead(dv) + `<div class="gl-objwrap p2f-plan with-tree ${detailHtml() ? "with-detail" : ""}">${planTreeHtml(objView())}<div class="gl-objmain">${planContextHtml()}${destinationPlanHtml()}</div>${detailHtml()}</div>`; return; }
+        if (dtab() === "where") { box.innerHTML = conns0 + decideHead(dv) + `<div class="gl-objwrap p2f-plan with-tree ${detailHtml() ? "with-detail" : ""}">${planTreeHtml(objView())}<div class="gl-objmain">${planContextHtml()}${destinationPlanHtml()}</div>${detailHtml()}</div><div class="p2f-where-full" data-testid="plan-where-sources">${whereHtml()}</div>`; return; }
         if (dtab() === "rules") { s.dtab = "all"; s.allMode = "changes"; }
         if (planMode() !== "ops") {
             const det = s.planDraft && s.polDirty ? "" : detailHtml();
@@ -4036,17 +4096,23 @@ function render({ model, el }) {
         const sel = Object.keys(s.readySel).length;
         const qLeft = qOpen(qRows()).length;
         const sources = st.approval_sources || {};
+        // The changes only your rules made ready (each would otherwise be a question): a preview
+        // with each rule's changes, how many would be Low confidence on their own, and a typed count for large batches.
+        const settledN = pol().adopted ? ((pol().counts || {}).settled || 0) : 0;
+        const settledLine = (key) => key === "rules" && settledN ? `<small class="p2f-settled">${esc(num(settledN))} would have been a question without your rules \u00b7 <button class="slls-p2f-link" data-pol-approve-open data-testid="approve-policy" ${running ? "disabled" : busyAttr()}>Review and approve them</button></small>` : "";
         const breakdown = `<ul class="p2f-approval-sources" data-testid="run-sources">${[["rules", "By rules"], ["you", "By your decisions"], ["recommendation", "By recommendation"]].map(([key,title]) => {
             const group = sources[key] || {}, count = group.count || 0;
             const ruleNames = (group.rules || []).slice(0, 3).map((r) => `${r.title}: ${num(r.count)}`).join(" \u00b7 ");
-            return `<li><div><button class="slls-p2f-link" data-plan-source="${key}">${esc(title)}: <b>${esc(num(count))}</b></button>${ruleNames ? `<small>${esc(ruleNames)}</small>` : ""}</div><button class="slls-p2f-btn" data-approve-source="${key}" ${count && !running ? busyAttr() : "disabled"}>Approve<span class="p2f-sr"> ${esc(title.toLowerCase())}</span></button></li>`;
+            return `<li><div><button class="slls-p2f-link" data-plan-source="${key}">${esc(title)}: <b>${esc(num(count))}</b></button>${ruleNames ? `<small>${esc(ruleNames)}</small>` : ""}${settledLine(key)}</div><button class="slls-p2f-btn" data-approve-source="${key}" ${count && !running ? busyAttr() : "disabled"}>Approve<span class="p2f-sr"> ${esc(title.toLowerCase())}</span></button></li>`;
         }).join("")}</ul>`;
+        const kindList = (st.to_approve_kinds || []).map(([k, n]) => `<li><span>${esc(((x) => x.charAt(0).toUpperCase() + x.slice(1))(String(KIND_LABEL[k] || label(k))))}</span><b>${esc(num(n))}</b></li>`).join("");
+        const byKind = kindList ? `<details class="p2f-apkinds" data-testid="run-by-kind-box"><summary>By change type</summary><ul class="p2f-apl" data-testid="run-by-kind">${kindList}</ul></details>` : "";
         const approveCard = `<div class="slls-p2f-card p2f-apcard" data-testid="run-approve"><div class="p2f-aphead"><h3>1. Approve changes</h3></div>
-            <div class="p2f-apnum"><b>${esc(num(toApprove))}</b><span>change${toApprove === 1 ? " is" : "s are"} ready to approve${approved ? ` \u00b7 ${esc(num(approved))} approved` : ""}</span></div>${breakdown}
+            <div class="p2f-apnum"><b>${esc(num(toApprove))}</b><span>change${toApprove === 1 ? " is" : "s are"} ready to approve${approved ? ` \u00b7 ${esc(num(approved))} approved` : ""}</span></div>${breakdown}${byKind}
             ${qLeft ? `<p class="p2f-fine"><button class="slls-p2f-link" data-plan-questions data-testid="run-open-questions">${esc(num(qLeft))} question${qLeft === 1 ? "" : "s"} still open</button> \u00b7 their changes are not included.</p>` : ""}
             ${earlier ? `<p class="p2f-fine">${esc(num(earlier))} change${earlier === 1 ? " was" : "s were"} approved in an earlier session. A saved approval authorizes nothing by itself: approve again here.</p>` : ""}
             <div class="p2f-apacts"><button class="slls-p2f-btn primary" data-approve data-testid="approve-ready" ${toApprove && !running ? busyAttr() : "disabled"}>${I.check}<span>Approve all ${esc(num(toApprove))}</span></button><button class="slls-p2f-btn" data-run-choose ${ready ? "" : "disabled"}>Choose\u2026</button></div>
-            <p class="p2f-fine">Approval is yours and exact. A later change to a source, destination or plan entry voids it; nothing is written until you run it.</p></div>`;
+            <p class="p2f-fine">Approval is yours and exact. A later change to a source, destination or plan entry voids it; nothing is written until you run it.</p>${polApproveDialog()}</div>`;
         const attention = [[stale, "changed since approval. Review the current change, then approve it again.", "stale"], [st.drifted || 0, "changed in Fabric. Reassess before deciding what to keep; your edits are not overwritten.", "drifted"], [st.attention || 0, "need a result check. Read the result below, fix the reported access or setup, then reassess.", "attention"]].filter(([n]) => n);
         const attHtml = attention.length ? `<div class="p2f-att" data-testid="run-attention"><h4>Needs attention</h4><ul>${attention.map(([n, text, k]) => `<li data-att="${k}">${I.alert}<b>${esc(num(n))}</b><span>${esc(text)}</span></li>`).join("")}</ul></div>` : "";
         const state = running ? ["Running", "info"] : approved ? ["Approved, not started", "warn"] : done ? ["Done", "ok"] : ["Not started", ""];
@@ -4080,7 +4146,7 @@ function render({ model, el }) {
             const steps = (o.checklist || []).map((x) => `<label class="slls-p2f-check"><input type="checkbox" data-run-manual-step="${esc(o.op_id)}" data-key="${esc(x.key)}" data-testid="run-manual-step" ${x.done ? "checked" : ""} ${busyAttr()}><span>${esc(x.label)}${x.done ? ` <small>Recorded by ${esc(x.by || "you")}</small>` : ""}</span></label>`).join("");
             return `<li>${manualOnly ? `<input type="checkbox" data-run-manual="${esc(o.op_id)}" data-testid="run-manual-check" aria-label="Mark ${esc(o.title)} ${done ? "not done" : "done"}" ${done ? "checked" : ""} ${busyAttr()}>` : I.guided}<span class="tx"><b>${esc(o.title)}</b><small>${esc(o.note || (manualOnly ? o.requires : "Complete these prerequisites outside this tool. The migration change still needs its own approval and run."))}</small>${done ? `<small>Recorded by ${esc(o.review.by || "you")} \u00b7 ${esc(ago(o.review.at))}</small>` : ""}${steps ? `<div class="p2f-manual-steps">${steps}</div>` : ""}</span>${manualOnly ? done ? pill("Acknowledged", "") : `<span class="ui-chip" data-tone="guided">To do</span>` : ""}</li>`;
         }).join("");
-        return `<div data-testid="run-guided">${card(I.guided, "Manual tasks", `<p class="slls-p2f-hint">Do the setup outside this tool, then check it off here. Confirming records your acknowledgement only; it creates no Fabric resources and runs no migration changes.</p>${confirm}${pager("manual", true, "Search manual tasks")}<ul class="p2f-mlist">${items}</ul>`)}</div>`;
+        return `<div data-testid="run-guided">${card(I.guided, "Manual tasks", `<p class="slls-p2f-hint">Do the setup outside this tool, then check it off here. Confirming records your acknowledgement only; it creates no Fabric resources and runs no migration changes.</p>${confirm}${pager("manual", true, "Search manual tasks")}<ul class="p2f-mlist">${items}</ul>`, `<button class="slls-p2f-btn" data-home-go="decide" data-home-queue="needs" data-home-kind="guided_landing" data-testid="run-guided-open">Open in Plan</button>`)}</div>`;
     }
     // Work handed to someone who can run it (FR-30, FR-44): what was asked of this person,
     // and what this person cannot run, by workspace, with who can.
@@ -4236,7 +4302,7 @@ function render({ model, el }) {
             const waits = (o.waits || []).map((d) => `<div class="slls-p2f-note warn">${esc(d.title)} (${esc(label(d.status))}${d.wave ? `, ${esc(d.wave)}` : ""})</div>`).join("");
             const assigned = o.assigned_actor || o.assigned_scope ? `${o.assigned_actor ? `<span title="${esc(o.assigned_upn || (o.assigned_principal ? "" : "Name only: bound to an identity when this person connects"))}">${esc(o.assigned_actor)}</span>` : ""}${o.assigned_scope ? `<div class="slls-p2f-muted">${esc(o.assigned_scope_name || o.assigned_scope)}</div>` : ""}` : pill("unassigned");
             return `<tr><td><input type="checkbox" data-task-select="${esc(o.op_id)}" ${s.taskSelect[o.op_id] ? "checked" : ""} ${busyAttr()} aria-label="Select ${esc(o.title)}"></td>
-                <td><strong>${esc(KIND_LABEL[o.kind] || label(o.kind))}</strong><div class="slls-p2f-muted">${esc(o.title)}</div></td><td>${esc(o.scope_name || o.scope)}</td><td>${assigned}</td>
+                <td class="p2f-orgchange"><strong>${esc(KIND_LABEL[o.kind] || label(o.kind))}</strong><div class="slls-p2f-muted">${esc(o.title)}</div></td><td>${esc(o.scope_name || o.scope)}</td><td>${assigned}</td>
                 <td style="white-space:nowrap">${o.wave ? esc(o.wave) : '<span class="slls-p2f-muted">&ndash;</span>'}</td><td>${pill(o.priority || "unknown", PRIORITY_CLASS[o.priority] || "")}${o.priority_note ? `<div class="slls-p2f-muted">${esc(o.priority_note)}</div>` : ""}</td>
                 <td>${pill(label(o.outcome === "applied" ? "applied" : o.status), OP_STATUS_CLASS[o.outcome === "applied" ? "applied" : o.status])} ${approvalPill(o)}${(o.blockers || []).slice(0, 2).map((b) => `<div class="slls-p2f-note bad">${esc(b)}</div>`).join("")}</td><td>${waits}</td></tr>`;
         });
@@ -4837,9 +4903,10 @@ function render({ model, el }) {
     root.addEventListener("click", (event) => {
         const laterChange = event.target.closest("[data-q-later-change]");
         if (laterChange) {
-            s.polTab = "rules";
+            // Concepts kept for later are set on Policy > Concepts.
+            s.polTab = "mappings";
             openStep("policy");
-            setTimeout(() => { const g = root.querySelector('[data-testid="policy-group-concepts"]'); if (g) { g.scrollIntoView({ block: "start", behavior: "smooth" }); const f = g.querySelector("button, select"); if (f) f.focus({ preventScroll: true }); } }, 0);
+            setTimeout(() => { const f = root.querySelector("[data-pol-concept]"); const g = f && (f.closest(".pol-concept") || f); if (g) { if (g.scrollIntoView) g.scrollIntoView({ block: "start", behavior: "smooth" }); if (f.focus) f.focus({ preventScroll: true }); } }, 0);
             return;
         }
         const notice = event.target.closest("[data-review-notice]");
@@ -5038,7 +5105,7 @@ function render({ model, el }) {
         if (myUndo) { undoAnswer(myUndo.dataset.myUndo); K.toast("Answer undone: the question is open again."); draw(); return; }
         if (event.target.closest("[data-conn-change]")) { s.connFormOpen = !s.connFormOpen; drawConnection(); return; }
         if (event.target.closest("[data-side-toggle]")) { s.side = !s.side; drawDecide(); return; }
-        if (event.target.closest("[data-run-choose]")) { const c = root.querySelector("[data-testid='run-choose']"); if (c) { c.scrollIntoView({ behavior: "smooth", block: "start" }); const f = c.querySelector("input"); if (f) f.focus({ preventScroll: true }); } return; }
+        if (event.target.closest("[data-run-choose]")) { const c = root.querySelector("[data-testid='run-choose']"); if (c) { if (c.scrollIntoView) c.scrollIntoView({ behavior: "smooth", block: "start" }); const f = c.querySelector("input"); if (f) f.focus({ preventScroll: true }); } return; }
         const qOpt = event.target.closest("[data-q-opt]");
         if (qOpt) { const cur = wlCurrent().row; if (cur) { s.qSel = s.qSel || {}; s.qSel[cur.id] = Number(qOpt.dataset.qOpt); drawDecide(); const c = root.querySelector("[data-q-confirm]"); if (c && !c.disabled) c.focus(); } return; }
         const qRem = event.target.closest("[data-q-remember]");
@@ -5123,7 +5190,7 @@ function render({ model, el }) {
         if (askDone) { dispatch("ask_done", { ask_id: askDone.dataset.askDone }); return; }
         if (event.target.closest("[data-run-organize]")) {
             s.orgOpen = true; openStep("run");
-            setTimeout(() => { const o = root.querySelector("[data-organize]"); if (o) { o.scrollIntoView({ block: "start", behavior: "smooth" }); const sm = o.querySelector("summary"); if (sm) sm.focus({ preventScroll: true }); } }, 0);
+            setTimeout(() => { const o = root.querySelector("[data-organize]"); if (o) { if (o.scrollIntoView) o.scrollIntoView({ block: "start", behavior: "smooth" }); const sm = o.querySelector("summary"); if (sm) sm.focus({ preventScroll: true }); } }, 0);
             return;
         }
         const askWithdraw = event.target.closest("[data-ask-withdraw]");
@@ -5158,6 +5225,15 @@ function render({ model, el }) {
         if (objColl) { openObjects({ mode: "objects", coll: objColl.dataset.objColl, curation: "", query: "", status: "" }); return; }
         const objConcepts = event.target.closest("[data-obj-concepts]");
         if (objConcepts) { openObjects({ mode: "concepts", ckind: objConcepts.dataset.objConcepts, query: "" }, objConcepts.dataset.objHere !== undefined); return; }
+        if (event.target.closest("[data-views-toggle]")) { s.viewsOpen = !s.viewsOpen; drawDecide(); return; }
+        const discObj = event.target.closest("[data-discover-objects]");
+        if (discObj) {
+            const k = discObj.dataset.discoverObjects;
+            s.dtab = "all"; s.where = false; s.pickGid = null; s.planDraft = false; s.allMode = "objects";
+            dispatch("objects", k === "concepts" ? { mode: "concepts", ckind: discObj.dataset.ckind || "", query: "" } : { mode: "objects", status: "landing", dest: "", outcome: "", by: "", query: "", curation: "", coll: "" });
+            openTab("decide");
+            return;
+        }
         const allMode = event.target.closest("[data-all-mode]");
         if (allMode) {
             const k = allMode.dataset.allMode;

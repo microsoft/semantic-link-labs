@@ -254,3 +254,11 @@ def test_decide_as_policy_and_the_policy_approve_in_the_real_widget():
         "policy.js",
         P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":policy_first",
     )
+
+
+def test_every_pre_redesign_capability_is_reachable():
+    # Each capability of the pre-redesign screens stays reachable by navigation.
+    _run(
+        "reachability.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )

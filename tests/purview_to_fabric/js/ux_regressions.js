@@ -34,6 +34,7 @@ const live = require("./live.js");
   const e3 = await key(doc.activeElement, "/");
   out(doc.activeElement === $("[data-decide-search]"), "#2 '/' after clicking a queue button");
   // 3. Saved views.
+  if (!$('[data-testid="plan-saved-views"]')) await click($('[data-testid="plan-views-toggle"]'));
   await type($("[data-view-name]"), "P1 view"); await click($("[data-view-save]"));
   await type($("[data-view-name]"), "p1 VIEW "); await click($("[data-view-save]"));
   out($$("[data-view-open]").length === 1 && /Updated the view/.test(t.traits.status.message), "#3 saving an existing name updates it");
@@ -244,6 +245,7 @@ const live = require("./live.js");
   await click($('[data-queue="needs"]'));
   out(!!$('[data-queue="needs"]') && !!$("[data-decide-search]"), "All items holds the queues and the search");
   await click($('[data-testid="plan-view-all"]'));
+  if (!$('[data-testid="plan-saved-views"]')) await click($('[data-testid="plan-views-toggle"]'));
   out(!!$('[data-testid="plan-saved-views"]') && !$('[data-testid="wl-card"]'), "Plan Changes holds the saved views");
   const whereBtn = $('[data-dtab="where"]');
   if (whereBtn) {

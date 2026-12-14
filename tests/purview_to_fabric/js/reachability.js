@@ -1,0 +1,81 @@
+// Functional parity: every capability of the 7e87d445 build (the last build before the flow
+// redesign, installed as post2026121406) must stay reachable by navigation in the new UI.
+// Each route starts from a rail step, clicks its way in, and expects the action hooks.
+// A "?" before a click marks a step that applies only in some states.
+// Add a route when a capability is added; a failing route means a capability was lost.
+const live = require("./live.js");
+const PLAN = ['[data-step="plan"]', '[data-dtab="all"]', '[data-all-mode="changes"]'];
+const POLICY = ['[data-step="policy"]'];
+const ROUTES = [
+  // [7e87d445 location, capability, clicks, expected hooks]
+  ["Overview", "journey and next step", ['[data-step="overview"]'], ['[data-testid="overview-journey"]', '[data-step="plan"]']],
+  ["Overview", "top questions", ['[data-step="overview"]'], ['[data-testid="home-blockers"]']],
+  ["Overview", "waiting on other work (prerequisites, guided setup)", ['[data-step="overview"]'], ['[data-testid="home-waiting"]']],
+  ["Overview", "progress by Purview source, opening its drill-down", ['[data-step="overview"]'], ['[data-testid="home-progress"] [data-explore-path]']],
+  ["Overview", "since your last visit", ['[data-step="overview"]'], ["[data-mark-seen]"]],
+  ["Overview", "read-only assessment report", ['[data-step="overview"]'], ['[data-assessment="html"]', '[data-assessment="json"]', '[data-assessment="csv"]']],
+  ["Connect", "connection form and sign-in methods", ['[data-step="connect"]', "[data-conn-change]"], ["[data-auth-mode]", "[data-connect]"]],
+  ["Connect", "permission preflight", ['[data-step="connect"]'], ["[data-preflight-run], [data-preflight]"]],
+  ["Discover", "read Purview again", ['[data-step="discover"]'], ["[data-inventory]"]],
+  ["Discover", "drill down by source and account", ['[data-step="discover"]'], ["[data-explore-path]", "[data-drill-queue]"]],
+  ["Discover", "coverage, scopes read and diagnostics", ['[data-step="discover"]'], ['[data-testid="discover-tech"]', '[data-testid="capability-strip"]', "[data-diagnostics]"]],
+  ["Discover", "kept for later: coming later and kept", ['[data-step="discover"]'], ['[data-testid="discover-coming"] [data-discover-objects="concepts"]', '[data-testid="discover-kept"]']],
+  ["Plan › Purview objects", "search, curation, moved, source, decided by, export", ['[data-step="discover"]', '[data-discover-objects="objects"]'], ["[data-obj-search]", "[data-obj-curation]", "[data-obj-moved]", "[data-obj-source]", "[data-obj-by]", '[data-export="objects"]', '[data-testid="object-row"] [data-detail]']],
+  ["Plan › Governance concepts", "concepts by kind", ['[data-step="discover"]', '[data-discover-objects="concepts"]'], ["[data-obj-ckind]", "[data-obj-search]"]],
+  ["Plan › Items", "changes: outcome, kind, source, group by rule, decided by, export", PLAN, ["[data-obj-outcome]", "[data-obj-kind]", "[data-obj-source]", "[data-obj-search]", "[data-obj-group]", "[data-obj-by]", '[data-export="objects"]']],
+  ["Plan › Grouped", "queues, facets, hidden, sort, chips, select all, decide for a group", ['[data-step="plan"]', '[data-dtab="all"]', '[data-all-mode="ops"]'], ["[data-queue]", "[data-decide-search]", "[data-facet]", "[data-show-hidden]", "[data-sort]", "[data-chip]", "[data-all-matching]", "[data-group-toggle], [data-group-decide]"]],
+  ["Plan › Destinations", "choose, accounts, accept High, search", ['[data-step="plan"]', '[data-dtab="where"]'], ["[data-obj-dest]", "[data-dest-choose]", "[data-where-expand]", "[data-accept-preview]", "[data-dest-search]", "[data-dest-status]"]],
+  ["Plan › detail", "before → after, change, reset to rule, make a rule", [...PLAN, '[data-testid="object-row"] [data-detail]'], ["[data-insp-change]", "[data-pol-reset-op]", "[data-pol-op-rule]", "[data-detail-close]"]],
+  ["Plan › detail", "later until, skip with reason, wave, priority, assign", [...PLAN, '[data-testid="object-row"] [data-detail]', "[data-insp-change]"], ["[data-detail-until]", "[data-detail-defer]", "[data-detail-reason]", "[data-detail-exclude]", "[data-detail-wave]", "[data-detail-level]", "[data-detail-assign]"]],
+  ["Plan › detail", "edit value, choose, connection input (shortcut)", [...PLAN, '[data-detail^="shortcut|"]', "[data-insp-change]"], ["[data-edit]", "[data-choice]", "[data-input]", "[data-input-save]"]],
+  ["Plan › detail", "mirror tables and manual prerequisites", [...PLAN, '[data-detail^="mirror|"]', "[data-insp-change]"], ["[data-multi]", "[data-prereq]"]],
+  ["Policy › Exceptions & views", "saved views", ['[data-step="plan"]', '[data-dtab="all"]', "[data-views-toggle]"], ["[data-view-name]", "[data-view-save]"]],
+  ["Policy › Rules", "rule on/off, outcome, why with sources, values", POLICY, ["[data-pol-enabled]", "[data-pol-outcome]", "[data-pol-why]", "[data-pol-param]"]],
+  ["Policy › Rules", "switch profile", [...POLICY, "[data-pol-profiles]"], ["[data-pol-adopt]"]],
+  ["Policy › Rules", "add a rule (what it is, fact), export, import, reset", [...POLICY, "[data-pol-add]"], ['[data-pol-new="type"]', "[data-pol-export]", "[data-pol-import]", "[data-pol-reset]"]],
+  ["Policy", "later / hidden / exception counts", POLICY, ['[data-testid="policy-your-decisions"]', "[data-pol-open]"]],
+  ["Policy › Structure", "template rules with preview", [...POLICY, '[data-pol-tab="structure"]'], ['[data-testid="structure-tree"]', "[data-structure-rule]", "[data-tpl]", "[data-tpl-reset]"]],
+  ["Policy › Concepts and landing", "concepts and landing", [...POLICY, '[data-pol-tab="mappings"]'], ["[data-pol-concept]", "[data-pol-landing]"]],
+  ["Policy › People and access", "role mappings", [...POLICY, '[data-pol-tab="people"]'], ["[data-pol-access]"]],
+  ["Questions", "questions in focus and list", ['[data-step="plan"]', '[data-dtab="worklist"]'], ['[data-testid="wl-card"]', "[data-wl-pick]", '[data-q-mode="focus"]', '[data-q-mode="list"]']],
+  ["Questions", "connections: per account, select all, one for all, keep for later", ['[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick^="conns"]'], ["[data-conns-pick]", "[data-conns-all]", "[data-q-confirm]", '[data-testid="conns-apply"]', '[data-testid="conns-one"]', '[data-testid="conns-defer"]']],
+  ["Questions", "ask someone, remember as a rule", ['[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick]:not([data-wl-type="conns"])'], ["[data-wl-ask]", "[data-q-remember], [data-pol-remember]"]],
+  ["Questions", "concept kept for later, change it in Policy", ['[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick="defer.glossary_terms"]', "[data-q-later-change]"], ["[data-pol-concept]"]],
+  ["Run", "approve by source, choose, execute", ['[data-step="run"]'], ["[data-approve-source], [data-approve]", "[data-run-choose]", "[data-execute]"]],
+  ["Run", "by change type", ['[data-step="run"]'], ['[data-testid="run-by-kind"]']],
+  ["Run", "approve settled by policy: preview, Low on their own, typed confirm", ['[data-step="run"]', '[data-testid="approve-policy"]'], ['[data-testid="policy-approve-dialog"]', "[data-pol-approve]", "[data-pol-approve-cancel]"]],
+  ["Run", "choose changes to approve", ['[data-step="run"]', "[data-run-choose]"], ["[data-ready-pick]", "[data-approve-selected]"]],
+  ["Run", "manual tasks, open them in Plan, landing readiness", ['[data-step="run"]'], ['[data-testid="run-guided"]', '[data-testid="run-guided-open"]', "[data-readiness], [data-readiness-refresh]"]],
+  ["Run › Organize", "assign, wave and priority", ['[data-step="run"]', "?[data-run-organize]", "?[data-organize] summary"], ["[data-org-assign]", "[data-org-wave]", "[data-org-priority]", "[data-task-filter]"]],
+  ["History", "timeline, applied changes with undo, reassess", ['[data-step="history"]'], ['[data-testid="history-timeline"], [data-testid="history-audit"]', "[data-undo-plan]", "[data-reassess]"]],
+  ["Verify", "checklist, download, closeout, continuity evidence", ['[data-step="verify"]'], ["[data-readiness-refresh]", "[data-readiness-download]", "[data-closeout]", "[data-cont-save]", "[data-cont-status]"]],
+  ["Requests", "requests to decide or review", ['[data-step="requests"]'], ['[data-testid="requests"], [data-pane="tasks"] .slls-p2f-card']],
+];
+(async () => {
+  const t = await live();
+  const { $, $$, click } = t;
+  const doc = t.dom.window.document;
+  [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
+  // Adopt the default profile once, as a user would on first visit.
+  await click($('[data-step="policy"]'));
+  if (!$("[data-pol-enabled]") && $("[data-pol-adopt]")) await click($("[data-pol-adopt]"));
+  const lost = [];
+  for (const [where, what, clicks, expect] of ROUTES) {
+    let path = "";
+    for (const step of clicks) {
+      // A leading "?" marks a click that applies only in some states, such as adopting a policy once.
+      const optional = step.startsWith("?"), sel = optional ? step.slice(1) : step;
+      const n = $(sel);
+      if (!n) { if (optional) continue; path = `cannot reach ${sel}`; break; }
+      await click(n);
+    }
+    const missing = path ? [path] : expect.filter((sel) => !$(sel));
+    console.log((missing.length ? "LOST " : "OK   ") + `${where}: ${what}${missing.length ? ` (missing ${missing.join(", ")})` : ""}`);
+    if (missing.length) {
+      lost.push(what);
+      if (process.env.P2F_REACH_DUMP) console.log("  hooks here: " + [...new Set($$("*").flatMap((e) => Object.keys(e.dataset)))].sort().join(" "));
+    }
+  }
+  console.log(t.errors.length ? "ERRORS:\n" + t.errors.join("\n") : "no errors");
+  t.close(); process.exit(!lost.length && !t.errors.length ? 0 : 1);
+})().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });
