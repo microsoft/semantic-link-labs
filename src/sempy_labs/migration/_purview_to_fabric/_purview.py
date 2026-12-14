@@ -434,6 +434,7 @@ class PurviewSource:
             ("data_map_glossary", DATA_MAP, self.extract_datamap_glossary),
             ("data_map_type_definitions", DATA_MAP, self.extract_datamap_typedefs),
             ("data_map_collections", DATA_MAP, self.extract_collections),
+            ("metadata_policies", DATA_MAP, self.extract_metadata_policies),
             ("governance_domains", UNIFIED_CATALOG, self.extract_domains),
             ("glossary_terms", UNIFIED_CATALOG, self.extract_terms),
             ("critical_data_elements", UNIFIED_CATALOG, self.extract_cdes),
@@ -873,6 +874,38 @@ class PurviewSource:
             )
         result.status = _status_for(items, problems, page)
         result.detail = "; ".join(problems) or None
+        return result
+
+    def extract_metadata_policies(self) -> ExtractionResult:
+        """Read direct Data Map collection role memberships, never source access policies.
+
+        https://learn.microsoft.com/rest/api/purview/metadatapolicydataplane/metadata-policy/list-all
+        """
+
+        # This documented listing uses "values" and nextLink, not account collections'
+        # $skipToken contract. Keep denied/partial reads visible as their own scope.
+        from sempy_labs.migration._purview_to_fabric._http import next_link_of
+
+        url = f"{self.account_base}/policyStore/metadataPolicies?api-version=2021-07-01-preview"
+        origin, seen, pages, items = url, set(), 0, []
+        while url and url not in seen and pages < 1000:
+            seen.add(url)
+            payload = self.client.get(url, family="metadata_policies")
+            items.extend(collection_of(payload, "values", "metadata policies"))
+            pages += 1
+            url = next_link_of(payload, origin, "metadata policies")
+        items, problems = validated_items(items, ("id",), "metadata_policy")
+        result = ExtractionResult("metadata_policies", DATA_MAP, EXTRACTED, pages=pages)
+        result.objects = [
+            ExtractedObject("metadata_policy", str(item["id"]), item.get("name"), item)
+            for item in items
+        ]
+        result.status = (
+            PARTIAL if url or problems else EXTRACTED if items else EXTRACTED_EMPTY
+        )
+        result.detail = "; ".join(problems) or (
+            "Listing is incomplete." if url else None
+        )
         return result
 
     # -- Unified Catalog --------------------------------------------------------

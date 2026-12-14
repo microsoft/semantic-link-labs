@@ -352,7 +352,8 @@ class UndoPlanner:
                     lambda t: t["destination"].get("domain") == domain_id,
                 )
                 if t in self.selected
-                for p in self.targets[t]["destination"].get("principals") or []
+                for p in (self.targets[t].get("result") or {}).get("owned_principals")
+                or []
             }
 
             def keys(values):
@@ -409,21 +410,78 @@ class UndoPlanner:
 
     def _undo_assign_domain_role(self, op, target) -> None:
         dest = target["destination"]
+        owned = (target.get("result") or {}).get("owned_principals")
         op.update(
             kind="remove_domain_role",
             destination={
                 "domain": dest.get("domain"),
                 "role": dest.get("role"),
-                "principals": dest.get("principals") or [],
+                "principals": owned or [],
             },
             destination_label=f"Domain {dest.get('domain')}",
             requires="Fabric administrator",
         )
-        op["warnings"].append(
-            "Removes only the principals this migration granted; a principal that "
-            "already had the role before is removed too, as Fabric does not record "
-            "who granted it."
+        if owned is None:
+            _block(
+                op,
+                BLOCKED,
+                "No receipt proves which principals this tool added; existing access is kept. Review manually.",
+            )
+        elif not owned:
+            op["status"] = NOOP
+            op["note"] = "The tool added no principals; existing access is kept."
+        else:
+            op["warnings"].append(
+                "Removes only newly added principals recorded in this tool's grant receipt; pre-existing access is kept."
+            )
+
+    def _undo_assign_workspace_role(self, op, target) -> None:
+        dest = target["destination"]
+        owned = (target.get("result") or {}).get("owned_assignments")
+        op.update(
+            kind="remove_workspace_role",
+            destination={
+                "workspace_id": dest.get("workspace_id"),
+                "assignment": owned[0] if owned and len(owned) == 1 else {},
+            },
+            destination_label=dest.get("workspace_id"),
+            requires="Workspace Admin",
         )
+        if owned is None or len(owned) > 1:
+            _block(
+                op,
+                BLOCKED,
+                "No unambiguous grant receipt exists; existing access is kept. Review manually.",
+            )
+            return
+        if not owned:
+            op["status"] = NOOP
+            op["note"] = "This tool added no workspace assignment."
+            return
+        rows, error = self._read(
+            "workspace_roles|" + dest["workspace_id"],
+            lambda: self.fabric.list_workspace_principals(dest["workspace_id"]),
+        )
+        if error is not None:
+            _block(
+                op, BLOCKED, "Existing workspace roles cannot be read; access is kept."
+            )
+            return
+        current = next(
+            (r for r in rows if r.get("assignment_id") == owned[0]["assignment_id"]),
+            None,
+        )
+        if current is None:
+            op["status"] = NOOP
+        elif (current.get("object_id"), current.get("role")) != (
+            owned[0]["object_id"],
+            owned[0]["role"],
+        ):
+            _block(
+                op,
+                BLOCKED,
+                "This assignment now has a different principal or role; it is kept.",
+            )
 
     def _undo_set_domain_default_label(self, op, target) -> None:
         dest = target["destination"]

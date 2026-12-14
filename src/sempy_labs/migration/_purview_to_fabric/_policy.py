@@ -132,6 +132,9 @@ FACTS: Dict[str, Tuple[str, str]] = {
     ),
     "guided_steps": ("bool", "Has steps to do by hand (guided work)"),
     "concept": ("text", "Governance concept (glossary_term, cde, classification, ...)"),
+    "governance_role": ("text", "Exact source governance role of an access mapping"),
+    "fabric_role": ("text", "Proposed Fabric domain or workspace role"),
+    "access_target": ("text", "Exact target name for a governance access question"),
     "item_count": ("number", "Items of the concept"),
 }
 OPERATORS = ("not", "glob", "contains", "tokens", "min", "max", "in")
@@ -981,6 +984,7 @@ _TYPES = {
     "reuse_domain": "domain",
     "set_domain_description": "domain_description",
     "assign_domain_role": "domain_admins",
+    "assign_workspace_role": "workspace_access",
     "set_domain_certifiers": "domain_certifiers",
     "set_domain_default_label": "domain_default_label",
     "assign_workspace_domain": "workspace_domain",
@@ -1634,6 +1638,11 @@ def op_facts(op: Dict[str, Any], ctx: FactContext) -> Dict[str, Any]:
     rec_conf = rec.get("confidence")
     facts["type"] = kind_type
     facts["kind"] = kind
+    facts["governance_role"] = (op.get("access_mapping") or {}).get("role")
+    facts["fabric_role"] = (op.get("destination") or {}).get("role")
+    facts["access_target"] = (
+        op.get("destination_label") if op.get("access_mapping") else None
+    )
     facts["status"] = op.get("status")
     facts["confidence"] = str(rec_conf).casefold() if rec_conf else None
     facts["recommended"] = bool(
@@ -2185,11 +2194,23 @@ def evaluate(
                     if record is not None and not is_reset(record):
                         stats["exceptions"] += 1
                         if key not in result.exceptions:
+                            personal_value = (record.get("destination") or {}).get(
+                                "value"
+                            )
+                            rule_value = value
+                            if aspect == "review":
+                                personal_value = (personal_value or {}).get("status")
+                                rule_value = (rule_value or {}).get("status")
                             result.exceptions[key] = {
                                 "subject": subject,
                                 "aspect": aspect,
                                 "rule": rule["id"],
                                 "title": rule["title"],
+                                "layer": rule["layer"],
+                                "value": _shown(rule_value),
+                                "outcome": rule["outcome"],
+                                "different": contract.canonical_json(personal_value)
+                                != contract.canonical_json(rule_value),
                                 "op_id": (
                                     row["op"]["op_id"] if row_kind == "op" else None
                                 ),
@@ -2366,6 +2387,13 @@ def annotate(
         if op is None:
             continue
         note = dict(entry, profile=policy.ref, profile_label=policy.label)
+        if (
+            op.get("kind") in ("assign_domain_role", "assign_workspace_role")
+            and note.get("outcome") == "settle"
+        ):
+            # Access grants can be suggested, never put in the Automatic bucket,
+            # including rules imported from an older or edited profile (FR-88).
+            note["outcome"] = "decide"
         review = person.get(_base(op), "review") if person is not None else None
         if (
             isinstance(review, dict)

@@ -1143,10 +1143,16 @@ class LandingPlanner:
             "destination_label": f"MirroredDatabase '{name}'",
         }
         description = next((d for d in map(_description_of, views) if d), None)
-        if description:
+        from sempy_labs.migration._purview_to_fabric._owners import contacts
+        from sempy_labs.migration._purview_to_fabric._mappings import concept_target
+
+        if description or (
+            concept_target(self.p.mappings, "owners").get("to") == "description"
+            and contacts(views)
+        ):
             op_id = f"mirror_description|{unit['key']}"
             override = self.p.decisions.get(op_id, "value")
-            after = override if override is not None else description
+            after = override if override is not None else (description or "")
             current = ""
             op = _op(
                 op_id,
@@ -1161,6 +1167,8 @@ class LandingPlanner:
                 editable=True,
                 **common,
             )
+            self.p._with_owners(op, views)
+            after = op["after"]
             self.p._apply_edits(op)
             self.p.ops.append(op)
             if len(after) > DESCRIPTION_LIMIT:

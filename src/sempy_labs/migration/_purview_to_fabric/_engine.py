@@ -73,6 +73,7 @@ from sempy_labs.migration._purview_to_fabric._planning import (
     assignee_subject,
     canonical_assets,
     latest_applied,
+    ready_to_approve,
     split_generation,
 )
 from sempy_labs.migration._purview_to_fabric._purview import (
@@ -663,7 +664,7 @@ class MigrationSession:
             return (
                 f"{where} uses a Delta table feature that the reader in this environment "
                 f"does not support {detail}. Tables written by Fabric Spark use deletion "
-                'vectors: install a current deltalake (pip install -U "deltalake>=1.6") '
+                'vectors: install a current deltalake (pip install -q --disable-pip-version-check -U "deltalake>=1.6") '
                 "or open the migration in a Fabric notebook. Your access was not the problem."
             )
         if kind == "package":
@@ -1514,7 +1515,11 @@ class MigrationSession:
         if remembered is None:
             return
         for op in operations:
-            if op.get("kind") not in ("assign_domain_role", "set_domain_certifiers"):
+            if op.get("kind") not in (
+                "assign_domain_role",
+                "assign_workspace_role",
+                "set_domain_certifiers",
+            ):
                 continue
             for principal in (
                 (op.get("after") or {}).get("principals")
@@ -3177,6 +3182,8 @@ class MigrationSession:
         self._open_concepts(counts, state, draft, evaluation, planner)
         self._suggest(counts, draft)
         current = self._policy_eval or policy_rules.Evaluation(draft)
+        from sempy_labs.migration._purview_to_fabric._decision_flow import draft_changes
+
         planned = sum(
             1
             for r in evaluation.overlay.values()
@@ -3187,6 +3194,7 @@ class MigrationSession:
             "counts": counts,
             "rules": policy_rules.rules_view(draft, evaluation),
             "diff": policy_rules.diff(current, evaluation),
+            "changes": draft_changes(plan["operations"], current, evaluation),
             "conflicts": evaluation.conflicts[:50],
             "conflict_count": len(evaluation.conflicts),
             "new_workspaces": planned,
@@ -4282,11 +4290,11 @@ class MigrationSession:
         wanted = set(op_ids) if op_ids is not None else None
         if fingerprints is not None:
             wanted = set(fingerprints) if wanted is None else wanted & set(fingerprints)
+        decisions = Decisions(state)
         selected = {
             op["op_id"]: op["fingerprint"]
             for op in plan["operations"]
-            if op["status"] == READY
-            and op["included"]
+            if ready_to_approve(op, decisions)
             and (wanted is None or op["op_id"] in wanted)
             and (
                 fingerprints is None
@@ -4539,6 +4547,24 @@ class MigrationSession:
         admin = checks.get("Create or update Fabric domains")
         make_workspace = checks.get("Create Fabric workspaces")
         for op in operations:
+            if op["kind"] in ("assign_workspace_role", "remove_workspace_role"):
+                from sempy_labs.migration._purview_to_fabric._access import (
+                    workspace_grant_permission,
+                )
+
+                workspace_id = (op.get("destination") or {}).get("workspace_id")
+                permission = (
+                    workspace_grant_permission(self._planning_fabric, workspace_id)
+                    if isinstance(workspace_id, str)
+                    else contract.UNKNOWN
+                )
+                op["actor_permission"] = permission
+                if permission != contract.AUTHORIZED and op["status"] == READY:
+                    op["status"] = BLOCKED
+                    op["blockers"].append(
+                        "Workspace Admin permission must be verified before an access change."
+                    )
+                continue
             if op["kind"] == "create_workspace" and (
                 make_workspace == contract.DENIED_PERMISSION
             ):

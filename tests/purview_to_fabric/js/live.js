@@ -27,14 +27,23 @@ module.exports = async function live() {
   const el = dom.window.document.getElementById("host");
   mod.default.render({ model, el });
   const frame = () => new Promise((r) => setTimeout(r, 30));
+  const step = async () => {
+    await frame();
+    if (!queue.length) return null;
+    const a = queue.shift();
+    py.stdin.write(JSON.stringify(a) + "\n");
+    apply((await next()).traits);
+    await frame();
+    return a;
+  };
   const settle = async () => {
     await frame();
-    while (queue.length) { const a = queue.shift(); py.stdin.write(JSON.stringify(a) + "\n"); apply((await next()).traits); await frame(); }
+    while (queue.length) await step();
   };
   const W = dom.window;
   const click = async (n) => { n.dispatchEvent(new W.MouseEvent("pointerdown", { bubbles: true })); n.dispatchEvent(new W.MouseEvent("mousedown", { bubbles: true })); n.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle(); };
   const key = async (target, k, opts = {}) => { const e = new W.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, opts)); target.dispatchEvent(e); await settle(); return e; };
   const type = async (n, v) => { n.focus(); n.value = v; n.dispatchEvent(new W.Event("input", { bubbles: true })); await settle(); };
   const close = () => { py.stdin.end(); py.kill(); };
-  return { dom, W, el, $: (s) => el.querySelector(s), $$: (s) => [...el.querySelectorAll(s)], model, traits, sent, errors, settle, click, key, type, close, apply };
+  return { dom, W, el, $: (s) => el.querySelector(s), $$: (s) => [...el.querySelectorAll(s)], model, traits, sent, errors, step, settle, click, key, type, close, apply };
 };

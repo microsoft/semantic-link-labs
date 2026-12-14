@@ -432,6 +432,11 @@ def routes(domain_scoped: bool = False) -> List[Tuple[str, str, Any]]:
         ("GET", "/relationships", relationships),
         ("GET", "/dataAssets", _uc([])),
         ("GET", "/catalog/policies", lambda call: FakeResponse(200, {"values": []})),
+        (
+            "GET",
+            "/policyStore/metadataPolicies",
+            lambda call: FakeResponse(200, {"values": []}),
+        ),
         ("GET", "/objectives", _uc([])),
     ]
 

@@ -28,16 +28,47 @@ CONCEPT_TARGETS = {
     "cde": ("defer", "tag", "ignore"),
     "classification": ("defer", "tag", "ignore"),
     "data_product": ("defer", "tag", "ignore"),
+    "owners": ("defer", "description", "ignore"),
     "native_tag": ("tag", "ignore"),
     "global_label": ("label", "ignore"),
     "description": ("description", "ignore"),
 }
+ACCESS_ROLES = {
+    "collection_admin": "Data Map · Collection admin",
+    "data_source_admin": "Data Map · Data source admin",
+    "data_curator": "Data Map · Data curator",
+    "data_reader": "Data Map · Data reader",
+    "governance_domain_owner": "Unified Catalog · Governance domain owner",
+    "data_steward": "Unified Catalog · Data steward",
+    "data_product_owner": "Unified Catalog · Data product owner",
+    "governance_domain_reader": "Unified Catalog · Governance domain reader",
+    "catalog_reader": "Unified Catalog · Catalog reader",
+}
+DOMAIN_ACCESS_ROLES = ("skip", "Admins", "Contributors")
+WORKSPACE_ACCESS_ROLES = ("skip", "Admin", "Member", "Contributor", "Viewer")
+ACCESS_MODES = ("suggest", "ask", "skip")
+ACCESS_DEFAULTS = {
+    role: {
+        "domain": (
+            "Admins"
+            if role == "governance_domain_owner"
+            else "Contributors" if role == "data_steward" else "skip"
+        ),
+        "workspace": "skip",
+        "mode": (
+            "suggest" if role in ("governance_domain_owner", "data_steward") else "skip"
+        ),
+    }
+    for role in ACCESS_ROLES
+}
 DEFAULTS: Dict[str, Any] = {
+    "access_roles": ACCESS_DEFAULTS,
     "concepts": {
         "glossary_term": {"to": "defer", "until": "capability:fabric_glossary"},
         "cde": {"to": "defer", "until": "capability:fabric_cde"},
         "classification": {"to": "defer", "until": "capability:fabric_classifications"},
         "data_product": {"to": "defer", "until": "capability:fabric_data_products"},
+        "owners": {"to": "defer", "until": "capability:fabric_owners"},
         "native_tag": {"to": "tag"},
         "global_label": {"to": "label"},
         "description": {"to": "description", "overwrite": "when_empty"},
@@ -72,10 +103,36 @@ def merge(base: Dict[str, Any], override: Any) -> Dict[str, Any]:
     if unknown:
         reasons.append(f"Unknown mapping sections: {', '.join(sorted(unknown))}.")
     result = {
+        "access_roles": {
+            k: dict(v)
+            for k, v in dict(
+                ACCESS_DEFAULTS, **(base.get("access_roles") or {})
+            ).items()
+        },
         "concepts": dict(DEFAULTS["concepts"], **(base.get("concepts") or {})),
         "tag_names": dict(DEFAULTS["tag_names"], **(base.get("tag_names") or {})),
         "landing": dict(DEFAULTS["landing"], **(base.get("landing") or {})),
     }
+    access = override.get("access_roles") or {}
+    if not isinstance(access, dict):
+        raise _err(["access_roles must map readable governance roles to access rules."])
+    for role, spec in access.items():
+        if role not in ACCESS_ROLES or not isinstance(spec, dict):
+            reasons.append(f"Unknown or invalid governance access role '{role}'.")
+            continue
+        merged = dict(result["access_roles"][role], **spec)
+        if (
+            set(spec) - {"domain", "workspace", "mode"}
+            or merged.get("domain") not in DOMAIN_ACCESS_ROLES
+            or merged.get("workspace") not in WORKSPACE_ACCESS_ROLES
+            or merged.get("mode") not in ACCESS_MODES
+        ):
+            reasons.append(
+                f"Invalid access mapping for '{role}': choose domain/workspace roles "
+                "and Suggest, Ask me or Skip. Access is never Automatic."
+            )
+            continue
+        result["access_roles"][role] = merged
     for concept, target in (override.get("concepts") or {}).items():
         if concept not in CONCEPT_TARGETS:
             reasons.append(f"Unknown concept '{concept}' in mappings.")
@@ -181,8 +238,13 @@ def transform_value(op: Dict[str, Any], spec: Dict[str, Any]) -> Optional[str]:
     current = after.get("description") if isinstance(after, dict) else after
     if not isinstance(current, str) or not current.strip():
         return None
-    cleaned = clean_text(current) if spec.get("transform") == "clean" else current
-    if spec.get("truncate"):
+    owners = op.get("owners") or {}
+    line = owners.get("line") if owners.get("status") == "description" else None
+    base = (
+        current[: -len(line)].rstrip() if line and current.endswith(line) else current
+    )
+    cleaned = clean_text(base) if spec.get("transform") == "clean" else base
+    if spec.get("truncate") and not line:
         from sempy_labs.migration._purview_to_fabric._planning import (
             DESCRIPTION_LIMIT,
         )
@@ -190,4 +252,6 @@ def transform_value(op: Dict[str, Any], spec: Dict[str, Any]) -> Optional[str]:
         note = " \u2026 (see Purview)"
         if len(cleaned) > DESCRIPTION_LIMIT:
             cleaned = cleaned[: DESCRIPTION_LIMIT - len(note)].rstrip() + note
+    if line:
+        cleaned = (cleaned + "\n\n" if cleaned else "") + line
     return cleaned if cleaned != current else None

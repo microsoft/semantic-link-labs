@@ -72,6 +72,29 @@ def test_only_the_approved_subset_and_its_approved_prerequisites_run():
     assert _kinds(fabric) == ["create_domain", "create_domain"]
 
 
+@pytest.mark.parametrize("status", ["deferred", "excluded"])
+@pytest.mark.parametrize("approved_before", [False, True])
+def test_later_and_skipped_never_run_even_with_an_earlier_approval(
+    status, approved_before
+):
+    session, _ = fakes.make_session(fabric=fakes.FakeFabric(), fabric_assets=True)
+    session.connect()
+    session.inventory()
+    op_id = _domain_op_id(session, "Sales")
+    if approved_before:
+        session.approve([op_id])
+    plan = session.decide(op_id, "review", {"status": status})
+    op = next(row for row in plan["operations"] if row["op_id"] == op_id)
+    approval = session.approve(fingerprints={op_id: op["fingerprint"]})
+    assert op_id in approval["not_approved"]
+    summary = session.execute()
+    assert op_id not in summary["applied"]
+    assert session.fabric.writes == []
+    if approved_before:
+        assert op_id in summary["blocked"]
+        assert "reopen" in _task(session, op_id)["outcomes"][-1]["detail"]
+
+
 def test_another_actors_approval_is_not_reused():
     store = MemoryStateStore()
     _approved(store=store)

@@ -63,6 +63,23 @@ _TAG_NAME = re.compile(r"^(?! )(?=.*[A-Za-z0-9]).+$")
 _GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 
 
+def ready_to_approve(
+    op: Dict[str, Any], decisions: Optional["Decisions"] = None
+) -> bool:
+    """Keep Later and Skipped out of approval even when the underlying work is ready."""
+
+    review = (
+        decisions.get(op.get("base_op") or op["op_id"], "review")
+        if decisions is not None
+        else op.get("review") or op.get("review_hidden")
+    )
+    hidden = isinstance(review, dict) and review.get("status") in (
+        "deferred",
+        "excluded",
+    )
+    return op.get("status") == READY and bool(op.get("included")) and not hidden
+
+
 class Decisions:
     """The latest recorded decision per (subject, aspect).
 
@@ -547,6 +564,7 @@ class Planner:
         DomainSettingsPlanner(self).build(domain_ops)
         item_matches = [m for m in self.matches if m["status"] == MATCHED]
         workspace_ops = self._plan_workspace_domains(item_matches, domain_ops)
+        self._access_domains = domain_ops
         self._plan_descriptions(item_matches)
         self._plan_tags(item_matches, workspace_ops)
         self._plan_labels(item_matches)
@@ -564,6 +582,9 @@ class Planner:
             self.matches,
             ((self.state.migration or {}).get("destination") or {}).get("workspace_id"),
         ).build()
+        from sempy_labs.migration._purview_to_fabric._access import AccessPlanner
+
+        AccessPlanner(self).build(self._access_domains)
         self._plan_deferred()
         self.apply_landing_mapping(self.ops)
         self._supersede()
@@ -710,6 +731,7 @@ class Planner:
                     "(FR-88)."
                 ],
             )
+            self._with_owners(op, [obj])
             self._apply_edits(op)
             # What the target architecture reads, so its preview can re-apply edited
             # rules without a new plan (AC-86.4).
@@ -746,6 +768,7 @@ class Planner:
                 op["choice"] = choice
                 op["choice_aspect"] = "reuse"
             if chosen is not None:
+                op.pop("owners", None)
                 op.update(
                     kind="reuse_domain",
                     requires=None,
@@ -859,6 +882,7 @@ class Planner:
                 )
             if not name.strip():
                 _block(op, BLOCKED, "The domain name is empty.")
+            description = op["after"].get("description")
             if description and len(description) > DESCRIPTION_LIMIT:
                 _block(
                     op,
@@ -936,8 +960,6 @@ class Planner:
     def _plan_domain_description(self, domain_op, obj, existing, description) -> None:
         """Reusing a domain changes nothing unless a description update is approved (AC-19.2)."""
 
-        if not description or (existing.get("description") or "") == description:
-            return
         op_id = f"domain_description|{obj['object_key']}"
         op = _op(
             op_id,
@@ -955,6 +977,10 @@ class Planner:
             depends_on=[domain_op["op_id"]],
             included=False,
         )
+        self._with_owners(op, [obj])
+        description = op["after"]
+        if not description or (existing.get("description") or "") == description:
+            return
         self._apply_edits(op)
         if len(description) > DESCRIPTION_LIMIT:
             _block(
@@ -1158,13 +1184,25 @@ class Planner:
                     if d
                 }
             )
+            owner_objects = [
+                view for m in members for view in self._asset_views(m["source_key"])
+            ]
             if not values:
-                continue
+                from sempy_labs.migration._purview_to_fabric._owners import contacts
+                from sempy_labs.migration._purview_to_fabric._mappings import (
+                    concept_target,
+                )
+
+                if concept_target(self.mappings, "owners").get("to") not in (
+                    "description",
+                    "ignore",
+                ) or not contacts(owner_objects):
+                    continue
             item = members[0]["item"]
             op_id = f"item_description|{workspace_id}/{item_id}"
             override = self.decisions.get(op_id, "value")
             current = item.get("description") or ""
-            after = override if override is not None else values[0]
+            after = override if override is not None else (values[0] if values else "")
             op = _op(
                 op_id,
                 "set_item_description",
@@ -1182,6 +1220,8 @@ class Planner:
                 requires="Contributor (write) permission on the item",
                 editable=True,
             )
+            self._with_owners(op, owner_objects)
+            after = op["after"]
             self._apply_edits(op)
             self.ops.append(op)
             if len(values) > 1 and override is None:
@@ -1233,6 +1273,61 @@ class Planner:
             if value:
                 return value
         return None
+
+    def _with_owners(self, op: Dict[str, Any], objects: List[Dict[str, Any]]) -> None:
+        """Project the Owners and experts setting into an empty description only."""
+
+        from sempy_labs.migration._purview_to_fabric._owners import describe
+        from sempy_labs.migration._purview_to_fabric._mappings import concept_target
+
+        after = op.get("after")
+        before = op.get("before")
+        previous = self._applied_after(op["op_id"])
+        current = (
+            before.get("description") if isinstance(before, dict) else before
+        ) or ""
+        previous_text = (
+            previous.get("description") if isinstance(previous, dict) else previous
+        )
+        dispatched = dispatch_record(self._latest_applied_task(op["op_id"])) or {}
+        remembered = dispatched.get("owners") or {}
+        hashes = sorted(
+            set(op.get("source_hashes") or []) | {o["payload_hash"] for o in objects}
+        )
+        if (
+            current
+            and current == previous_text
+            and remembered.get("status") == "description"
+            and sorted(dispatched.get("source_hashes") or []) == hashes
+            and concept_target(self.mappings, "owners").get("to") == "description"
+            and self.decisions.get(op["op_id"], "value") is None
+        ):
+            # A later kernel may have no Graph sign-in. Account for the exact
+            # names this tool already wrote, rather than resolving them again.
+            text, owners = current, dict(remembered)
+        else:
+            text, owners = describe(
+                self,
+                objects,
+                (after.get("description") if isinstance(after, dict) else after) or "",
+                current,
+                previous_text,
+            )
+        if not owners:
+            return
+        op["owners"] = owners
+        if owners["status"] == "description":
+            op["source_hashes"] = hashes
+        if isinstance(after, dict):
+            after["description"] = text or None
+        else:
+            op["after"] = text
+        op["warnings"].append(owners["reason"])
+        if not text and op["kind"] in (
+            "set_item_description",
+            "set_domain_description",
+        ):
+            op.update(status=EXCLUDED, included=False)
 
     # -- tags (FR-29, FR-49) -----------------------------------------------------------------
     # Purview concepts a policy can map to Fabric tags (FR-93), with the relations

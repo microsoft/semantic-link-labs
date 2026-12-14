@@ -176,7 +176,18 @@ class DomainSettingsPlanner:
                 return None
             if found is None:
                 return None
-            return {str(g["name"]).casefold(): g for g in found}
+            grouped = {}
+            for group in found:
+                grouped.setdefault(str(group["name"]).casefold(), {})[
+                    group["id"]
+                ] = group
+            # Display names are not unique in Entra. Never select one of several
+            # same-named groups arbitrarily for an access recommendation.
+            return {
+                name: next(iter(groups.values()))
+                for name, groups in grouped.items()
+                if len(groups) == 1
+            }
 
         groups, error = self.p._read("groups|" + "|".join(sorted(names)), read)
         return None if error is not None else groups

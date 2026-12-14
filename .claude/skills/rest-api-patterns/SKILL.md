@@ -66,7 +66,7 @@ Found 5 results:
 The script requires `rapidfuzz` and `requests`:
 
 ```bash
-pip install rapidfuzz requests
+pip install -q --disable-pip-version-check rapidfuzz requests
 ```
 
 ### API Documentation References

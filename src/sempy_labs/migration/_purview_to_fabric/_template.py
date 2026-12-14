@@ -304,13 +304,38 @@ def preview(
         "left_out": left_out[:20],
         "left_out_total": len(left_out),
         "planned_creates": sum(1 for n in nodes if n.get("planned"))
-        + sum(1 for n in nodes for w in n["workspaces"].values() if w["planned"]),
+        + sum(1 for n in nodes for w in n["workspaces"].values() if w["planned"])
+        + sum(
+            1
+            for n in nodes
+            for w in n["workspaces"].values()
+            for planned, _ in w["lakehouses"].values()
+            if planned
+        ),
         # What the rules apply to, so a rule with nothing to act on says so.
         "applies": {
             "level2": sum(1 for x in levels if x == 2),
             "level3": sum(1 for x in levels if x > 2),
             "stage": stages,
             "sources": len(groups),
+            "fields": {
+                "level1": sum(1 for x in levels if x == 1),
+                "level2": sum(1 for x in levels if x == 2),
+                "level3": sum(1 for x in levels if x > 2),
+                "promote_certified": sum(
+                    1
+                    for d in domains
+                    if (d.get("level") or 0) > 2 and d.get("certifiers")
+                ),
+                "left_out_statuses": sum(1 for d in domains if d["rule"] == "left_out"),
+                "stage_tokens": stages,
+                "functional_workspace": sum(
+                    1 for g in groups if g.get("domain") and not g.get("stage")
+                ),
+                "stage_workspace": stages,
+                "governance_workspace": 0,
+                "lakehouse": sum(1 for g in groups if g.get("rule_lakehouse")),
+            },
         },
     }
 
@@ -390,6 +415,7 @@ def domain_entries(
                 and rule in ("domain", "subdomain"),
                 "decided": bool(choice) or aspect not in ("template_rule", "hierarchy"),
                 "level": op.get("source_level"),
+                "certifiers": bool(op.get("source_certifiers")),
                 "op_id": op.get("op_id"),
             }
         )

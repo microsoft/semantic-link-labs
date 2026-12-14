@@ -13,6 +13,26 @@ from sempy_labs.migration._purview_to_fabric._planning import Decisions
 from tests.purview_to_fabric import happy_path as hp
 
 
+def test_policy_document_opens_without_loading_or_building_a_plan(monkeypatch):
+    """A restart can show the saved rules before any plan or reach is available."""
+
+    ctl, widget, _ = hp.restarted_with_policy()
+    assert not widget.plan
+
+    def unexpected_plan(*args, **kwargs):
+        pytest.fail("Opening Policy must not load or build a plan")
+
+    monkeypatch.setattr(ctl.session, "plan", unexpected_plan)
+    monkeypatch.setattr(ctl.session, "saved_plan", unexpected_plan)
+    ctl.handle({"action": "policy_view"})
+    assert widget.policy["adopted"]
+    assert widget.policy["profile"]["id"] == "microsoft-default"
+    assert widget.policy["rules"]
+    assert widget.policy["reach_pending"]
+    assert widget.policy["counts"] == {}
+    assert not widget.plan
+
+
 def _rule(**fields):
     base = {"id": "r-one", "title": "A rule", "outcome": "settle", "when": {}}
     base.update(fields)

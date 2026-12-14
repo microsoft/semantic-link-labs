@@ -5,7 +5,8 @@ import builtins
 import json
 import os
 import sys
-import tempfile
+import atexit
+import uuid
 
 _print = builtins.print
 # Keep stdout for the protocol.
@@ -80,7 +81,10 @@ def main():
     controller.handle({"action": "view", "view": "groups", "queue": "needs"})
     traits = {k: v for k, v in vars(recorder).items() if k != "changed"}
     traits["tab"] = "connect"
-    path = os.path.join(tempfile.mkdtemp(prefix="p2f-live-"), "widget.mjs")
+    cache = os.path.join(".agent_cache", "js-live")
+    os.makedirs(cache, exist_ok=True)
+    path = os.path.abspath(os.path.join(cache, f"widget-{uuid.uuid4().hex}.mjs"))
+    atexit.register(lambda: os.path.exists(path) and os.remove(path))
     with open(path, "w", encoding="utf-8") as f:
         f.write(_widget._WIDGET_JS)
     emit({"type": "esm", "path": path})

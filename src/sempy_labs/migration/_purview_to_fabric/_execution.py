@@ -34,7 +34,9 @@ from sempy_labs.migration._purview_to_fabric._fabric import (
 from sempy_labs.migration._purview_to_fabric._planning import (
     NOOP,
     READY,
+    Decisions,
     latest_applied,
+    ready_to_approve,
     split_generation,
     topological,
 )
@@ -262,11 +264,74 @@ class Executor:
             self.fabric.update_domain_description(dest["domain"], op["after"])
             return {"id": dest["domain"]}
         if kind == "assign_domain_role":
-            # Bulk assign adds the principals; existing role members are kept.
-            self.fabric.assign_domain_role(
-                dest["domain"], dest["role"], dest["principals"]
+            from sempy_labs.migration._purview_to_fabric._access import role_keys
+
+            present = role_keys(
+                self.fabric.list_domain_role_assignments(dest["domain"])
             )
-            return {"id": dest["domain"], "principals": dest["principals"]}
+            added = [
+                p
+                for p in dest["principals"]
+                if f"{dest['role'].casefold().rstrip('s')}|{p['id'].casefold()}"
+                not in present
+            ]
+            if not added:
+                return {"id": dest["domain"], "noop": True, "owned_principals": []}
+            self.fabric.assign_domain_role(dest["domain"], dest["role"], added)
+            return {
+                "id": dest["domain"],
+                "principals": added,
+                "owned_principals": added,
+            }
+        if kind == "assign_workspace_role":
+            from sempy_labs.migration._purview_to_fabric._access import (
+                workspace_grant_permission,
+            )
+
+            if (
+                workspace_grant_permission(self.fabric, dest["workspace_id"])
+                != "authorized"
+            ):
+                raise _Conflict(
+                    "Workspace Admin permission cannot be verified; no access is granted."
+                )
+            if len(dest["principals"]) != 1:
+                raise _Conflict(
+                    "Each workspace access operation must name exactly one principal."
+                )
+            principal = dest["principals"][0]
+            rows = self.fabric.list_workspace_principals(dest["workspace_id"])
+            existing = next(
+                (
+                    r
+                    for r in rows
+                    if str(r.get("object_id")).casefold() == principal["id"].casefold()
+                ),
+                None,
+            )
+            if existing is not None:
+                if existing.get("role") != dest["role"]:
+                    raise _Conflict(
+                        "This principal already has another workspace role; it is kept."
+                    )
+                return {
+                    "id": dest["workspace_id"],
+                    "noop": True,
+                    "owned_assignments": [],
+                }
+            receipt = self.fabric.add_workspace_role(
+                dest["workspace_id"], dest["role"], principal
+            )
+            return {
+                "id": dest["workspace_id"],
+                "owned_assignments": [
+                    {
+                        "assignment_id": receipt["id"],
+                        "object_id": principal["id"],
+                        "role": dest["role"],
+                    }
+                ],
+            }
         if kind == "set_domain_default_label":
             before = (op.get("before") or {}).get("label_id")
             current = before
@@ -432,6 +497,37 @@ class Executor:
         """
 
         kind, before, after = op["kind"], op.get("before") or {}, op.get("after")
+        if kind == "remove_workspace_role":
+            from sempy_labs.migration._purview_to_fabric._access import (
+                workspace_grant_permission,
+            )
+
+            if (
+                workspace_grant_permission(self.fabric, dest["workspace_id"])
+                != "authorized"
+            ):
+                raise _Conflict(
+                    "Workspace Admin permission cannot be verified; access is kept."
+                )
+            rows = self.fabric.list_workspace_principals(dest["workspace_id"])
+            owned = dest["assignment"]
+            current = next(
+                (r for r in rows if r.get("assignment_id") == owned["assignment_id"]),
+                None,
+            )
+            if current is None:
+                return {"id": dest["workspace_id"], "noop": True}
+            if (current.get("object_id"), current.get("role")) != (
+                owned["object_id"],
+                owned["role"],
+            ):
+                raise _Conflict(
+                    "The workspace assignment changed after this grant; it is kept."
+                )
+            self.fabric.remove_workspace_role(
+                dest["workspace_id"], owned["assignment_id"]
+            )
+            return {"id": dest["workspace_id"]}
         if kind == "remove_domain_role":
             # Only the principals this migration added are removed.
             self.fabric.unassign_domain_role(
@@ -588,6 +684,7 @@ class Executor:
             # this write added (an uncertain write may have succeeded).
             "dispatched_before": op.get("before"),
             "source_hashes": op.get("source_hashes"),
+            "owners": op.get("owners"),
         }
 
     def _mark_reversed(self, op: Dict[str, Any]) -> None:
@@ -625,6 +722,7 @@ class Executor:
         max_ops: Optional[int] = None,
     ) -> Dict[str, Any]:
         self.ops = {op["op_id"]: op for op in ops}
+        self.decisions = Decisions(self.state)
         summary: Dict[str, Any] = {
             "applied": [],
             "verified": [],
@@ -668,7 +766,7 @@ class Executor:
             if op_id not in approved:
                 if task and task.get("status") == contract.UNCERTAIN:
                     self._reconcile_unapproved(op, summary)
-                elif op["status"] == READY and op["included"]:
+                elif ready_to_approve(op, self.decisions):
                     summary["not_approved"].append(op_id)
                 continue
             if self.control.pause_requested:
@@ -826,8 +924,13 @@ class Executor:
             )
             summary["blocked"].append(op_id)
             return "done"
-        if op["status"] != READY:
-            self.record(op, contract.BLOCKED, "; ".join(op["blockers"]) or op["status"])
+        if not ready_to_approve(op, self.decisions):
+            reason = "; ".join(op["blockers"]) or (
+                "Kept for later or skipped; reopen this change before running it."
+                if op["status"] == READY
+                else op["status"]
+            )
+            self.record(op, contract.BLOCKED, reason)
             summary["blocked"].append(op_id)
             return "done"
         waiting = [

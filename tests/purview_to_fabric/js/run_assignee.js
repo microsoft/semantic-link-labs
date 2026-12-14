@@ -17,7 +17,7 @@ const live = require("./live.js");
   await click($("[data-execute]"));
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) { const b = $("[data-execute]"); await settle(); }
   out(((t.traits.execution || {}).applied || 0) === 4, "and runs them: " + JSON.stringify((t.traits.execution || {}).applied));
-  await click($('[data-step="questions"]'));
+  await click($('[data-step="plan"]'));
   out(!$('[data-testid="wl-answered"]'), "a finished run is activity, not a question");
   await click($('[data-step="history"]'));
   out(/ren@contoso.com/.test(text('[data-testid="history-asks"]')) && /Sales/.test(text('[data-testid="history-asks"]')), "History records the request and who answered it: " + text('[data-testid="history-asks"]').trim().slice(0, 160));

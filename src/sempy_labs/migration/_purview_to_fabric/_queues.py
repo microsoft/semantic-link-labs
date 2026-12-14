@@ -89,6 +89,9 @@ def open_decisions(op: Dict[str, Any]) -> List[str]:
 # operation waits for another one. Work with open decisions is still decided around
 # them (whoever can write there runs it).
 _NOT_A_QUESTION = (
+    "Workspace Admin permission must be verified",
+    "Existing workspace roles cannot be read",
+    "Existing domain roles cannot be read",
     "Needs Contributor on '",
     "Existing shortcuts in the lakehouse cannot be read",
     "The target lakehouse cannot be read",
@@ -98,6 +101,8 @@ _NOT_A_QUESTION = (
 
 # Blockers that ask a question (or wait for other work).
 DECISION_BLOCKERS = (
+    "Review the principals,",
+    "A principal already has another workspace role",
     "Choose ",
     "Provide ",
     "Manual setup pending",
@@ -197,7 +202,11 @@ def question_unit(op: Dict[str, Any], question: str, where: tuple) -> tuple:
     if question == "destination":
         return ("destination", op.get("destination_group") or op.get("scope") or "")
     kind = op.get("kind")
-    if question == "choice:reuse" or kind in DOMAIN_SETTING_KINDS:
+    if (
+        question == "choice:reuse"
+        or kind in DOMAIN_SETTING_KINDS
+        or kind == "assign_workspace_role"
+    ):
         return (question, kind, op.get("base_op") or op["op_id"])
     # One card per kind and source account: its connection, steps and choices are
     # answered together.
@@ -568,6 +577,10 @@ DOMAIN_SETTING_KINDS = (
 
 
 def sub_label(row: Dict[str, Any]) -> str:
+    if row.get("access_mapping"):
+        principals = (row.get("after") or {}).get("principals") or []
+        who = ", ".join(str(p.get("name") or p.get("id")) for p in principals)
+        return f"{row.get('destination_label') or ''} · {row.get('fabric_role') or ''} · {who}"
     if row.get("kind") in DOMAIN_SETTING_KINDS:
         return f"Domain {row.get('destination_label') or ''}".strip()
     if row.get("choice_aspect") == "reuse" and row.get("choices"):

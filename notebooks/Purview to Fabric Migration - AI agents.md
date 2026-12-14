@@ -29,6 +29,12 @@ This guide is for an AI agent, such as Fabric Copilot in a notebook or a coding 
 
 **Privacy:** The tool sends nothing to any AI service. An agent that you run can send what it reads (for example names, qualified names and descriptions of Purview assets) to its model. Use an agent and model that your organization permits for this metadata.
 
+**Finding a decision in the widget:** **Plan** contains **Questions**, **Changes**, and **Where it lands**; its badge counts open questions. Each change has one winning source: **You → your rules → profile rules → recommendation**, or an unanswered question. The shared inspector shows before/after, the winning source first, and links to the relevant Policy rule. **Policy** contains **Rules**, **Structure**, **People and access**, and **Concepts**. A rule's reach opens its decided changes in Plan; your overrides remain personal decisions until reset to the rule. Unsaved Policy impact links preview changed values without saving. Saved Plan views retain filters and grouping. Remembering an answer as a rule records that answer first; existing unsaved Policy edits are never saved implicitly. Approval and execution remain separate, explicit actions.
+
+**Owners and experts:** In Policy → Concepts, these can **Keep for later (Wait for Fabric)** (Microsoft default and Conservative), **Add to the description** (Fast lift-and-shift), or **Skip**. Adding names never grants access: FR-88 domain administrators are a separate approved decision. Names become visible to anyone who can see the item. The tool appends resolved display names (falling back to UPN/email, never object IDs) only while writing an empty Fabric description, including an owners-only description when Purview has no text. It never replaces existing Fabric text for this mapping. Names shorten to `Owners: A, B +3 more` within Fabric's 256-character limit without cutting the source description; unresolved names or insufficient space stay Later with a reason. Data products without a Fabric destination stay preserved. The plan shows the combined text and setting, Undo restores the prior description, and Closeout counts written owners as **Transformed into description**, not Migrated.
+
+**Governance roles:** Policy → People and access maps direct, unconditional role memberships read from Data Map metadata policies and Unified Catalog policies. Each row can grant a domain role (Domain admin/contributor), a role on its mapped workspaces (Admin/Member/Contributor/Viewer), both, or Skip. Microsoft default suggests domain owners → Domain admin and data stewards → Domain contributor, with workspace access skipped; Conservative asks; Fast lift-and-shift also suggests Data curators → workspace Contributor and Data readers → workspace Viewer. No shipped profile makes access Automatic. **Workspace roles give access to the data, not just its metadata.** Questions show the exact principals, roles and readable Entra group membership; existing `gov-{domain}-admins`/`-stewards` groups are preferred, never created. Grants require human approval and a fresh permission check (workspace grants require Admin). Existing roles are never replaced or downgraded. Undo removes only new grants proved by this tool's receipt; uncertain or legacy grants without ownership evidence require manual review. Unreadable, inherited, conditional, tenant-wide or unmapped roles remain preserved and are not expanded into permissions.
+
 ---
 
 ## 2. Signing in
@@ -38,8 +44,12 @@ This guide is for an AI agent, such as Fabric Copilot in a notebook or a coding 
 Attach the lakehouse that holds the migration state (the same one the widget uses), then:
 
 ```python
-%pip install semantic-link-labs
+%pip install -q --disable-pip-version-check semantic-link-labs
 ```
+
+For a wheel, use `%pip install -q --disable-pip-version-check "<wheel path>"`.
+This hides pip's normal dependency output and version notice, not installation
+errors. Fabric may still show its expected kernel-restart notice.
 
 ```python
 from sempy_labs.migration import purview_to_fabric_session
@@ -60,7 +70,7 @@ s.status()
 ### Outside Fabric (a coding agent on a workstation)
 
 ```powershell
-pip install "semantic-link-labs[purview-to-fabric]"   # adds deltalake and azure-identity
+pip install -q --disable-pip-version-check "semantic-link-labs[purview-to-fabric]"   # adds deltalake and azure-identity
 az login
 ```
 
@@ -345,13 +355,13 @@ Spark: `spark.sql("SELECT * FROM purview_migration_v_operations WHERE migration_
   - `reason`: the operation's first blocker up to its first quote, with digits replaced by `N` (prefer the other criteria).
   - `query`: text searched (case-insensitively) in titles, source and destination labels, qualified names and operation IDs.
 - `action`: `{"intent": "choice"|"input"|"include"|"review"|"wave"|"priority"|"value", "aspect", "value"}`, checked per operation like the intent it names. Operations that don't accept it are skipped.
-- When a person accepts it, the tool first shows the rule's preview on the current plan: how many operations it would change, how many keep their own decision, and how many already have it. Only when the person confirms that preview is it applied, to exactly the previewed operations, in one plan revision; if they changed in the meantime, nothing is recorded and the person previews it again. Each decision records the rule and your suggestion. Operations that already have their own decision on that aspect are **exceptions** and keep it. Operations that match later are listed as pending until a person applies the rule again. Removing a rule keeps the decisions it made.
+- When a person accepts it, the tool first shows the rule's preview on the current plan: how many operations it would change, how many keep their own decision, and how many already have it. Only when the person confirms that preview is it applied, to exactly the previewed operations, in one plan revision; if they changed in the meantime, nothing is recorded and the person previews it again. Each decision records the rule and your suggestion. Operations that already have their own decision on that aspect **keep your decision instead of the rule**. Operations that match later are listed as pending until a person applies the rule again. Removing a rule keeps the decisions it made.
 - Propose rules; don't record them directly. Count the operations the criteria cover first (for example `query("operations", filters={"kind": ..., "scope": ...})["total"]`) and say so in the rationale.
 
 **`policy_rule`** suggests a rule for the migration's **policy** (FR-92, AC-56.11). Policy rules apply automatically to every plan (unlike `rule`): they settle, decide, ask, defer or hide work by facts such as `type`, `source_family`, `account`, `collection_path`, `curated`, `age_days` or `highly_confidential` (the full list, operators and actions are in `profiles/CONTRIBUTING.md` in the package). Read the current policy with `query("policy")` first, and `query("policy_left")` for what is still left and which rule would clear the most.
 
 - It can only be **proposed**. `change()` refuses it, and an agent can never adopt a profile, save or enable a rule, approve or execute (AC-92.14).
-- When a person accepts it, it becomes a draft rule of theirs in Decide > Policy, with its simulation (how many operations it would settle, defer, hide or leave); it applies only when they save the policy.
+- When a person accepts it, it becomes a draft rule of theirs in Policy, with its simulation (how many operations it would settle, defer, hide or leave); it applies only when they save the policy.
 - Rules decide; approving stays with the person ("Approve settled by policy").
 
 One example per intent (the IDs come from `query`/`explain`):
@@ -506,8 +516,8 @@ s.request_review("Please review the domain suggestions.", proposal["proposal_id"
 | `connection["read_only"]` is set; `propose`/`comment`/`change` raise `MigrationBlockedError` | The state can't be saved with your access to the state lakehouse. Reading, planning and explaining still work. Ask for write access to the lakehouse (for example Contributor on its workspace). `people()` shows `can_update_state` per person. |
 | `ValueError: Outside a Fabric notebook pass credential=...` | Pass `credential=AzureCliCredential()` (run `az login` first) or another `azure.identity` credential. |
 | `ValueError: ... pass both workspace and lakehouse` | Outside Fabric, both are required. |
-| `ImportError: ... needs the 'deltalake' package` | `pip install "semantic-link-labs[purview-to-fabric]"`. If pandas or Arrow errors follow, also `pip install pyarrow`. |
-| Connection blocked: the migration state "uses a Delta table feature that the reader in this environment does not support" | Your access is fine; the installed `deltalake` cannot read deletion vectors. `pip install -U "deltalake>=1.6"`, or work in a Fabric notebook. |
+| `ImportError: ... needs the 'deltalake' package` | `%pip install -q --disable-pip-version-check "semantic-link-labs[purview-to-fabric]"`. If pandas or Arrow errors follow, also `%pip install -q --disable-pip-version-check pyarrow`. Outside notebooks, omit `%`. |
+| Connection blocked: the migration state "uses a Delta table feature that the reader in this environment does not support" | Your access is fine; the installed `deltalake` cannot read deletion vectors. `%pip install -q --disable-pip-version-check -U "deltalake>=1.6"`, or work in a Fabric notebook. Outside notebooks, omit `%`. |
 | `BlockedError: ... needs a current Purview read` | The identity has no Purview access (a notebook's own identity never has). Open the session with `purview_auth="device_code"` or `purview_credential=` (for example a service principal's credential), or ask someone with Purview access to run the inventory. |
 | "Execution runs in a Fabric notebook" | Execution (and its leases) needs a Fabric notebook. Outside Fabric you can read and plan only, which is what this API does. |
 | `ProposalError` | Read `e.reasons` and use `explain(op_id)["allowed"]`. If the plan revision changed, call `s.plan()`, re-query, and retry. |

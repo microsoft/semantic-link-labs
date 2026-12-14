@@ -17,6 +17,10 @@ description: >-
 refs:
   - https://techcommunity.microsoft.com/blog/analyticsonazure/from-purview-data-governance-to-the-fabric-onelake-catalog/4573422
   - https://learn.microsoft.com/en-us/fabric/governance/domains-best-practices
+mappings:
+  access_roles:
+    governance_domain_owner: {domain: Admins, workspace: skip, mode: suggest}
+    data_steward: {domain: Contributors, workspace: skip, mode: suggest}
 rules:
   # -- Approve automatically (settle) ------------------------------------------------
   - id: reuse-same-named-domain

@@ -33,7 +33,7 @@ Use this skill when you need to:
 
 ```bash
 # Install package in editable mode with test dependencies
-pip install -e ".[test]"
+pip install -q --disable-pip-version-check -e ".[test]"
 ```
 
 ### Environment Setup
@@ -43,7 +43,7 @@ Create conda environment from `environment.yml`:
 ```bash
 conda env create -f environment.yml
 conda activate fabric
-pip install -e .
+pip install -q --disable-pip-version-check -e .
 ```
 
 ---
@@ -245,7 +245,7 @@ If tests fail with import errors:
 
 ```bash
 # Ensure package is installed in editable mode
-pip install -e .
+pip install -q --disable-pip-version-check -e .
 ```
 
 ### Missing Dependencies
@@ -254,7 +254,7 @@ If tests fail with missing package:
 
 ```bash
 # Install test dependencies
-pip install -e ".[test]"
+pip install -q --disable-pip-version-check -e ".[test]"
 ```
 
 ### Environment Issues
@@ -266,5 +266,5 @@ If tests behave unexpectedly:
 conda env remove -n fabric
 conda env create -f environment.yml
 conda activate fabric
-pip install -e .
+pip install -q --disable-pip-version-check -e .
 ```

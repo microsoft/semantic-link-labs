@@ -436,7 +436,7 @@ def semantic_model_converter(
     except ImportError as e:
         raise ImportError(
             "The 'semantic_model_converter' function requires the 'anywidget' "
-            "package. Install it with: pip install anywidget"
+            "package. Install it with: pip install -q --disable-pip-version-check anywidget"
         ) from e
 
     from IPython.display import display

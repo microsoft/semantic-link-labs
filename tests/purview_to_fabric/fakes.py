@@ -1552,6 +1552,11 @@ def purview_routes(
         ),
         (
             "GET",
+            "/policyStore/metadataPolicies",
+            FakeResponse(200, {"values": []}),
+        ),
+        (
+            "GET",
             "/objectives",
             uc_list(
                 [

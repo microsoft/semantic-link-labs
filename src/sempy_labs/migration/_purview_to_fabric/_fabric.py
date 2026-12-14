@@ -422,6 +422,7 @@ def workspace_principal(assignment: Dict[str, Any]) -> Dict[str, Any]:
         "name": principal.get("displayName") or upn or principal.get("id"),
         "upn": upn,
         "role": assignment.get("role"),
+        "assignment_id": assignment.get("id"),
     }
 
 
@@ -551,6 +552,31 @@ class FabricAdapter:
 
         self.groups_problem = "this Fabric connection does not look up Entra groups"
         return None
+
+    def resolve_people(self, identities: List[str]) -> List[Dict[str, Any]]:
+        """Resolve contact IDs to display names, UPNs or mail; unresolved IDs are omitted."""
+
+        return []
+
+    def list_group_members(self, group_id: str) -> Optional[List[Dict[str, Any]]]:
+        """Readable direct Entra group members, or None when unavailable."""
+
+        return None
+
+    def resolve_access_principals(self, identities: List[str]) -> List[Dict[str, Any]]:
+        """Resolve governance role holders, including groups where Graph permits."""
+
+        return self.resolve_people(identities)
+
+    def add_workspace_role(
+        self, workspace_id: str, role: str, principal: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Add a new assignment; never update an existing assignment."""
+
+        raise NotImplementedError
+
+    def remove_workspace_role(self, workspace_id: str, assignment_id: str) -> None:
+        raise NotImplementedError
 
     def assign_domain_role(self, domain_id, role, principals) -> None:
         raise NotImplementedError
@@ -1104,6 +1130,31 @@ class SemanticLinkFabricAdapter(FabricAdapter):
 
         return _base_api(request=f"/v1.0/{request}", client="graph").json()
 
+    def resolve_people(self, identities):
+        from urllib.parse import quote
+        from sempy_labs._authentication import token_provider
+
+        if token_provider.get() is not None:
+            get = self._graph_by_sll
+        elif self.graph_credential is not None:
+            get = self._graph_by_credential
+        else:
+            return []
+        found = []
+        for identity in identities:
+            try:
+                person = self._call(
+                    lambda: get(
+                        f"users/{quote(str(identity), safe='')}?"
+                        "$select=id,displayName,userPrincipalName,mail"
+                    )
+                )
+            except FabricOperationError:
+                continue
+            if isinstance(person, dict):
+                found.append(dict(person, id=identity))
+        return found
+
     def _graph_by_credential(self, request):
         import requests
 
@@ -1146,6 +1197,105 @@ class SemanticLinkFabricAdapter(FabricAdapter):
 
     def assign_domain_role(self, domain_id, role, principals):
         self._domain_roles(domain_id, role, principals, "bulkAssign")
+
+    def resolve_access_principals(self, identities):
+        from urllib.parse import quote
+        from sempy_labs._authentication import token_provider
+
+        get = (
+            self._graph_by_sll
+            if token_provider.get() is not None
+            else (
+                self._graph_by_credential if self.graph_credential is not None else None
+            )
+        )
+        found = {}
+        if get is not None:
+            for identity in identities:
+                try:
+                    group = self._call(
+                        lambda: get(
+                            f"groups/{quote(str(identity), safe='')}?$select=id,displayName"
+                        )
+                    )
+                    if group.get("id"):
+                        found[identity] = {
+                            "id": identity,
+                            "name": group.get("displayName") or identity,
+                            "type": "Group",
+                        }
+                except FabricOperationError:
+                    continue
+        for person in self.resolve_people([i for i in identities if i not in found]):
+            found[person["id"]] = dict(person, type="User")
+        return [found[i] for i in identities if i in found]
+
+    def list_group_members(self, group_id):
+        from urllib.parse import quote
+        from sempy_labs._authentication import token_provider
+
+        get = (
+            self._graph_by_sll
+            if token_provider.get() is not None
+            else (
+                self._graph_by_credential if self.graph_credential is not None else None
+            )
+        )
+        if get is None:
+            return None
+        request = (
+            f"groups/{quote(str(group_id), safe='')}/members?$select=id,displayName"
+        )
+        found, seen = [], set()
+        try:
+            while request and request not in seen and len(seen) < 100:
+                seen.add(request)
+                response = self._call(lambda: get(request))
+                found.extend(
+                    {"id": m["id"], "name": m.get("displayName") or m["id"]}
+                    for m in response.get("value", [])
+                    if m.get("id")
+                )
+                link = response.get("@odata.nextLink")
+                if link and not link.startswith("https://graph.microsoft.com/v1.0/"):
+                    return None
+                request = (
+                    link.removeprefix("https://graph.microsoft.com/v1.0/")
+                    if link
+                    else None
+                )
+            return None if request else found
+        except FabricOperationError:
+            return None
+
+    def add_workspace_role(self, workspace_id, role, principal):
+        from sempy_labs._helper_functions import _base_api
+
+        # Workspaces - Add Workspace Role Assignment (Core).
+        return self._call(
+            lambda: _base_api(
+                request=f"/v1/workspaces/{workspace_id}/roleAssignments",
+                method="post",
+                payload={"role": role, "principal": principal},
+                status_codes=201,
+                client="fabric_sp",
+            ).json(),
+            write=True,
+        )
+
+    def remove_workspace_role(self, workspace_id, assignment_id):
+        from sempy_labs._helper_functions import _base_api
+
+        # Workspaces - Delete Workspace Role Assignment (Core).
+        self._call(
+            lambda: _base_api(
+                request=f"/v1/workspaces/{workspace_id}/roleAssignments/{assignment_id}",
+                method="delete",
+                status_codes=200,
+                client="fabric_sp",
+            ),
+            write=True,
+        )
 
     def unassign_domain_role(self, domain_id, role, principals):
         self._domain_roles(domain_id, role, principals, "bulkUnassign")

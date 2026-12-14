@@ -8,7 +8,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-step="questions"]'));
+  await click($('[data-step="plan"]'));
   const pick = [...doc.querySelectorAll("[data-wl-pick]")].find((b) => /^curate\./.test(b.dataset.wlPick));
   out(!!pick && /\d+ uncurated assets? in .+: can wait for later/.test(pick.textContent), "the rail lists the curation entry under Later, as a statement");
   await click(pick);

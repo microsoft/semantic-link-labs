@@ -1773,7 +1773,7 @@ def app(dark_mode: bool = False):
     except ImportError as e:
         raise ImportError(
             "The 'app' function requires the 'anywidget' package. "
-            "Install it with: pip install anywidget"
+            "Install it with: pip install -q --disable-pip-version-check anywidget"
         ) from e
 
     import ipywidgets

@@ -12,6 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from sempy_labs.migration._purview_to_fabric import _glance as glance
 from sempy_labs.migration._purview_to_fabric import _outcomes as outcomes
+from sempy_labs.migration._purview_to_fabric._decision_flow import decision_source
 
 OBJECT_PAGE = 25
 # Worklist rows sent with their items; any other row's card is sent when it is opened.
@@ -999,6 +1000,10 @@ class GlanceMixin:
             "source",
             "dest",
             "by",
+            "kind",
+            "rule",
+            "overrides",
+            "group",
         ):
             if k in data:
                 params[k] = str(data.get(k) or "")
@@ -1190,7 +1195,12 @@ class GlanceMixin:
         by = params.get("by") or ""
         assets = self._asset_index()
         crumbs: Dict[Any, Any] = {}
-        facets: Dict[str, Dict[str, int]] = {"outcome": {}, "source": {}, "by": {}}
+        facets: Dict[str, Dict[str, int]] = {
+            "outcome": {},
+            "source": {},
+            "by": {},
+            "kind": {},
+        }
         domains: Dict[str, Dict[str, Any]] = {}
         of = self._change_outcomes()
         pool = []
@@ -1227,16 +1237,33 @@ class GlanceMixin:
                 continue
             facts = (
                 oc,
-                str((asset or {}).get("source") or ""),
+                str((asset or {}).get("source") or row.get("source") or ""),
                 self._decided_by(row),
+                row.get("kind") or "",
             )
-            for name, value in zip(("outcome", "source", "by"), facts):
+            for name, value in zip(("outcome", "source", "by", "kind"), facts):
                 if value:
                     facets[name][value] = facets[name].get(value, 0) + 1
             if (
                 (outcome and facts[0] != outcome)
                 or (source and facts[1] != source)
                 or (by and facts[2] != by)
+                or (params.get("kind") and facts[3] != params["kind"])
+                or (
+                    params.get("rule")
+                    and not (
+                        decision_source(row) in ("your_rules", "profile_rules")
+                        and not row.get("rule")
+                        and params["rule"] == (row.get("policy") or {}).get("rule")
+                    )
+                )
+                or (
+                    params.get("overrides")
+                    and not (
+                        decision_source(row) == "you"
+                        and row.get("overrides_rule") == params["overrides"]
+                    )
+                )
             ):
                 continue
             pool.append(
@@ -1248,7 +1275,27 @@ class GlanceMixin:
                     path,
                 )
             )
-        pool.sort(key=lambda x: (x[0], x[1]))
+        group = params.get("group") or "destination"
+
+        def group_key(entry):
+            row = entry[2]
+            if group == "source":
+                return str(
+                    (entry[3] or {}).get("source") or row.get("source") or "Purview"
+                )
+            if group == "rule":
+                return str(
+                    row.get("rule")
+                    or (row.get("policy") or {}).get("title")
+                    or {
+                        "you": "Your decisions",
+                        "recommendation": "Recommendation",
+                        "nobody": "Nobody yet",
+                    }.get(decision_source(row), "Rule")
+                )
+            return " \u203a ".join(entry[4][:2])
+
+        pool.sort(key=lambda x: (group_key(x).casefold(), x[1], x[2]["op_id"]))
         offset = min(int(params.get("offset") or 0), max(0, len(pool) - 1))
         offset -= offset % OBJECT_PAGE
         params["offset"] = offset
@@ -1263,12 +1310,19 @@ class GlanceMixin:
                     "key": row["op_id"],
                     "name": glance.short_text(_last_segment(name), 90) or row["op_id"],
                     "type": glance.short_text(str(row.get("title") or ""), 120),
-                    "source": (asset or {}).get("source"),
+                    "source": (asset or {}).get("source") or row.get("source"),
                     "kind": row.get("kind"),
                     "i": glance.source_icon(
                         (asset or {}).get("source"), (asset or {}).get("source_type")
                     ),
-                    "coll": " \u203a ".join(path[:2]),
+                    "coll": group_key(("", "", row, asset, path)),
+                    "decision_source": decision_source(row),
+                    "decision_actor": row.get("decision_actor"),
+                    "policy": row.get("policy"),
+                    "rule": row.get("rule"),
+                    "rule_exceptions": row.get("rule_exceptions") or [],
+                    "overrides_rule": row.get("overrides_rule"),
+                    "overrides_rule_title": row.get("overrides_rule_title"),
                     "becomes": becomes,
                     "cur": [],
                     "tier": tiers.get(row["op_id"]),
@@ -1311,11 +1365,8 @@ class GlanceMixin:
     def _decided_by(row: Dict[str, Any]) -> str:
         """Who decided an operation: a policy rule, a person, or the recommendation."""
 
-        if (row.get("policy") or {}).get("rule"):
-            return "policy"
-        if row.get("decided_by"):
-            return "you"
-        return "recommended"
+        source = decision_source(row)
+        return "rules" if source in ("your_rules", "profile_rules") else source
 
     def _object_tree(
         self, by_asset: Dict[str, List[Dict[str, Any]]], assets: Dict[str, Any]

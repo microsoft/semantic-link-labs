@@ -14,9 +14,9 @@ const live = require("./live.js");
   await click($('[data-step="policy"]'));
   await t.settle();
   // The segmented control only shows the views that belong to the current rail step;
-  // Policy's own views (Rules, By rule, Exceptions & views) are what's "mine" here.
+  // Before adoption the profile choice is the Rules view.
   const tabs = $$('[data-testid="decide-tabs"] [role="tab"]').map((b) => b.textContent.replace(/\d[\d,]*$/, "").trim());
-  out(tabs.join("|") === "Rules|By rule|Exceptions & views", "Decide > Policy views: " + tabs.join(", "));
+  out(tabs.join("|") === "Rules", "Profile selection view: " + tabs.join(", "));
   out(!!$('[data-testid="policy-view"]'), "a first visit opens on Policy");
   // Each card is one line, the counts, and the full description behind Details.
   const sums = $$('[data-testid="policy-profile-summary"]').map((n) => n.textContent.trim());
@@ -24,6 +24,7 @@ const live = require("./live.js");
   const adopt = $$('[data-testid="policy-adopt"]').find((b) => /Use Microsoft default/.test(b.textContent));
   out(!!adopt && /primary/.test(adopt.className), "Microsoft default is preselected with one action");
   await click(adopt);
+  out($$('[data-testid="decide-tabs"] [role="tab"]').map((b) => b.textContent.trim()).join("|") === "Rules|Structure|People and access|Concepts", "Policy has the four approved tabs");
   const strip = () => (($('[data-testid="policy-strip"]') || {}).textContent || "").replace(/\s+/g, " ");
   const stripChips = () => { const el = $('[data-testid="policy-strip"]'); return el ? [...el.querySelectorAll(".pol-ochip")] : []; };
   out(/\d+ questions? left/.test(strip()) && stripChips().length >= 4, "the simulation strip shows questions left, then the outcome counts: " + strip().slice(0, 160));
@@ -92,14 +93,14 @@ const live = require("./live.js");
     // "List them" switched us to the Plan step (Items/Operations); return to Policy via the rail.
     await click($('[data-step="policy"]'));
   }
-  out(/exceptions?/.test((($('[data-testid="policy-exceptions-count"]') || {}).textContent) || ""), "the policy header counts exceptions");
+  out(/decisions made by you/.test((($('[data-testid="policy-your-decisions"]') || {}).textContent) || ""), "the policy header counts your decisions");
   // Mappings and Structure are part of the policy.
   await click($('[data-pol-tab="mappings"]'));
   out(!!$('[data-testid="policy-mappings"]') && !!$('[data-pol-concept="glossary_term"]'), "Mappings: concepts and sources");
   await click($('[data-pol-tab="rules"]'));
 
   // What's left: the Worklist of what no rule settled (AC-94.3).
-  await click($('[data-step="questions"]'));
+  await click($('[data-step="plan"]'));
   const hero = Number((($('[data-testid="decisions-left"]') || {}).textContent || "").replace(/\D/g, ""));
   const counted = Number(lead.replace(/,/g, "").match(/\d+/)[0]);
   out(hero === counted, `the Worklist lists exactly the decisions counted (${hero} cards, ${counted} decisions)`);
@@ -137,41 +138,38 @@ const live = require("./live.js");
     out(true, "no open card to make a rule from");
   }
 
-  // By rule: each operation with why, and Make exception (AC-94.4). "Make a rule from
-  // this" (above) leaves us on Policy (dtab=policy); go there explicitly either way.
+  // Rule reach opens Plan Changes with a return link and the shared Why inspector.
   await click($('[data-step="policy"]'));
-  await click($('[data-dtab="byrule"]'));
-  const rb = $("[data-pol-byrule]");
-  out(!!rb, "By rule lists the rules that apply");
+  const rb = $$("[data-pol-byrule]").find((b) => !b.disabled && /[1-9]/.test(b.textContent));
+  out(!!rb, "rule reach links to the changes it decided");
   await click(rb);
-  const rows = $$('[data-testid="policy-byrule"] tbody tr');
-  out(rows.length > 0 && /Automatic|Decide|Ask|Later|Skip/.test(rows[0].textContent), `its operations, with why (${rows.length})`);
-  out(rows.some((r) => /because .+ is /.test(r.textContent)), "why names the facts that matched (AC-92.9): " + ((rows.find((r) => /because/.test(r.textContent)) || {}).textContent || "").replace(/\s+/g, " ").slice(0, 120));
+  const rows = $$('[data-testid="object-row"]');
+  out(rows.length > 0 && !!$('[data-testid="plan-rule-banner"]'), `its changes, with a return banner (${rows.length})`);
+  await click(rows[0].querySelector("[data-detail]"));
+  out(!!$('[data-testid="detail-policy-matched"]'), "why names the facts that matched");
 
   // Explore: Hidden by policy and Decided by (AC-94.5).
-  await click($('[data-step="plan"]'));
+  await click($('[data-testid="plan-view-all"]'));
   const modeOps = $('[data-all-mode="ops"]');
   if (modeOps) await click(modeOps);
   out(!!$('[data-testid="chip-policy-hidden"]'), "All items offers Hidden by policy");
   await click($('[data-step="policy"]'));
-  await click($('[data-dtab="rules"]'));
-  out(!!$('[data-testid="policy-exceptions"]'), "Rules & views lists the exceptions to the policy");
+  await click($('[data-plan-source="you"]'));
+  out(t.traits.objects.params.by === "you" && !!$('[data-testid="plan-view-all"][aria-selected="true"]'), "your decisions open Plan filtered to You");
 
-  // Run: Approve settled by policy (N), with the digest (AC-92.6).
+  // Run: approve the exact current Rules subset, without applying it.
   await click($('[data-step="run"]'));
   const guided = $('[data-testid="run-guided"]');
-  out(!!guided && /\d+ manual tasks? \(\d+ changes?\)/.test(guided.textContent), "Run lists guided work as manual tasks: " + (guided ? guided.textContent.replace(/\s+/g, " ").slice(0, 80) : "none"));
-  const ap = $('[data-testid="approve-policy"]');
-  out(!!ap && /Approve settled by policy \(\d+\)/.test(ap.textContent), "Run offers: " + (ap ? ap.textContent.trim() : "nothing"));
+  out(!!guided && /Manual tasks/.test(guided.textContent) && /acknowledgement only/.test(guided.textContent), "Run lists guided work as manual tasks with acknowledgement-only semantics");
+  const ap = $('[data-approve-source="rules"]');
+  out(!!ap && !ap.disabled, "Run offers source-scoped rule approval");
   if (ap && !ap.disabled) {
+    const bucket = t.traits.plan.stats.approval_sources.rules;
     await click(ap);
-    const dlg = $('[data-testid="policy-approve-dialog"]');
-    out(!!dlg && !!$('[data-testid="policy-low-on-own"]') && /Approval check/.test(dlg.textContent), "the dialog shows the digest by rule, Low on their own, and the set hash");
-    await click($('[data-testid="policy-approve"]'));
-    const msg = (t.traits.status || {}).message || "";
-    out(/^Approved \d+ (operation|change)\(s\) settled by policy/.test(msg), "approved under my identity: " + msg.slice(0, 90));
-    const sentA = t.sent.filter((m) => m.action === "policy_approve").pop() || {};
-    out(!!sentA.digest, "the exact set shown is sent (its hash)");
+    const sentA = t.sent.filter((m) => m.action === "approve").pop() || {};
+    out(sentA.source === "rules" && sentA.ready_digest === bucket.ready_digest && sentA.count === bucket.count && !sentA.fingerprints, "approval sends the exact bounded source-set digest and count");
+    out(t.traits.plan.stats.approval_sources.rules.count === 0, "those rule decisions are now approved");
+    out(!t.sent.some(m => m.action === "execute"), "approval never runs a change");
   }
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);

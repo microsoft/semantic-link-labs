@@ -46,14 +46,14 @@ const live = require("./live.js");
   await t.settle();
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) await t.settle();
   out(!/approved and/.test(text('[data-testid="run-total"]')) && /In total: 1 applied/.test(text('[data-testid="run-total"]')), "after the run: " + text('[data-testid="run-total"]'));
-  out(/^This run:\s*1 applied, 0 blocked/.test(text('[data-testid="run-result"]').trim()), "this run's result: " + text('[data-testid="run-result"]'));
+  out(text('[data-run-outcome="done"]').trim() === "1 applied" && text('[data-run-outcome="needs"]').trim() === "0 blocked", "this run's result: " + text('[data-testid="run-result"]'));
 
   // 4. A second run shows its own result next to the total.
   await click($('[data-testid="ready-pick"]'));
   await click($('[data-testid="approve-selected"]'));
   await click($("[data-execute]"));
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) await t.settle();
-  out(/^This run:\s*1 applied, 0 blocked$/.test(text('[data-testid="run-result"]').trim()) && /In total: 2 applied/.test(text('[data-testid="run-total"]')), "second run: " + text('[data-testid="run-result"]') + " / " + text('[data-testid="run-total"]'));
+  out(text('[data-run-outcome="done"]').trim() === "1 applied" && text('[data-run-outcome="needs"]').trim() === "0 blocked" && /In total: 2 applied/.test(text('[data-testid="run-total"]')), "second run: " + text('[data-testid="run-result"]') + " / " + text('[data-testid="run-total"]'));
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
 })().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });

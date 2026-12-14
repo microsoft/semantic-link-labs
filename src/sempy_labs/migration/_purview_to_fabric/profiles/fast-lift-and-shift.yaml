@@ -15,8 +15,12 @@ description: >-
 refs:
   - https://learn.microsoft.com/en-us/fabric/onelake/unify-data
 mappings:
+  access_roles:
+    data_curator: {domain: skip, workspace: Contributor, mode: suggest}
+    data_reader: {domain: skip, workspace: Viewer, mode: suggest}
   concepts:
     glossary_term: {to: tag}
+    owners: {to: description}
     data_product: {to: defer, until: "capability:fabric_data_products"}
   tag_names:
     glossary_term: "{term}"

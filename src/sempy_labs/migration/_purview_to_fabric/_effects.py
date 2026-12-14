@@ -25,6 +25,37 @@ def observe_effect(
     """
 
     try:
+        if kind in ("assign_domain_role", "remove_domain_role"):
+            from sempy_labs.migration._purview_to_fabric._access import role_keys
+
+            present = role_keys(fabric.list_domain_role_assignments(dest["domain"]))
+            wanted = {
+                f"{dest['role'].casefold().rstrip('s')}|{p['id'].casefold()}"
+                for p in dest["principals"]
+            }
+            ok = (
+                wanted <= present
+                if kind == "assign_domain_role"
+                else not wanted.intersection(present)
+            )
+            return {"id": dest["domain"]} if ok else {}
+        if kind in ("assign_workspace_role", "remove_workspace_role"):
+            rows = fabric.list_workspace_principals(dest["workspace_id"])
+            if kind == "remove_workspace_role":
+                ok = not any(
+                    r.get("assignment_id") == dest["assignment"].get("assignment_id")
+                    for r in rows
+                )
+            else:
+                ok = all(
+                    any(
+                        str(r.get("object_id")).casefold() == p["id"].casefold()
+                        and r.get("role") == dest["role"]
+                        for r in rows
+                    )
+                    for p in dest["principals"]
+                )
+            return {"id": dest["workspace_id"]} if ok else {}
         if kind in ("create_domain", "reuse_domain"):
             target = dest.get("domain_id")
             if target:

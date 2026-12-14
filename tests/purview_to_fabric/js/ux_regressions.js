@@ -23,8 +23,8 @@ const live = require("./live.js");
   await click($("[data-palette]")); await click([...doc.querySelectorAll(".ui-pal-list li")].find((li) => /quick tour/.test(li.textContent)));
   await click($('[data-step="plan"]'));
   out(!$(".ui-tour"), "#1 switching tabs closes the tour");
-  // All items opens on the Purview objects; the operation queues are one click away.
-  out(!!$('[data-testid="object-row"]') || !!$("[data-obj-search]"), "All items lists Purview objects first");
+  await click($('[data-testid="plan-view-all"]'));
+  out(!!$('[data-testid="object-row"]') || !!$("[data-obj-search]"), "Plan Changes lists changes first");
   await click($('[data-all-mode="ops"]'));
   // 2. "/" focuses the Decide search box and is not typed.
   await click($(".slls-p2f-rail .slls-p2f-railhead") || plain());
@@ -157,7 +157,7 @@ const live = require("./live.js");
   t.model.set("pending_action", { action: "__external_propose" }); await t.settle();
   skew += 20000; await click($('[data-step="overview"]'));
   out(/1 new suggestion from Test Agent/.test(noticeText()), "an external proposal is noticed by the poll on a tab switch: " + noticeText());
-  await click($('[data-step="questions"]'));
+  await click($('[data-step="plan"]'));
   out(!!$('[data-testid="review-notice"]'), "the notice also shows on Decide");
   await click($("[data-notice-dismiss]"));
   // Seen on the tenant: an own action in between (a comment) read the suggestions again,
@@ -168,12 +168,14 @@ const live = require("./live.js");
   out(/1 new suggestion from Test Agent/.test(noticeText()), "a proposal read in by an own action in between is still noticed: " + noticeText());
   Date.now = realNow;
   // Decide redesign: the hero, the destination map, the picker and the planned create.
-  await click($('[data-step="questions"]'));
+  await click($('[data-step="plan"]'));
+  await click($('[data-testid="plan-view-worklist"]'));
   out(!!$('[data-testid="decisions-left"]') && /\d/.test($('[data-testid="decisions-left"]').textContent), "Decide shows the decisions-left hero");
   out(!!$('[data-testid="wl-rail"]') && !!$('[data-testid="wl-card"]'), "the Worklist is a rail of decisions plus one card");
-  const outside = [...doc.querySelectorAll(".slls-p2f-pane.active button, .slls-p2f-pane.active select, .slls-p2f-pane.active input, .slls-p2f-pane.active summary")].filter((e) => !e.closest('[data-testid="wl-card"]') && !e.closest(".slls-p2f-wl-rail") && !e.closest('[data-testid="decide-tabs"] [role="tablist"]')).length;
-  // The Decide views (Policy, What's left, By rule, ...) are navigation, not controls of the Worklist.
-  out(outside <= 6, "the Worklist has at most 6 controls outside the card and the Decide views (" + outside + ")");
+  const outsideElements = [...doc.querySelectorAll('[data-pane="decide"] button, [data-pane="decide"] select, [data-pane="decide"] input, [data-pane="decide"] summary')].filter((e) => !e.closest('[data-testid="wl-card"]') && !e.closest(".slls-p2f-wl-rail") && !e.closest('[data-testid="decide-tabs"]') && !e.closest(".p2f-insp"));
+  const outside = outsideElements.length;
+  // Plan tabs and the shared inspector are separate from the question controls.
+  out(outside <= 6, "the Worklist has at most 6 controls outside the card and the Decide views (" + outside + ": " + outsideElements.map(e => e.textContent.trim()).join("|") + ")");
   const railTab = [...doc.querySelectorAll(".slls-p2f-wl-row")].filter((b) => b.tabIndex === 0).length;
   out(railTab <= 1, "the rail is one tab stop");
   const railRows = $$("[data-wl-pick]");
@@ -234,11 +236,11 @@ const live = require("./live.js");
     await key(first || doc.body, "j");
     out(!!$('[data-wl-pick][aria-current="true"]') && $('[data-wl-pick][aria-current="true"]') !== first, "j moves to the next decision");
   }
-  await click($('[data-step="plan"]')); await click($('[data-queue="needs"]'));
+  await click($('[data-testid="plan-view-all"]')); await click($('[data-all-mode="ops"]'));
+  await click($('[data-queue="needs"]'));
   out(!!$('[data-queue="needs"]') && !!$("[data-decide-search]"), "All items holds the queues and the search");
-  await click($('[data-step="policy"]')); await click($('[data-dtab="rules"]'));
-  out(!!$("[data-view-name]") && !$('[data-testid="wl-card"]'), "Rules & views holds the saved views");
-  await click($('[data-step="plan"]'));
+  await click($('[data-testid="plan-view-all"]'));
+  out(!!$('[data-testid="plan-saved-views"]') && !$('[data-testid="wl-card"]'), "Plan Changes holds the saved views");
   const whereBtn = $('[data-dtab="where"]');
   if (whereBtn) {
     await click(whereBtn);

@@ -186,6 +186,12 @@ def patch(
     if not cache.valid_for(state):
         raise NotLocal("the inventory, tasks, destination or reads changed")
     planner = cache.planner
+    if any(op.get("access_mapping") for op in planner.ops):
+        # Access depends on cross-scope role membership and resolved landing
+        # workspaces; never retain an old grant through a local-only re-plan.
+        raise NotLocal(
+            "governance access requires a fresh permission and membership plan"
+        )
     decisions = Decisions(state, cache.aliases)
     if _conflict_index(decisions) != cache.conflicts:
         raise NotLocal("a conflict appeared or was resolved")

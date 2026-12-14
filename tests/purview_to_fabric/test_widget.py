@@ -800,6 +800,101 @@ def test_large_plans_and_inventories_reach_the_browser_in_small_pages():
     assert len(assigned) == matching["count"] > _widget.PAGE_ROWS
 
 
+def test_source_approval_uses_the_shown_digest_without_publishing_all_fingerprints():
+    """Source summaries remain bounded while approvals stay exact and guarded."""
+
+    from tests.purview_to_fabric import happy_path
+
+    controller, widget, _ = happy_path.controller()
+    controller.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+    buckets = widget.plan["stats"]["approval_sources"]
+    source, bucket = next(
+        (key, value) for key, value in buckets.items() if value["count"]
+    )
+    expected = {
+        row["op_id"]
+        for row in controller.rows
+        if _widget.is_ready(row)
+        and row.get("approval") != "approved"
+        and _widget._approval_source(row) == source
+    }
+    assert all("fingerprints" not in value for value in buckets.values())
+    controller.handle(
+        {"action": "approve", "source": source, "ready_digest": "stale-source-summary"}
+    )
+    assert "nothing was approved" in widget.status["message"]
+    assert not controller.session.approved_operations(current_session=True)
+    controller.handle(
+        {"action": "approve", "source": source, "ready_digest": bucket["ready_digest"]}
+    )
+    assert set(controller.session.approved_operations(current_session=True)) == expected
+
+    # An empty source means approve nothing, never a fallback to approve all.
+    empty = widget.plan["stats"]["approval_sources"][source]
+    assert empty["count"] == 0
+    controller.handle(
+        {"action": "approve", "source": source, "ready_digest": empty["ready_digest"]}
+    )
+    assert set(controller.session.approved_operations(current_session=True)) == expected
+
+
+def test_source_approval_rejects_missing_checks_and_unknown_sources():
+    """Malformed source requests cannot fall back to approving the whole plan."""
+
+    widget = _stand_in()
+    controller = _controller(widget)
+    controller.handle(
+        {
+            "action": "connect",
+            "form": {"purview_account": fakes.ACCOUNT, "lakehouse_id": "lh"},
+        }
+    )
+    controller.handle({"action": "approve", "source": "you"})
+    assert "current approval check" in widget.status["message"]
+    controller.handle(
+        {"action": "approve", "source": "unknown", "ready_digest": "untrusted"}
+    )
+    assert "valid decision source" in widget.status["message"]
+    assert not controller.session.approved_operations(current_session=True)
+
+
+def test_source_approval_never_includes_changes_kept_for_later():
+    from tests.purview_to_fabric import happy_path
+
+    controller, widget, _ = happy_path.with_uncurated(4)
+    controller.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+    hidden = {
+        row["op_id"]
+        for row in controller.rows
+        if row.get("status") == "ready"
+        and (row.get("review") or {}).get("status") == "deferred"
+    }
+    assert hidden
+    assert not any(
+        _widget.is_ready(row) for row in controller.rows if row["op_id"] in hidden
+    )
+    bucket = widget.plan["stats"]["approval_sources"]["rules"]
+    assert all(
+        item["title"] != "Keep assets nobody curates for later"
+        for item in bucket["rules"]
+    )
+    controller.handle(
+        {"action": "approve", "source": "rules", "ready_digest": bucket["ready_digest"]}
+    )
+    assert not hidden.intersection(
+        controller.session.approved_operations(current_session=True)
+    )
+    controller.session.approve()
+    assert not hidden.intersection(
+        controller.session.approved_operations(current_session=True)
+    )
+    approved = _widget.plan_stats(controller.rows)["approved"]
+    for row in controller.rows:
+        if row["op_id"] in hidden:
+            row["approval"] = "approved"
+    assert _widget.plan_stats(controller.rows)["approved"] == approved
+
+
 def test_a_selection_is_approved_with_the_ready_operations_it_depends_on():  # AC-46
     widget = _stand_in()
     fabric = fakes.FakeFabric()

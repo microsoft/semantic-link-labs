@@ -8,7 +8,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-step="questions"]'));
+  await click($('[data-step="plan"]'));
   out(!!$('[data-testid="wl-card"] [data-testid="wl-ask"]'), "every card offers Ask someone…");
   await click($('[data-wl-pick="defer.glossary_terms"]'));
   out(!!$('[data-testid="wl-card"] [data-testid="wl-ask"]'), "a deferral card too");

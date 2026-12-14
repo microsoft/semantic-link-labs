@@ -3100,7 +3100,7 @@ __R__ .ui-toast.out { opacity: 0; transform: translateY(8px); transition: opacit
 __R__ .ui-toast-ic { width: 18px; height: 18px; border-radius: 50%; background: var(--ui-c-done-bar); color: #04210f; display: inline-flex; align-items: center; justify-content: center;
   font-size: 11px; font-weight: 800; flex: none; }
 __R__ .ui-toast button { border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; padding: 2px 8px; border-radius: var(--ui-r-sm); }
-__R__ .ui-toast-undo { font-weight: 700 !important; text-decoration: underline; color: var(--ui-accent-hover) !important; filter: invert(1) hue-rotate(180deg); }
+__R__ .ui-toast-undo, __R__ .ui-toast-action { font-weight: 700 !important; text-decoration: underline; color: var(--ui-accent-hover) !important; filter: invert(1) hue-rotate(180deg); }
 __R__ .ui-toast button:hover { background: rgba(128,128,128,.25); }
 __R__ .ui-modal { position: fixed; inset: 0; z-index: 100001; display: flex; align-items: flex-start; justify-content: center; padding: 12vh var(--ui-sp-2) var(--ui-sp-2);
   background: rgba(8,12,20,.45); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: ui-pop .16s var(--ui-ease); }
@@ -3308,11 +3308,14 @@ function sllsKit(root, opt) {
     if (!h) { h = document.createElement("div"); h.className = "ui-toasts"; h.setAttribute("role", "status"); h.setAttribute("aria-live", "polite"); root.appendChild(h); }
     const el = document.createElement("div");
     el.className = "ui-toast";
-    el.innerHTML = `<span class="ui-toast-ic" aria-hidden="true">\u2713</span><span>${esc(msg)}</span>${o.undo ? '<button type="button" class="ui-toast-undo">Undo</button>' : ""}<button ` +
+    el.innerHTML = `<span class="ui-toast-ic" aria-hidden="true">\u2713</span><span>${esc(msg)}</span>` +
+        `${o.action ? `<button type="button" class="ui-toast-action">${esc(o.action.label || "View")}</button>` : ""}` +
+        `${o.undo ? '<button type="button" class="ui-toast-undo">Undo</button>' : ""}<button ` +
         `type="button" class="ui-toast-x" aria-label="Dismiss">\u00d7</button>`;
     const kill = () => { if (!el.isConnected) return; el.classList.add("out"); setTimeout(() => el.remove(), reduce() ? 0 : 180); };
     el.querySelector(".ui-toast-x").onclick = kill;
     if (o.undo) el.querySelector(".ui-toast-undo").onclick = () => { kill(); try { o.undo(); } catch (e) {} };
+    if (o.action) el.querySelector(".ui-toast-action").onclick = () => { kill(); o.action.run(); };
     if (o.undo) el.dataset.undo = "1";
     h.appendChild(el);
     // Over the limit, plain messages go first so an Undo stays reachable.

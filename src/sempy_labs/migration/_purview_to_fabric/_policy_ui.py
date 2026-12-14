@@ -30,6 +30,7 @@ class PolicyMixin:
     open_policy_first: bool = True
     _policy_sim: Optional[Dict[str, Any]] = None
     _policy_byrule: Optional[Dict[str, Any]] = None
+    _policy_preview: Optional[List[Dict[str, Any]]] = None
 
     # -- publishing -----------------------------------------------------------------------
     def _policy_plan(self) -> Optional[Dict[str, Any]]:
@@ -56,13 +57,43 @@ class PolicyMixin:
         if session is None or session.state is None or session.state.migration is None:
             return
         plan = self._policy_plan()
-        if plan is None:
-            return
+        value = session.policy_value()
         try:
-            summary = session.policy_summary(plan)
+            if plan is None:
+                # The document is configuration, not a plan. It can be read even
+                # when the saved plan is stale or its pages are still opening.
+                policy = session.policy()
+                ref = (value or {}).get("profile") or {}
+                summary = {
+                    "adopted": policy is not None,
+                    "problem": session.policy_problem,
+                    "profile": {k: v for k, v in ref.items() if k != "snapshot"},
+                    "label": policy.label if policy else None,
+                    "edits": len((value or {}).get("edits") or {}),
+                    "mine": len((value or {}).get("user_rules") or []),
+                    "imported": (value or {}).get("imported"),
+                    "rules": policy_rules.rules_view(policy, None) if policy else [],
+                    "mappings": policy.mappings if policy else None,
+                }
+            else:
+                summary = session.policy_summary(plan)
         except Exception as exc:  # noqa: BLE001 - the view says why, Decide still works
             summary = {"adopted": False, "problem": str(exc), "counts": {}, "rules": []}
         counts = summary.get("counts") or {}
+        decision_reach, decision_overrides = {}, {}
+        for row in self.rows or []:
+            rule_id = (row.get("policy") or {}).get("rule")
+            source = row.get("decision_source")
+            if source in ("your_rules", "profile_rules") and not row.get("rule"):
+                decision_reach[rule_id] = decision_reach.get(rule_id, 0) + 1
+            elif source == "you" and row.get("overrides_rule"):
+                overridden = row["overrides_rule"]
+                decision_overrides[overridden] = (
+                    decision_overrides.get(overridden, 0) + 1
+                )
+        for rule in summary.get("rules") or []:
+            rule["decision_reach"] = decision_reach.get(rule["id"], 0)
+            rule["decision_overrides"] = decision_overrides.get(rule["id"], 0)
         worklist = (getattr(self.widget, "decide", None) or {}).get("worklist") or {}
         if (
             counts
@@ -72,11 +103,14 @@ class PolicyMixin:
             # One source for "decisions left": the Worklist's open cards when it is
             # current for this plan, so the strip, Home and Decide always agree.
             counts["decisions"] = worklist.get("left", counts.get("decisions", 0))
-        value = session.policy_value()
         known = session.state.records("decisions")
         ever = any(d.get("choice") == policy_rules.ASPECT for d in known)
         from sempy_labs.migration._purview_to_fabric import _rules as rules
         from sempy_labs.migration._purview_to_fabric._mappings import (
+            ACCESS_ROLES,
+            ACCESS_DEFAULTS,
+            DOMAIN_ACCESS_ROLES,
+            WORKSPACE_ACCESS_ROLES,
             CONCEPT_TARGETS,
             LANDING_TARGETS,
         )
@@ -102,6 +136,19 @@ class PolicyMixin:
             }
         )[:60]
         current = dict(getattr(self.widget, "policy", None) or {})
+        from sempy_labs.migration._purview_to_fabric._decision_flow import (
+            repeated_choices,
+        )
+        from sempy_labs.migration._purview_to_fabric import _template
+        from sempy_labs.migration._purview_to_fabric._planning import Decisions
+
+        architecture = _template.Template.of(Decisions(session.state, policy=False))
+        structure = architecture.view()
+        effective_policy = session.policy()
+        profile = (effective_policy.profile or {}) if effective_policy else {}
+        profile_defaults = dict(_template.DEFAULTS, **(profile.get("structure") or {}))
+        for field in structure["fields"]:
+            field["default"] = profile_defaults[field["key"]]
         data = {
             "adopted": summary.get("adopted"),
             "first": bool(
@@ -116,6 +163,8 @@ class PolicyMixin:
             "update": summary.get("update"),
             "retired": summary.get("retired"),
             "counts": summary.get("counts") or {},
+            "reach_pending": plan is None,
+            "structure": structure,
             "rules": summary.get("rules") or [],
             "conflicts": summary.get("conflicts") or [],
             "conflict_count": summary.get("conflict_count", 0),
@@ -138,6 +187,24 @@ class PolicyMixin:
             ],
             "concept_targets": {k: list(v) for k, v in CONCEPT_TARGETS.items()},
             "landing_targets": list(LANDING_TARGETS),
+            "access_roles": ACCESS_ROLES,
+            "access_defaults": ACCESS_DEFAULTS,
+            "domain_access_roles": list(DOMAIN_ACCESS_ROLES),
+            "workspace_access_roles": list(WORKSPACE_ACCESS_ROLES),
+            "access_inventory": [
+                {
+                    "entity": e["entity"],
+                    "status": e["status"],
+                    "detail": e.get("detail"),
+                }
+                for e in session.state.records(
+                    "extractions",
+                    snapshot_id=(session.state.latest_snapshot() or {}).get(
+                        "snapshot_id"
+                    ),
+                )
+                if e["entity"] in ("metadata_policies", "policies")
+            ],
             "families": families,
             "sim": self._policy_sim,
             "byrule": (
@@ -150,6 +217,10 @@ class PolicyMixin:
                 else None
             ),
             "exceptions": summary.get("exceptions") or {"count": 0, "rows": []},
+            "your_decisions": sum(
+                r.get("decision_source") == "you" for r in self.rows or []
+            ),
+            "repeated_choices": repeated_choices(self.rows or []),
         }
         for key in ("update_diff", "approve", "new_rule", "imported_draft"):
             if key in current:
@@ -169,6 +240,7 @@ class PolicyMixin:
         started = time.perf_counter()
         plan = session.adopt_profile(profile_id)
         self._policy_sim = None
+        self._template_draft = None
         self._publish_plan(plan)
         profile = policy_rules.get_profile(profile_id)
         counts = (getattr(self.widget, "policy", None) or {}).get("counts") or {}
@@ -185,14 +257,28 @@ class PolicyMixin:
         """Evaluate a draft with no write (light, AC-92.8)."""
 
         session = self._require_session()
-        draft = data.get("draft")
+        draft = dict(data.get("draft") or {})
+        structure = draft.pop("_structure", None)
+        if structure is not None:
+            from sempy_labs.migration._purview_to_fabric import _template
+
+            problem = _template.validate(structure)
+            if problem:
+                self._policy_sim = {"error": [problem], "seq": data.get("sim_seq")}
+                self._publish_policy()
+                return
         try:
             sim = session.simulate_policy(draft, plan=self._policy_plan())
         except policy_rules.PolicyError as exc:
             self._policy_sim = {"error": exc.reasons, "seq": data.get("sim_seq")}
             self._publish_policy()
             return
+        self._policy_preview = sim.get("changes") or []
         self._policy_sim = {
+            "changes": self._policy_preview[:BY_RULE_PAGE],
+            "changes_total": len(self._policy_preview),
+            "changes_offset": 0,
+            "changes_page": BY_RULE_PAGE,
             "counts": sim["counts"],
             "diff": sim["diff"],
             "rules": [
@@ -216,16 +302,57 @@ class PolicyMixin:
             "seconds": sim["seconds"],
             "seq": data.get("sim_seq"),
         }
+        if structure is not None:
+            self._template_draft = dict(_template.DEFAULTS, **structure)
+            self._publish_view("groups")
+        self._publish_policy()
+
+    def policy_preview(self, data: Dict[str, Any]) -> None:
+        """Page the current no-write draft preview; never apply its decisions."""
+
+        if not self._policy_sim or data.get("sim_seq") != self._policy_sim.get("seq"):
+            return
+        rows = self._policy_preview or []
+        offset = min(max(0, int(data.get("offset") or 0)), max(0, len(rows) - 1))
+        offset -= offset % BY_RULE_PAGE
+        end = offset + BY_RULE_PAGE
+        self._policy_sim.update(changes=rows[offset:end], changes_offset=offset)
         self._publish_policy()
 
     def policy_save(self, data: Dict[str, Any]) -> None:
         session = self._require_session()
+        draft = dict(data.get("draft") or {})
+        structure = draft.pop("_structure", None)
         try:
-            plan = session.save_policy(data.get("draft") or {})
+            if structure is None:
+                plan = session.save_policy(draft)
+            else:
+                from sempy_labs.migration._purview_to_fabric import _template
+
+                problem = _template.validate(structure)
+                if problem:
+                    raise policy_rules.PolicyError([problem])
+                clean = policy_rules.validate_policy(draft)
+                plan = session.decide_many(
+                    [
+                        (policy_rules.SUBJECT, policy_rules.ASPECT, clean),
+                        (
+                            _template.SUBJECT,
+                            _template.ASPECT,
+                            {
+                                k: v
+                                for k, v in structure.items()
+                                if _template.DEFAULTS.get(k) != v
+                            },
+                        ),
+                    ],
+                    reason="Policy and structure saved",
+                )
         except policy_rules.PolicyError as exc:
             self._status("The policy was not saved: " + "; ".join(exc.reasons), "error")
             return
         self._policy_sim = None
+        self._template_draft = None
         self._publish_plan(plan)
         counts = (getattr(self.widget, "policy", None) or {}).get("counts") or {}
         self._status(
@@ -248,6 +375,7 @@ class PolicyMixin:
         value = dict(value, edits={}, mappings={})
         plan = session.save_policy(value, reason="Reset to profile")
         self._policy_sim = None
+        self._template_draft = None
         self._publish_plan(plan)
         self._status("The profile's rules apply as shipped again.", "success")
 
@@ -255,6 +383,7 @@ class PolicyMixin:
         session = self._require_session()
         plan = session.clear_policy()
         self._policy_sim = None
+        self._template_draft = None
         self._publish_plan(plan)
         self._status(
             "No profile is adopted: the plan is built by the recommender alone.",
@@ -325,6 +454,7 @@ class PolicyMixin:
             self._status("No profile is adopted.", "error")
             return
         plan = session.adopt_profile(profile_id)
+        self._template_draft = None
         self._publish_plan(plan)
         self._publish_policy(update_diff=None)
         self._status(
@@ -405,7 +535,47 @@ class PolicyMixin:
 
         row_id = str(data.get("id") or "")
         members = (getattr(self, "_wl_members", None) or {}).get(row_id) or []
+        if data.get("op_id"):
+            members = [r for r in self.rows if r["op_id"] == data["op_id"]]
+            row_id = str(data["op_id"])
         rule = draft_rule(row_id, members, data.get("label"))
+        answer = data.get("answer") or {}
+        if rule is not None and answer.get("kind") == "group" and answer.get("aspect"):
+            rule["then"] = {
+                "choice": {"aspect": answer["aspect"], "value": answer.get("value")}
+            }
+            rule["title"] = (
+                f"Use {answer.get('value')} for {data.get('label') or members[0].get('kind')}"
+            )
+            rule["id"] = (
+                f"my-{_slug(members[0].get('kind') or 'choice')}-{_slug(answer['aspect'])}-{_slug(data.get('label') or row_id)}"
+            )
+        elif rule is not None and answer.get("kind") == "destination":
+            # Keep stable-ID recommendation semantics, never turn a chosen
+            # workspace's name into a rematching/creation fallback.
+            rule["when"]["type"] = "destination"
+            rule["then"] = {"accept": "recommendation"}
+        if data.get("op_id") and members and members[0].get("choice") is not None:
+            row = members[0]
+            if rule is not None and row.get("choice_aspect"):
+                rule["then"] = {
+                    "choice": {"aspect": row["choice_aspect"], "value": row["choice"]}
+                }
+                rule["title"] = (
+                    f"Use {row['choice']} for {data.get('label') or row.get('kind')}"
+                )
+        elif rule is not None and data.get("op_id") and members:
+            row = members[0]
+            if row.get("decision_aspect") and row.get("decision_value") is not None:
+                rule["then"] = {
+                    "choice": {
+                        "aspect": row["decision_aspect"],
+                        "value": row["decision_value"],
+                    }
+                }
+                rule["title"] = (
+                    f"Use your {row['decision_aspect']} decision for {row.get('kind')}"
+                )
         if rule is None:
             self._status("No rule can be made from this card.", "error")
             return
@@ -496,6 +666,21 @@ def draft_rule(
     types = sorted({policy_rules.type_of(m.get("kind")) for m in members})
     accounts = sorted({m.get("account") for m in members if m.get("account")})
     when: Dict[str, Any] = {"type": types[0] if len(types) == 1 else types}
+    access = [m for m in members if m.get("access_mapping")]
+    if access:
+        # Remember the exact governance role, Fabric role and destination, not
+        # a blanket rule granting every future access recommendation.
+        for key, values in (
+            (
+                "governance_role",
+                {(m.get("access_mapping") or {}).get("role") for m in access},
+            ),
+            ("fabric_role", {m.get("fabric_role") for m in access}),
+            ("access_target", {m.get("destination_label") for m in access}),
+        ):
+            if len(values) != 1 or None in values:
+                return None
+            when[key] = next(iter(values))
     if len(accounts) == 1:
         when["account"] = accounts[0]
     name = label or (accounts[0] if len(accounts) == 1 else types[0])

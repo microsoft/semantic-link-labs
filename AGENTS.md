@@ -587,7 +587,7 @@ cd docs && sphinx-apidoc -f -o source ../src/sempy_labs/ && make html && cd ..
 
 | Task | Command |
 |------|---------|
-| Install package in dev mode | `pip install -e .` |
+| Install package in dev mode | `pip install -q --disable-pip-version-check -e .` |
 | Run all tests | `pytest -s tests/` |
 | Run specific test | `pytest -s tests/ -k test_name` |
 | Build docs locally | `cd docs && make html` |

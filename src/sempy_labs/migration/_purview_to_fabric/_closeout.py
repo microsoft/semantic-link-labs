@@ -235,6 +235,9 @@ def build_rows(
         for k in op.get("source_keys") or []:
             if code:
                 carriers[(k, code)] = op
+                if code == "desc" and op.get("owners"):
+                    for owner_key in op["owners"].get("source_keys") or []:
+                        carriers[(owner_key, "owner")] = op
             elif op.get("kind") in glance._PRIMARY:
                 primary.setdefault(k, op)
     # A Unified Catalog twin's curation is accounted for on the asset it describes.
@@ -285,10 +288,22 @@ def build_rows(
                     "Deferred - coming later; kept in Purview and not projected.",
                 )
             elif code == "owner":
-                outcome, note = (
-                    KEPT,
-                    "Kept in Purview; owners never become Fabric permissions.",
+                owners = (op or {}).get("owners") or {}
+                outcome, note = KEPT, owners.get("reason") or (
+                    "Kept in Purview; owners and experts stay Later, never become Fabric permissions."
                 )
+                if owners.get("status") == "excluded":
+                    outcome = EXCLUDED
+                elif owners.get("status") == "description":
+                    task = tasks.get(op["op_id"]) or tasks.get(
+                        op.get("supersedes") or ""
+                    )
+                    outcome, note = _op_outcome(op, task, presence, overrides)
+                    if outcome in (MIGRATED, TRANSFORMED):
+                        outcome, note = (
+                            TRANSFORMED,
+                            "Transformed into description by Policy Concepts > Owners and experts.",
+                        )
             elif op is None:
                 outcome, note = KEPT, "No Fabric destination planned for it."
             else:

@@ -9,7 +9,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-step="questions"]'));
+  await click($('[data-step="plan"]'));
   // The rail is sectioned (no more confidence tiers): Questions, then Later, then Manual.
   const sections = $$('[data-testid="wl-rail"] > [data-testid]').map((g) => g.dataset.testid);
   out(sections.includes("wl-questions") && sections.indexOf("wl-later-sec") > sections.indexOf("wl-questions") && sections.indexOf("wl-manual-sec") > sections.indexOf("wl-later-sec"), "the rail lists Questions, then Later, then Manual: " + sections.join(", "));
@@ -49,6 +49,11 @@ const live = require("./live.js");
   opts[0].focus();
   await key(opts[0], "ArrowDown");
   out(doc.activeElement === $$('[data-testid="picker-col-domain"] .gl-opt')[1], "arrow keys move within a column");
+  t.apply({ objects: { ...t.traits.objects } });
+  await t.settle();
+  const refreshed = $$('[data-testid="picker-col-domain"] .gl-opt');
+  out(doc.activeElement === refreshed[1] && refreshed.filter(o => o.tabIndex === 0).length === 1,
+    "background plan updates preserve the focused destination option");
   await click($("[data-create-open]"));
   out(!!$('[data-testid="picker-new-workspace"]') && /New workspace in Sales \(planned\)/.test(text('[data-testid="picker-new-workspace"]')), "a new workspace is planned inline, in the domain");
   await click($("[data-create-cancel]"));

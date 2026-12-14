@@ -146,6 +146,81 @@ def test_unsaved_edits_preview_the_tree_and_save_applies_them():
     assert not widget.decide["worklist"]["template"]["draft"]
 
 
+def test_structure_joins_the_policy_draft_without_recording_until_shared_save():
+    ctl, widget, _ = happy_path.controller()
+    ctl.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+    saved = ctl.session.policy_value()
+    draft = dict(saved, _structure={"lakehouse": "lake_{source}"})
+    ctl.handle({"action": "policy_simulate", "draft": draft, "sim_seq": 41})
+    row = widget.decide["worklist"]["template"]
+    assert row["draft"]
+    assert ctl.session.policy_value() == saved
+    assert template.Template.of(ctl._ctx.decisions).values["lakehouse"] == "lh_{source}"
+    assert widget.policy["sim"]["seq"] == 41
+    ctl.handle({"action": "template_preview", "clear": True})
+    assert not widget.decide["worklist"]["template"]["draft"]
+    ctl.handle({"action": "policy_save", "draft": draft})
+    assert widget.status["kind"] == "success"
+    assert not widget.decide["worklist"]["template"]["draft"]
+    assert (
+        template.Template.of(ctl._ctx.decisions).values["lakehouse"] == "lake_{source}"
+    )
+    assert "_structure" not in ctl.session.policy_value()
+
+
+def test_invalid_structure_prevents_both_policy_and_structure_from_being_saved():
+    ctl, widget, _ = happy_path.controller()
+    ctl.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+    saved = ctl.session.policy_value()
+    draft = dict(saved, user_rules=[], _structure={"lakehouse": "missing-token"})
+    ctl.handle({"action": "policy_simulate", "draft": draft, "sim_seq": 42})
+    assert widget.policy["sim"]["error"]
+    ctl.handle({"action": "policy_save", "draft": draft})
+    assert widget.status["kind"] == "error"
+    assert ctl.session.policy_value() == saved
+    assert template.Template.of(ctl._ctx.decisions).values["lakehouse"] == "lh_{source}"
+
+
+@pytest.mark.parametrize(
+    "action", ["policy_adopt", "policy_reset", "policy_clear", "policy_update_adopt"]
+)
+def test_replacing_policy_discards_the_structure_preview_not_its_saved_decision(action):
+    ctl, widget, _ = happy_path.controller()
+    ctl.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+    ctl.handle({"action": "template_set", "value": {"lakehouse": "saved_{source}"}})
+    ctl.handle({"action": "template_preview", "value": {"lakehouse": "draft_{source}"}})
+    assert widget.decide["worklist"]["template"]["draft"]
+    ctl.handle({"action": action, "profile": "microsoft-default"})
+    assert not widget.decide["worklist"]["template"]["draft"]
+    assert (
+        template.Template.of(ctl._ctx.decisions).values["lakehouse"] == "saved_{source}"
+    )
+
+
+def test_structure_preview_counts_source_reach_and_all_planned_destination_types():
+    p = template.preview(
+        template.Template(),
+        [{"name": "Sales", "rule": "domain", "planned": True, "level": 1}],
+        [
+            {
+                "label": "Sales test",
+                "domain": "Sales",
+                "workspace": "ws-sales-test",
+                "workspace_new": True,
+                "lakehouse": "lh_sales",
+                "lakehouse_new": True,
+                "rule_lakehouse": "lh_sales",
+                "stage": "test",
+            }
+        ],
+    )
+    assert p["planned_creates"] == 3
+    assert p["applies"]["fields"]["level1"] == 1
+    assert p["applies"]["fields"]["stage_tokens"] == 1
+    assert p["applies"]["fields"]["lakehouse"] == 1
+    assert p["applies"]["fields"]["governance_workspace"] == 0
+
+
 def test_recommendations_state_the_template_rule_and_fall_back_to_names():
     ctl, widget, _ = happy_path.controller()
     rows = [r for r in widget.decide["worklist"]["rows"] if r["type"] == "dest"]

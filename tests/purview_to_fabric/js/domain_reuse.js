@@ -10,7 +10,7 @@ const live = require("./live.js");
   const text = (s) => (($(s) || {}).textContent || "");
   const status = () => ((t.traits.status || {}).message || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-step="questions"]'));
+  await click($('[data-step="plan"]'));
   // Rail rows are redrawn on each click: look them up again every time.
   const visit = async (re, done) => {
     const ids = $$("[data-wl-pick]").filter((b) => re.test(b.textContent)).map((b) => b.dataset.wlPick);

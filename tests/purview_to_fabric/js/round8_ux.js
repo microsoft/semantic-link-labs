@@ -23,10 +23,10 @@ const live = require("./live.js");
   // 1. A run of one: only its own outcome, never checks of earlier work.
   await click($("[data-execute]"));
   for (let i = 0; i < 20 && (t.traits.execution || {}).running; i++) await t.settle();
-  out(text('[data-testid="run-result"]') === "This run: 1 applied, 0 blocked", "one-op run: " + text('[data-testid="run-result"]'));
+  out(text('[data-run-outcome="done"]') === "1 applied" && text('[data-run-outcome="needs"]') === "0 blocked", "one-op run: " + text('[data-testid="run-result"]'));
   // The notebook also reports checks of earlier work (changed in Fabric, verified).
   t.apply({ execution: Object.assign({}, t.traits.execution, { drifted: 3, verified: 2 }) }); await t.settle();
-  out(!/need attention/.test(text('[data-testid="run-result"]')), "changed-in-Fabric checks are not this run's attention: " + text('[data-testid="run-result"]'));
+  out(text('[data-run-outcome="manual"] b') === "0", "changed-in-Fabric checks are not this run's attention: " + text('[data-testid="run-result"]'));
 
   // 2. An undo run shows its own result.
   await click($('[data-step="history"]'));
@@ -35,7 +35,7 @@ const live = require("./live.js");
   await click($('[data-testid="undo-approve"]'));
   await click($('[data-testid="undo-execute"]'));
   await click($('[data-step="run"]'));
-  out(text('[data-testid="run-result"]') === "This run: 1 reversed, 0 blocked", "after the undo: " + text('[data-testid="run-result"]'));
+  out(text('[data-run-outcome="done"]') === "1 reversed" && text('[data-run-outcome="needs"]') === "0 blocked", "after the undo: " + text('[data-testid="run-result"]'));
 
   // 4. Exports never lock each other.
   await click($('[data-step="verify"]'));

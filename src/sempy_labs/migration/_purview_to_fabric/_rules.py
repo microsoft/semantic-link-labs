@@ -289,9 +289,12 @@ def covered_by(
             record = _person_record(ctx, change["subject"], change["aspect"])
             by_rule = ((record or {}).get("provenance") or {}).get("rule") or {}
             if record is not None and by_rule.get("id") != rule["id"]:
-                exceptions += 1
-                # The operation keeps its own value; the rule no longer covers it.
-                row.setdefault("rule_exceptions", []).append(rule["name"])
+                current = (record.get("destination") or {}).get("value")
+                if contract.canonical_json(current) != contract.canonical_json(
+                    change["value"]
+                ):
+                    exceptions += 1
+                    row.setdefault("rule_exceptions", []).append(rule["name"])
                 continue
             if record is not None:
                 covers += 1

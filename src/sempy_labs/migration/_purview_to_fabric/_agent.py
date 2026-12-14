@@ -1769,7 +1769,8 @@ def purview_to_fabric_session(
     ``credential`` (an ``azure.identity`` credential such as
     ``AzureCliCredential()``) and both ``workspace`` and ``lakehouse``; the state
     is then read and written through OneLake, which needs the ``deltalake``
-    package (``pip install "semantic-link-labs[purview-to-fabric]"``).
+    package (``pip install -q --disable-pip-version-check "semantic-link-labs[purview-to-fabric]"``).
+    In a notebook, use ``%pip install -q --disable-pip-version-check "semantic-link-labs[purview-to-fabric]"``.
 
     Parameters
     ----------

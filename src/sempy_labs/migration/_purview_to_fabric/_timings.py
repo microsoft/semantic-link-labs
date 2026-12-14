@@ -3,7 +3,7 @@
 A recording is started for each action the widget handles. Code marks phases with
 :func:`phase` (or :func:`timed`); each phase records its *exclusive* time (its nested
 phases are counted under their own names), so the phases and ``other`` add up to the
-action's total. The breakdown is logged at INFO, published on the widget's
+action's total. The breakdown is logged at DEBUG, published on the widget's
 ``timings`` trait and kept for :func:`report`, so a tester can send it from Fabric::
 
     from sempy_labs.migration._purview_to_fabric import _timings
@@ -128,9 +128,9 @@ def note(name: str) -> None:
 
 
 def message(text: str) -> None:
-    """A diagnostic line kept with the action's timings and logged at INFO."""
+    """A diagnostic line kept with the action's timings and logged at DEBUG."""
 
-    logger.info("Purview to Fabric: %s", text)
+    logger.debug("Purview to Fabric: %s", text)
     rec = current()
     if rec is not None:
         rec.messages.append(text)
@@ -171,7 +171,7 @@ def text(result: Dict[str, Any], limit: int = 12) -> str:
 
 def log(result: Dict[str, Any]) -> None:
     _RECENT.append(result)
-    logger.info("Purview to Fabric timings: %s", text(result))
+    logger.debug("Purview to Fabric timings: %s", text(result))
 
 
 def recent() -> List[Dict[str, Any]]:

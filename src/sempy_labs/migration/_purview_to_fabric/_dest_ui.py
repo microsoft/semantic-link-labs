@@ -730,6 +730,12 @@ class DestinationsMixin(GlanceMixin):
             item.update(rule_workspace=rule_ws, rule_lakehouse=rule_lh, stage=stage)
             tree_groups.append(item)
         view = effective.view()
+        from sempy_labs.migration._purview_to_fabric import _policy
+
+        profile = _policy.Policy(self.session.policy_value()).profile or {}
+        defaults = dict(template.DEFAULTS, **(profile.get("structure") or {}))
+        for field in view["fields"]:
+            field["default"] = defaults[field["key"]]
         if draft is not None:
             view["edited_by"] = current.provenance.get("actor")
         return {

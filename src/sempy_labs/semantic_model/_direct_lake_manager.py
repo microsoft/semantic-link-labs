@@ -4232,7 +4232,7 @@ def direct_lake_manager(
     except ImportError as e:
         raise ImportError(
             "The 'direct_lake_manager' function requires the 'anywidget' package. "
-            "Install it with: pip install anywidget"
+            "Install it with: pip install -q --disable-pip-version-check anywidget"
         ) from e
 
     import sempy.fabric as fabric

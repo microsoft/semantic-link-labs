@@ -395,12 +395,12 @@ def test_small_scopes_are_saved_together_and_progress_is_reported():
     assert ("Listing glossary terms", "glossary_terms") in phases
     details = [a for a in activity if a.get("phase") == "Reading asset details"]
     assert details[-1]["done"] == details[-1]["total"] > 0
-    assert all(a["steps"] == 12 for a in activity if "steps" in a)
+    assert all(a["steps"] == 13 for a in activity if "steps" in a)
 
     session.inventory_save_seconds = 0
     CountingStore.saves = 0
     session.inventory(resume=False)
-    assert CountingStore.saves == 2 + 12
+    assert CountingStore.saves == 2 + 13
 
 
 def test_asset_details_are_read_in_batches_without_losing_any():

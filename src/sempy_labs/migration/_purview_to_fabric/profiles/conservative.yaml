@@ -16,6 +16,10 @@ description: >-
   All items > Hidden by policy (export it as CSV for the record).
 refs:
   - https://learn.microsoft.com/en-us/power-bi/guidance/fabric-adoption-roadmap-governance
+mappings:
+  access_roles:
+    governance_domain_owner: {domain: Admins, workspace: skip, mode: ask}
+    data_steward: {domain: Contributors, workspace: skip, mode: ask}
 overrides:
   reuse-same-named-domain: {outcome: decide, confidence: medium}
   accept-high-destinations: {outcome: decide, confidence: medium}

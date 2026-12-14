@@ -9,7 +9,7 @@ const live = require("./live.js");
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  await click($('[data-step="questions"]'));
+  await click($('[data-step="plan"]'));
   const pick = [...doc.querySelectorAll("[data-wl-pick]")].find((b) => /Who should administer/.test(b.textContent));
   out(!!pick, "the rail lists the Sales administrators decision");
   await click(pick);

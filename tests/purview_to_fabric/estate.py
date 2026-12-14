@@ -661,6 +661,7 @@ def build_estate(
         ("GET", "/relationships", relationships),
         ("GET", "/dataAssets", skip_top(data_asset_values)),
         ("GET", "/catalog/policies", uc_policies),
+        ("GET", "/policyStore/metadataPolicies", FakeResponse(200, {"values": []})),
         ("GET", "/objectives", skip_top(objective_values)),
     ]
     routes = [(m, f, fakes.denied() if f in deny else a) for m, f, a in routes]

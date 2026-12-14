@@ -51,6 +51,27 @@ def test_ux_regressions_in_the_real_widget():
     _run("ux_regressions.js")
 
 
+def test_approved_decision_flow_policy_links_preview_and_shared_inspector():
+    _run(
+        "decision_flow.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
+
+
+def test_people_and_access_policy_drafts_and_saves_without_granting():
+    _run(
+        "policy_people.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
+
+
+def test_four_screen_summary_source_approval_undo_and_stale_closeout():
+    _run(
+        "four_screens.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
+
+
 def test_a_low_destination_offers_its_best_guess_first_in_the_real_widget():
     _run(
         "dest_best_guess.js",
@@ -137,6 +158,13 @@ def test_after_a_restart_decide_shows_the_saved_plan_with_its_policy():
     )
 
 
+def test_policy_first_click_shows_rules_before_the_saved_plan_arrives():
+    _run(
+        "policy_first_click.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":restarted_with_policy",
+    )
+
+
 def test_home_sign_in_kept_ticks_and_working_marks_in_the_real_widget():
     _run(
         "round9_ux.js",
@@ -204,6 +232,13 @@ def test_the_target_architecture_comes_first_in_the_real_widget():
     _run(
         "template.js",
         P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
+
+
+def test_structure_settings_render_before_the_saved_plan_arrives():
+    _run(
+        "structure_first_click.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":restarted_with_policy",
     )
 
 

@@ -1603,7 +1603,7 @@ def perspective_editor(
     except ImportError as e:
         raise ImportError(
             "The 'perspective_editor' function requires the 'anywidget' package. "
-            "Install it with: pip install anywidget"
+            "Install it with: pip install -q --disable-pip-version-check anywidget"
         ) from e
 
     from IPython.display import display
