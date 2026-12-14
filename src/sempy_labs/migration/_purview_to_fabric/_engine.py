@@ -2915,9 +2915,7 @@ class MigrationSession:
         retired = None
         if ref.get("id"):
             try:
-                shipped = policy_rules.get_profile(ref["id"])
-                if shipped["hash"] != ref.get("hash"):
-                    update = {"version": shipped["version"], "hash": shipped["hash"]}
+                update = policy_rules.update_of(ref)
             except policy_rules.PolicyError:
                 update = None
                 if policy is not None:
@@ -3079,14 +3077,15 @@ class MigrationSession:
         if not ref.get("id"):
             return None
         try:
-            shipped = policy_rules.get_profile(ref["id"])
+            update = policy_rules.update_of(ref)
         except policy_rules.PolicyError:
             return None  # no longer shipped: there is no update to offer
-        if shipped["hash"] == ref.get("hash"):
+        if update is None:
             return None
         draft = policy_rules.adopt(ref["id"], value)
         result = self.simulate_policy(draft, plan)
-        result["version"] = shipped["version"]
+        result["version"] = update["version"]
+        result["same_version"] = bool(update.get("same_version"))
         return result
 
     def settled_by_policy(
@@ -4191,7 +4190,10 @@ class MigrationSession:
     # FR-13..FR-18, FR-37 Execution
     # ------------------------------------------------------------------
     def execute(
-        self, max_ops: Optional[int] = None, wave: Optional[str] = None
+        self,
+        max_ops: Optional[int] = None,
+        wave: Optional[str] = None,
+        progress: Optional[Callable[[str], None]] = None,
     ) -> Dict[str, Any]:
         """Apply approved operations in dependency order; resumable and batchable.
 
@@ -4202,13 +4204,31 @@ class MigrationSession:
         wave : str, default=None
             Run only this wave's operations; other and unassigned work is left as
             it is (AC-53.7).
+        progress : typing.Callable, default=None
+            ``progress(stage)`` is called as each step of the run starts.
         """
 
+        def stage(text: str) -> None:
+            if progress is not None:
+                progress(text)
+
+        stage("Reading what other sessions recorded")
         self._refresh_for_execution()
         # Approved work is re-planned from fresh reads of what it touches (FR-11).
         targets = self._approved_targets()
         self.read_cache.invalidate(targets)
-        plan = self.plan()
+        held = getattr(self, "_held_plan", None)
+        total = len(held[0].get("operations") or []) if held else 0
+        stage(
+            "Re-checking the approved changes against Fabric"
+            + (f" (re-planning {total:,} changes)" if total else "")
+        )
+        plan = self.plan(
+            progress=lambda text: stage(
+                f"Re-checking the approved changes against Fabric: {text}"
+            )
+        )
+        stage("Applying the approved changes in Fabric")
         operations = plan["operations"]
         if wave is not None:
             operations = [op for op in operations if op.get("wave") == wave]

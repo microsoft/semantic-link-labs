@@ -699,6 +699,18 @@ _V2_CSS = r"""
 .slls-p2f .p2f-qlater { position:relative; }
 .slls-p2f .p2f-qlater .p2f-qrow { padding-right:72px; }
 .slls-p2f .p2f-qlater .p2f-qchange { position:absolute; right:12px; top:10px; font-size:12.5px; }
+.slls-p2f .p2f-qswitch { display:none; }
+@container p2f (max-width: 1099px) {
+  .slls-p2f .p2f-qwrap, .slls-p2f .p2f-qwrap.with-side { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .slls-p2f .p2f-qswitch { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; padding:10px 14px; border:1px solid var(--ui-border); border-radius:10px; background:var(--ui-bg); color:var(--ui-text); font:inherit; font-size:13.5px; cursor:pointer; text-align:left; }
+  .slls-p2f .p2f-qswitch:hover { background:var(--ui-bg-hover); }
+  .slls-p2f .p2f-qswitch:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
+  .slls-p2f .p2f-qcaret { width:8px; height:8px; flex:none; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg) translateY(-2px); transition:transform 120ms ease; }
+  .slls-p2f .p2f-qwrap.qopen .p2f-qcaret { transform:rotate(-135deg) translateY(-2px); }
+  .slls-p2f .p2f-qwrap .p2f-qlist { display:none; }
+  .slls-p2f .p2f-qwrap.qopen .p2f-qlist { display:flex; max-height:320px; border:1px solid var(--ui-border); border-radius:10px; padding:6px; box-shadow:var(--ui-shadow-md); }
+}
+@media (prefers-reduced-motion: reduce) { .slls-p2f .p2f-qcaret { transition:none; } }
 """
 
 _WIDGET_CSS = """
@@ -1026,6 +1038,8 @@ _GLANCE_ICONS = (
 
 _WIDGET_JS = r"""
 function render({ model, el }) {
+    // One id per widget, so several widgets on a page keep their own question list.
+    const qlistId = `p2f-qlist-${Math.random().toString(36).slice(2, 8)}`;
     const I = {
         sun: `__I_SUN__`, moon: `__I_MOON__`, fullscreen: `__I_FULLSCREEN__`, fullscreenExit: `__I_FULLSCREEN_EXIT__`,
         swap: `__I_SWAP__`, refresh: `__I_REFRESH__`, search: `__I_SEARCH__`, link: `__I_LINK__`, shield: `__I_SHIELD__`,
@@ -1959,7 +1973,8 @@ function render({ model, el }) {
         const left = w.left || 0;
         const items = w.items || 0, resolved = w.items_resolved || 0;
         const pct = items ? Math.round(100 * resolved / items) : (left ? 0 : 100);
-        const changes = qOpen(qRows()).reduce((n, r) => n + qChanges(r), 0);
+        // Distinct changes: questions can share them, so their counts do not add up.
+        const changes = w.changes != null ? w.changes : qOpen(qRows()).reduce((n, r) => n + qChanges(r), 0);
         const pc = pol().adopted ? (pol().counts || {}) : {};
         // With a policy, guided work is not a Worklist row: count its tasks from the policy.
         const later = qRows().filter((r) => qLater(r) && !r.done).length, manual = Math.max(qRows().filter(qManual).length, pc.guided_sources || (pc.guided_groups || []).length || 0);
@@ -2331,7 +2346,7 @@ function render({ model, el }) {
     function policyHtml() {
         const p = pol();
         if (!p.profiles) { if (!s.polAsked) { s.polAsked = true; dispatch("policy_view"); } return `<div data-testid="policy-view">${K.skeleton(4)}</div>`; }
-        const upd = p.update_diff ? banner("", I.info, `Version ${esc(p.update_diff.version)} would change ${esc(num(p.update_diff.diff.decisions))} decision(s) and ${esc(num(p.update_diff.diff.outcomes))} outcome(s) (${Object.entries(p.update_diff.diff.moves || {}).slice(0, 4).map(([k, v]) => `${esc(k)}: ${esc(num(v))}`).join(", ")}). Your edits and rules stay. <button class="slls-p2f-btn" data-pol-update-adopt ${busyAttr()}>Adopt the update</button>`) : "";
+        const upd = p.update_diff ? banner("", I.info, `${p.update_diff.same_version ? `The updated rules of ${esc(p.update_diff.version)}` : `Version ${esc(p.update_diff.version)}`} would change ${esc(num(p.update_diff.diff.decisions))} decision(s) and ${esc(num(p.update_diff.diff.outcomes))} outcome(s) (${Object.entries(p.update_diff.diff.moves || {}).slice(0, 4).map(([k, v]) => `${esc(k)}: ${esc(num(v))}`).join(", ")}). Your edits and rules stay. <button class="slls-p2f-btn" data-pol-update-adopt ${busyAttr()}>Adopt the update</button>`) : "";
         const checks = (p.checks || []).map((c) => banner("warn", I.alert, `${esc(c.text)}${c.ref ? ` <a href="${esc(c.ref)}" target="_blank" rel="noopener noreferrer">Learn more</a>` : ""}`)).join("");
         const problem = (p.problem ? banner("bad", I.alert, esc(p.problem)) : "") + (p.retired ? `<div data-testid="policy-retired">${banner("", I.info, esc(p.retired))}</div>` : "");
         const tools = `<div class="pol-tools" data-testid="policy-tools"><button class="slls-p2f-btn" data-pol-export ${p.adopted ? busyAttr() : "disabled"}>${I.download}<span>Export</span></button><label class="slls-p2f-btn" data-testid="policy-import">Import\u2026<input type="file" accept=".yaml,.yml,.json" data-pol-import hidden></label>${p.adopted && p.profile ? `<button class="slls-p2f-btn" data-pol-reset ${busyAttr()}>Reset to profile</button>` : ""}${p.adopted ? `<button class="slls-p2f-btn gl-ghost" data-pol-clear ${busyAttr()}>Stop using rules</button>` : ""}</div>`;
@@ -2341,7 +2356,7 @@ function render({ model, el }) {
         }
         const pt = s.polTab || "rules";
         const prof = p.profile || {};
-        const head = `<div class="pol-current" data-testid="policy-current"><div><b>${esc(p.label || "My rules")}</b>${prof.version ? ` <span class="slls-p2f-muted">${esc(prof.version)}</span>` : ""}<span class="slls-p2f-muted"> \u00b7 ${esc(num(p.edits))} edit${p.edits === 1 ? "" : "s"} \u00b7 ${esc(num(p.mine))} rule${p.mine === 1 ? "" : "s"} of mine \u00b7 </span><button class="slls-p2f-link" data-dtab-go="rules" data-testid="policy-exceptions-count">${esc(num((p.exceptions || {}).count || 0))} exception${((p.exceptions || {}).count || 0) === 1 ? "" : "s"}</button>${p.imported ? `<span class="slls-p2f-muted"> \u00b7 imported from ${esc(p.imported.name)}</span>` : ""}</div><div class="pol-current-acts">${p.update ? `<button class="slls-p2f-btn" data-pol-update-preview data-testid="policy-update">Update available: ${esc(p.update.version)}</button>` : ""}<button class="slls-p2f-btn" data-pol-profiles aria-expanded="${!!s.polProfilesOpen}">${s.polProfilesOpen ? "Hide profiles" : "Change profile"}</button>${tools}</div></div>${s.polProfilesOpen ? polProfiles() : ""}`;
+        const head = `<div class="pol-current" data-testid="policy-current"><div><b>${esc(p.label || "My rules")}</b>${prof.version && !String(p.label || "").endsWith(prof.version) ? ` <span class="slls-p2f-muted">${esc(prof.version)}</span>` : ""}<span class="slls-p2f-muted"> \u00b7 ${esc(num(p.edits))} edit${p.edits === 1 ? "" : "s"} \u00b7 ${esc(num(p.mine))} rule${p.mine === 1 ? "" : "s"} of mine \u00b7 </span><button class="slls-p2f-link" data-dtab-go="rules" data-testid="policy-exceptions-count">${esc(num((p.exceptions || {}).count || 0))} exception${((p.exceptions || {}).count || 0) === 1 ? "" : "s"}</button>${p.imported ? `<span class="slls-p2f-muted"> \u00b7 imported from ${esc(p.imported.name)}</span>` : ""}</div><div class="pol-current-acts">${p.update ? `<button class="slls-p2f-btn" data-pol-update-preview data-testid="policy-update">${p.update.same_version ? "Profile rules updated" : `Update available: ${esc(p.update.version)}`}</button>` : ""}<button class="slls-p2f-btn" data-pol-profiles aria-expanded="${!!s.polProfilesOpen}">${s.polProfilesOpen ? "Hide profiles" : "Change profile"}</button>${tools}</div></div>${s.polProfilesOpen ? polProfiles() : ""}`;
         let body = "";
         if (pt === "mappings") body = polMappings();
         else if (pt === "structure") body = polStructure();
@@ -2716,7 +2731,7 @@ function render({ model, el }) {
         const answered = (w.asks || {}).answered || [];
         const ansHtml = answered.length ? `<div class="gl-answered" data-testid="wl-answered"><div class="p2f-qsec"><span>Answered</span><span class="note">by the people asked</span></div>${answered.map((a) => `<div class="gl-ansrow" title="${esc(a.answer.at || "")}">${ava(a.answer.by, "sm")}<span>${esc(answerText(a))} <span class="slls-p2f-muted">\u00b7 ${esc(ago(a.answer.at))}</span></span></div>`).join("")}</div>` : "";
         const more = (w.rows_total || 0) > (w.rows || []).length ? `<div class="slls-p2f-muted p2f-qmore">The first ${esc(num((w.rows || []).length))} of ${esc(num(w.rows_total))} are listed; the rest are in Plan.</div>` : "";
-        return `<nav class="slls-p2f-wl-rail p2f-qlist" aria-label="Questions" data-testid="wl-rail">${ansHtml}${sec("Asked of you", "", "wl-assigned-tier", mine)}${sec("Questions", "largest first", "wl-questions", qs)}${sec("Later", "not questions", "wl-later-sec", rows.filter(qLater))}${sec("Manual", "done by hand", "wl-manual-sec", rows.filter(qManual))}${more}</nav>`;
+        return `<nav class="slls-p2f-wl-rail p2f-qlist" id="p2f-qlist-${qlistId}" aria-label="Questions" data-testid="wl-rail">${ansHtml}${sec("Asked of you", "", "wl-assigned-tier", mine)}${sec("Questions", "largest first", "wl-questions", qs)}${sec("Later", "not questions", "wl-later-sec", rows.filter(qLater))}${sec("Manual", "done by hand", "wl-manual-sec", rows.filter(qManual))}${more}</nav>`;
     }
     const LATER_CONCEPT = { glossary_terms: "glossary_term", classifications: "classification", data_products: "data_product", critical_data_elements: "cde" };
     const CONN_TYPES = [[/data lake storage gen2/i, ["azuredatalakestorage"]], [/blob storage/i, ["azureblobs"]], [/azure sql|sql server/i, ["sql"]], [/postgres/i, ["postgresql"]], [/mysql/i, ["mysql"]], [/cosmos/i, ["cosmosdb"]], [/oracle/i, ["oracle"]], [/snowflake/i, ["snowflake"]], [/bigquery/i, ["googlebigquery"]], [/amazon s3/i, ["amazons3"]], [/dataverse/i, ["commondataservice", "dataverse"]], [/databricks/i, ["azuredatabricksworkspace"]]];
@@ -3180,7 +3195,9 @@ function render({ model, el }) {
         const body = custom != null ? custom : row.type === "conns" ? wlConnsCard(row) : row.type === "dest" ? wlDestCard(row) : row.type === "defer" ? wlDeferCard(row) : row.type === "curate" ? wlCurateCard(row) : row.type === "review" ? wlReviewCard(row) : wlGroupCard(row);
         const nOpts = (body.match(/data-q-key=/g) || []).length;
         const side = s.side ? (detailHtml() || `<aside class="slls-p2f-detail slls-p2f-detail-empty" aria-label="Change details">${K.empty("inbox", "Details", "Open an item to see its details, its curation, comments and agent suggestions here.")}</aside>`) : "";
-        return `<div class="slls-p2f-wl gl-wl p2f-qwrap ${side ? "with-side" : ""}">${wlRail(rows, at)}<div class="slls-p2f-card slls-p2f-wl-card gl-card p2f-qcard" data-testid="wl-card">${confirm}${top}<h2 class="p2f-qtitle">${esc(qTitle(row))}</h2>${askBandHtml(row)}${body}${askFormHtml(row)}${qKeysHtml(nOpts)}</div>${side}</div>${pickerHtml()}`;
+        // Below 1100 px the list folds into this switcher, so the question comes first.
+        const switcher = `<button type="button" class="p2f-qswitch" data-q-switch data-testid="q-switch" aria-expanded="${!!s.qListOpen}" aria-controls="p2f-qlist-${qlistId}"><span><b>${kind === "q" && !row.done ? `Question ${esc(num(qi + 1))} of ${esc(num(qs.length))}` : esc(num(qs.length)) + " questions"}</b><span class="slls-p2f-muted"> \u00b7 ${s.qListOpen ? "hide the list" : "all questions"}</span></span><span class="p2f-qcaret" aria-hidden="true"></span></button>`;
+        return `<div class="slls-p2f-wl gl-wl p2f-qwrap ${side ? "with-side" : ""} ${s.qListOpen ? "qopen" : ""}">${switcher}${wlRail(rows, at)}<div class="slls-p2f-card slls-p2f-wl-card gl-card p2f-qcard" data-testid="wl-card">${confirm}${top}<h2 class="p2f-qtitle">${esc(qTitle(row))}</h2>${askBandHtml(row)}${body}${askFormHtml(row)}${qKeysHtml(nOpts)}</div>${side}</div>${pickerHtml()}`;
     }
     // ---------------------------------------------------------------- Objects and concepts (All items, Explore)
     const objView = () => model.get("objects") || {};
@@ -4220,7 +4237,8 @@ function render({ model, el }) {
         if (qMode) s.qMode = qMode.dataset.qMode;
         if (qMode && !qMode.dataset.wlPick) { drawDecide(); return; }
         const wlPick = event.target.closest("[data-wl-pick]");
-        if (wlPick) { s.wlId = wlPick.dataset.wlPick; s.wlIdx = Number(wlPick.dataset.i) || 0; s.wlExcl = false; s.wlConfirm = null; drawDecide(); return; }
+        if (wlPick) { s.wlId = wlPick.dataset.wlPick; s.wlIdx = Number(wlPick.dataset.i) || 0; s.wlExcl = false; s.wlConfirm = null; s.qListOpen = false; drawDecide(); return; }
+        if (event.target.closest("[data-q-switch]")) { s.qListOpen = !s.qListOpen; drawDecide(); if (s.qListOpen) { const f = root.querySelector('.p2f-qlist [aria-current="true"]'); if (f) f.focus(); } return; }
         const whereExp = event.target.closest("[data-where-expand]");
         if (whereExp) { s.whereOpen = s.whereOpen || {}; s.whereOpen[whereExp.dataset.whereExpand] = !s.whereOpen[whereExp.dataset.whereExpand]; drawDecide(); return; }
         const wlGo = event.target.closest("[data-wl-go]");
@@ -5282,7 +5300,6 @@ REPLANNING = frozenset(
         "organize",
         "rule_save",
         "suggestion_accept",
-        "undo_plan",
         "dest_set",
         "dest_accept",
         "wl_conns",
@@ -7800,9 +7817,8 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             # Recording a decision re-plans every operation; on a large estate that takes
             # a while, so say so before the controls lock.
             self._status(
-                f"Recording the change and updating the plan for {len(self.rows):,} "
-                "changes. On a large estate this can take a few minutes; the tool is "
-                "usable again when it finishes."
+                f"Recording the change, then updating the plan for {len(self.rows):,} "
+                "changes; each step is shown here as it starts."
             )
         before = getattr(self.widget, "status", None)
         try:
@@ -8130,7 +8146,9 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             raise RuntimeError("Connect first.")
         return self.session
 
-    def _publish_plan(self, plan: Optional[Dict[str, Any]] = None) -> None:
+    def _publish_plan(
+        self, plan: Optional[Dict[str, Any]] = None, stage_text: Optional[str] = None
+    ) -> None:
         if getattr(self, "_dest_cache", None):
             # Source groups can change with the plan; shared tokens are recomputed.
             self._dest_cache["noise"] = None
@@ -8138,7 +8156,11 @@ class MigrationController(DestinationsMixin, PolicyMixin):
         if plan is None:
 
             def stage(text: str) -> None:
-                self._status(f"Building the plan: {text}\u2026 Nothing is changed.")
+                self._status(
+                    f"{stage_text}: {text}\u2026"
+                    if stage_text
+                    else f"Building the plan: {text}\u2026 Nothing is changed."
+                )
 
             plan = session.plan(progress=stage)
         self._status(
@@ -8467,7 +8489,13 @@ class MigrationController(DestinationsMixin, PolicyMixin):
 
     def undo_plan(self, data: Dict[str, Any]) -> None:
         session = self._require_session()
-        plan = session.plan_undo([str(t) for t in data.get("task_ids") or []])
+        task_ids = [str(t) for t in data.get("task_ids") or []]
+        # Only the selected changes are planned for reversal, not the whole plan.
+        self._status(
+            f"Planning the reversal of {len(task_ids):,} change"
+            f"{'' if len(task_ids) == 1 else 's'}\u2026 Nothing is reversed."
+        )
+        plan = session.plan_undo(task_ids)
         self._publish_undo(plan)
         counts: Dict[str, int] = {}
         for op in plan["operations"]:
@@ -8700,7 +8728,11 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             # A new run: its own outcomes are shown apart from earlier runs'.
             self._run_totals = {}
         self.widget.tab = "tasks" if self.execution_wave else "execute"
-        summary = session.execute(max_ops=EXECUTION_BATCH, wave=self.execution_wave)
+        summary = session.execute(
+            max_ops=EXECUTION_BATCH,
+            wave=self.execution_wave,
+            progress=lambda text: self._status(f"Run: {text}\u2026"),
+        )
         counts = {k: len(v) if isinstance(v, list) else v for k, v in summary.items()}
         running = bool(summary.get("remaining")) and summary.get("stopped") is None
         # This run's outcome per operation (its latest, when a batch retried it), so
@@ -8716,7 +8748,7 @@ class MigrationController(DestinationsMixin, PolicyMixin):
             totals[key] += 1
         # The plan (and its counts) is published first, so the summary never shows the
         # run finished with the counts of before it.
-        self._publish_plan()
+        self._publish_plan(stage_text="Run: updating the plan with the results")
         self.widget.execution = dict(
             counts, running=running, run=dict(totals), run_kind="migration"
         )

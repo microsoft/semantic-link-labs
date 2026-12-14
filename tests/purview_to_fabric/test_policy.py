@@ -1002,13 +1002,13 @@ def test_an_update_of_the_profile_changes_nothing_until_adopted(monkeypatch):
     assert settled
     shipped = dict(policy.shipped())
     newer = dict(shipped["microsoft-default"])
-    newer["version"] = "1.1.0"
+    newer["version"] = "1.2.0"
     newer["rules"] = [r for r in newer["rules"] if r["id"] != "reuse-same-named-domain"]
     newer = policy.validate(policy.snapshot(newer))
     monkeypatch.setitem(shipped, "microsoft-default", newer)
     monkeypatch.setattr(policy, "_SHIPPED", shipped)
     summary = session.policy_summary()
-    assert summary["update"] == {"version": "1.1.0", "hash": newer["hash"]}
+    assert summary["update"] == {"version": "1.2.0", "hash": newer["hash"]}
     plan = session.plan()
     assert (
         sorted(
@@ -1019,7 +1019,36 @@ def test_an_update_of_the_profile_changes_nothing_until_adopted(monkeypatch):
         == settled
     )
     diff = session.profile_update_diff()
-    assert diff["version"] == "1.1.0" and diff["diff"]["decisions"] >= 1
+    assert diff["version"] == "1.2.0" and diff["diff"]["decisions"] >= 1
+
+
+def _ship(monkeypatch, **changes):
+    shipped = dict(policy.shipped())
+    profile = dict(shipped["microsoft-default"], **changes)
+    profile = policy.validate(policy.snapshot(profile))
+    monkeypatch.setitem(shipped, "microsoft-default", profile)
+    monkeypatch.setattr(policy, "_SHIPPED", shipped)
+    return profile
+
+
+def test_an_update_is_offered_only_for_a_newer_version_or_changed_rules(monkeypatch):
+    """The same version reworded is no update; the same version with different rules
+    is one (flagged same_version); an older shipped version never is."""
+
+    ref = policy.adopt("microsoft-default")["profile"]
+    base = policy.get_profile("microsoft-default")
+    reworded = [dict(r, title=r["title"] + " (reworded)") for r in base["rules"]]
+    _ship(monkeypatch, rules=reworded)
+    assert policy.update_of(ref) is None
+    fewer = [r for r in base["rules"] if r["id"] != "reuse-same-named-domain"]
+    changed = _ship(monkeypatch, rules=fewer)
+    assert policy.update_of(ref) == {
+        "version": base["version"],
+        "hash": changed["hash"],
+        "same_version": True,
+    }
+    _ship(monkeypatch, rules=fewer, version="1.0.0")
+    assert policy.update_of(ref) is None
 
 
 def test_a_migration_pinned_to_a_profile_no_longer_shipped_still_opens():

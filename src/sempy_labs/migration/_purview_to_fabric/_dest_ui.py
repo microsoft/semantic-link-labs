@@ -492,6 +492,14 @@ class DestinationsMixin(GlanceMixin):
             for r in open_rows
             if r["type"] not in ("defer", "curate") and not r.get("guided")
         ]
+        # Questions can share changes (a connection question and a landing question
+        # about the same storage account): count each change once.
+        waiting = {
+            m.get("op_id")
+            for r in questions
+            for m in members.get(r["id"]) or []
+            if m.get("op_id")
+        }
         stages: Dict[str, int] = {}
         tiers: Dict[str, int] = {}
         for r in open_rows:
@@ -499,6 +507,7 @@ class DestinationsMixin(GlanceMixin):
             tiers[r["tier"]] = tiers.get(r["tier"], 0) + 1
         return {
             "left": len(questions),
+            "changes": len(waiting),
             "covered": covered,
             "top25": round(100 * len(top) / covered) if covered else 0,
             "items": prog["items"],

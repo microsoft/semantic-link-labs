@@ -221,3 +221,25 @@ def test_auto_loading_connections_is_silent():
     controller.handle({"action": "load_connections", "auto": True})
     assert widget.connections
     assert not widget.status or "connection" not in json.dumps(widget.status).lower()
+
+
+def test_changes_waiting_on_questions_are_counted_once():
+    """Questions can share changes (a connection and a landing question about the
+    same account): the Worklist counts each waiting change once, never more than the
+    plan holds."""
+
+    from tests.purview_to_fabric import happy_path as hp
+
+    ctl, _, _ = hp.controller()
+    wl = ctl._worklist()
+    questions = [
+        r
+        for r in wl["rows"]
+        if not r.get("done")
+        and r["type"] not in ("defer", "curate", "review", "template")
+        and not r.get("guided")
+    ]
+    summed = sum(r.get("ops") or r.get("count") or 0 for r in questions)
+    total = len(ctl.session.plan()["operations"])
+    assert 0 < wl["changes"] < summed
+    assert wl["changes"] <= total

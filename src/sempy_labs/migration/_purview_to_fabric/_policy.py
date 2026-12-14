@@ -622,6 +622,56 @@ def pinned(ref: Dict[str, Any]) -> Dict[str, Any]:
     return get_profile(str((ref or {}).get("id")))
 
 
+# Fields that only word a rule or profile: changing them changes no outcome.
+_WORDING = ("title", "rationale", "refs", "description", "name", "publisher", "checks")
+
+
+def _semver(version: Any) -> Tuple[int, ...]:
+    parts = [int(x) for x in re.findall(r"\d+", str(version or ""))[:3]]
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
+def _behavior(profile: Dict[str, Any]) -> str:
+    """What a profile does, without its wording (titles, rationale, references)."""
+
+    rules = [
+        {k: v for k, v in r.items() if k not in _WORDING}
+        for r in profile.get("rules") or []
+    ]
+    body = {
+        k: v
+        for k, v in profile.items()
+        if k not in _WORDING + ("hash", "rules", "version")
+    }
+    return json.dumps({"rules": rules, "profile": body}, sort_keys=True, default=str)
+
+
+def update_of(ref: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The shipped update of a pinned profile, or None. A newer shipped version is an
+    update; the same version is one only when its rules behave differently (a wording
+    edit is not); an older one never is. ``PolicyError`` when no longer shipped."""
+
+    shipped = get_profile(str(ref.get("id")))
+    if shipped["hash"] == ref.get("hash"):
+        return None
+    mine, theirs = _semver(ref.get("version")), _semver(shipped["version"])
+    if theirs > mine:
+        return {"version": shipped["version"], "hash": shipped["hash"]}
+    if theirs < mine:
+        return None
+    try:
+        before = pinned(ref)
+    except PolicyError:
+        before = None
+    if before is not None and _behavior(before) == _behavior(shipped):
+        return None
+    return {
+        "version": shipped["version"],
+        "hash": shipped["hash"],
+        "same_version": True,
+    }
+
+
 def validate_policy(value: Any) -> Dict[str, Any]:
     """A policy value's normalized shape (``PolicyError`` when invalid)."""
 
