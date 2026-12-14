@@ -251,3 +251,18 @@ def test_the_agent_api_hands_off_sends_back_and_declines():
     second = api.handoff(ready, REN)
     declined = api.decline(second["comment_id"], "No time")
     assert declined["ask"]["returned"]["action"] == "declined"
+
+
+def test_the_agent_api_lists_explore_nodes_with_handed_off_counts():
+    store, fabric, adi, aw = _setup()
+    from sempy_labs.migration._purview_to_fabric._agent import PurviewToFabricSession
+
+    ready = [r["op_id"] for r in adi.rows if r["status"] == "ready"]
+    api = PurviewToFabricSession(adi.session)
+    api.handoff(ready, REN)
+    for lens in ("source", "destination", "concept"):
+        rows = api.query("explore", {"lens": lens}, limit=1000)["rows"]
+        assert sum(r["changes"] for r in rows) == len(adi.rows)
+        assert sum(r["handed"] for r in rows) == len(ready)
+    with pytest.raises(ValueError):
+        api.query("explore", {"lens": "nope"})

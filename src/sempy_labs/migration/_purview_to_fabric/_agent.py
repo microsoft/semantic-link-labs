@@ -53,7 +53,10 @@ VIEWS = (
     "assessment",
     "policy",
     "policy_left",
+    "explore",
 )
+# Plan > Explore's lenses (UX v3) and the grouping each reads.
+EXPLORE_LENSES = {"source": "source", "destination": "workspace", "concept": "kind"}
 _HUMAN_ONLY = (
     "approve",
     "approve_undo",
@@ -807,7 +810,10 @@ class PurviewToFabricSession:
             read-only assessment: reconciliation, coverage and effort counts) or
             ``policy`` (the adopted policy's rules, each with its outcome and reach)
             or ``policy_left`` (why decisions are left, each reason with the rule
-            that would clear it).
+            that would clear it) or ``explore`` (Plan > Explore's lens tree: one
+            row per node with its changes, open decisions, ready and handed-off
+            counts and ``op_ids``; filter ``{"lens": "source" | "destination" |
+            "concept"}``, default source).
         filters : dict, default=None
             ``{column: value}`` equality filters; a list value matches any of its
             values, e.g. ``{"status": ["needs_decision", "blocked"]}``.
@@ -908,6 +914,13 @@ class PurviewToFabricSession:
                 for r in counts.get("reasons") or []
             ]
             fields = ("reason", "code")
+        elif view == "explore":
+            filters = dict(filters or {})
+            lens = str(filters.pop("lens", None) or "source")
+            if lens not in EXPLORE_LENSES:
+                raise ValueError(f"'lens' must be one of {', '.join(EXPLORE_LENSES)}.")
+            rows = self._explore_rows(lens)
+            fields = ("node", "label")
         elif view == "object_map":
             rows = self._object_map_rows()
             fields = ("name", "collection", "location_path", "object_key")
@@ -947,6 +960,33 @@ class PurviewToFabricSession:
             ]
             fields = ("kind", "actor")
         return _page(_filtered(rows, filters, search, fields), offset, limit, columns)
+
+    def _explore_rows(self, lens: str) -> List[Dict[str, Any]]:
+        """Plan > Explore's tree for a lens: one row per node, largest first."""
+
+        ctx = self._read_context()
+        handed = {
+            o
+            for c in proposals.asks(self._session.state)
+            if (c.get("ask") or {}).get("mode") == "run" and not c.get("resolved_by")
+            for o in (c.get("ask") or {}).get("op_ids") or []
+        }
+        out = []
+        for (key, name), ops in self._groups(EXPLORE_LENSES[lens], ctx).items():
+            ids = [o["op_id"] for o in ops]
+            out.append(
+                {
+                    "lens": lens,
+                    "node": key,
+                    "label": name,
+                    "changes": len(ops),
+                    "open": sum(1 for o in ops if o.get("status") == "needs_decision"),
+                    "ready": sum(1 for o in ops if o.get("status") == "ready"),
+                    "handed": sum(1 for o in ids if o in handed),
+                    "op_ids": ids,
+                }
+            )
+        return sorted(out, key=lambda r: -r["changes"])
 
     def _destination_rows(self) -> List[Dict[str, Any]]:
         """One row per source group: items, open items, and the destination recorded for it."""
