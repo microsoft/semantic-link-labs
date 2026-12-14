@@ -548,6 +548,10 @@ class PolicyMixin:
         if data.get("op_id"):
             members = [r for r in self.rows if r["op_id"] == data["op_id"]]
             row_id = str(data["op_id"])
+        elif isinstance(data.get("selection"), dict):
+            # Plan > Explore: "Make a rule from this filter" (the selected changes).
+            members = self._selection_rows(data) or []
+            row_id = "selection"
         rule = draft_rule(row_id, members, data.get("label"))
         answer = data.get("answer") or {}
         if rule is not None and answer.get("kind") == "group" and answer.get("aspect"):

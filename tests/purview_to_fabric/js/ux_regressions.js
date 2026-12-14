@@ -25,7 +25,8 @@ const live = require("./live.js");
   out(!$(".ui-tour"), "#1 switching tabs closes the tour");
   await click($('[data-testid="plan-view-all"]'));
   out(!!$('[data-testid="object-row"]') || !!$("[data-obj-search]"), "Plan Changes lists changes first");
-  await click($('[data-all-mode="ops"]'));
+  // Edit decisions in bulk is a Saved views preset of Plan > Explore (UX v3).
+  await click($("[data-views-toggle]")); await click($('[data-x-preset="needs"]'));
   // 2. "/" focuses the Decide search box and is not typed.
   await click($(".slls-p2f-rail .slls-p2f-railhead") || plain());
   const e2 = await key(doc.activeElement, "/");
@@ -241,7 +242,8 @@ const live = require("./live.js");
     await key(first || doc.body, "j");
     out(!!$('[data-wl-pick][aria-current="true"]') && $('[data-wl-pick][aria-current="true"]') !== first, "j moves to the next decision");
   }
-  await click($('[data-testid="plan-view-all"]')); await click($('[data-all-mode="ops"]'));
+  await click($('[data-testid="plan-view-all"]'));
+  if (!$('[data-queue="needs"]')) { await click($("[data-views-toggle]")); await click($('[data-x-preset="needs"]')); }
   await click($('[data-queue="needs"]'));
   out(!!$('[data-queue="needs"]') && !!$("[data-decide-search]"), "All items holds the queues and the search");
   await click($('[data-testid="plan-view-all"]'));

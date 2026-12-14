@@ -4,7 +4,10 @@
 // A "?" before a click marks a step that applies only in some states.
 // Add a route when a capability is added; a failing route means a capability was lost.
 const live = require("./live.js");
-const PLAN = ['[data-step="plan"]', '[data-dtab="all"]', '[data-all-mode="changes"]'];
+// UX v3: Plan's Changes, Purview objects, Governance concepts, Where it lands and Edit
+// decisions in bulk are all Plan > Explore (lens, rows, node) and its Saved views presets.
+const EXPLORE = ['[data-step="plan"]', '[data-dtab="all"]'];
+const PLAN = [...EXPLORE, '[data-x-lens="source"]', '[data-x-rows="changes"]'];
 const POLICY = ['[data-step="policy"]'];
 const ROUTES = [
   // [7e87d445 location, capability, clicks, expected hooks]
@@ -22,17 +25,21 @@ const ROUTES = [
   ["Discover", "coverage, scopes read and diagnostics", ['[data-step="discover"]'], ['[data-testid="discover-tech"]', '[data-testid="capability-strip"]', "[data-diagnostics]"]],
   ["Discover", "kept for later: coming later and kept", ['[data-step="discover"]'], ['[data-testid="discover-coming"] [data-discover-objects="concepts"]', '[data-testid="discover-kept"]']],
   ["Plan › Purview objects", "search, curation, moved, source, decided by, export", ['[data-step="discover"]', '[data-discover-objects="objects"]'], ["[data-obj-search]", "[data-obj-curation]", "[data-obj-moved]", "[data-obj-source]", "[data-obj-by]", '[data-export="objects"]', '[data-testid="object-row"] [data-detail]']],
-  ["Plan › Governance concepts", "concepts by kind", ['[data-step="discover"]', '[data-discover-objects="concepts"]'], ["[data-obj-ckind]", "[data-obj-search]", '[data-testid="concept-row"] [data-detail]', "[data-obj-curation]"]],
+  ["Plan › Governance concepts", "concepts by kind (Explore › By concept)", ['[data-step="discover"]', '[data-discover-objects="concepts"]'], ['[data-x-lens="concept"][aria-pressed="true"]', '[data-x-node="glossary_terms"]', "[data-obj-search]", '[data-testid="concept-row"] [data-detail]', "[data-obj-curation]"]],
   ["Plan › Items", "changes: outcome, kind, source, group by rule, decided by, export", PLAN, ["[data-obj-outcome]", "[data-obj-kind]", "[data-obj-source]", "[data-obj-search]", "[data-obj-group]", "[data-obj-by]", '[data-export="objects"]']],
-  ["Plan › Edit decisions in bulk", "one-liner, queues, facets, hidden, sort, chips, select all, decide for a group", ['[data-step="plan"]', '[data-dtab="all"]', '[data-all-mode="ops"]'], ['[data-testid="bulk-oneliner"]', "[data-queue]", "[data-decide-search]", "[data-facet]", "[data-show-hidden]", "[data-sort]", "[data-chip]", "[data-all-matching]", "[data-group-toggle], [data-group-decide]"]],
-  ["Plan › Destinations", "choose, accounts, accept High, search", ['[data-step="plan"]', '[data-dtab="where"]'], ["[data-obj-dest]", "[data-dest-choose]", "[data-where-expand]", "[data-accept-preview]", "[data-dest-search]", "[data-dest-status]"]],
+  ["Plan › Edit decisions in bulk", "Saved views presets: queues, facets, hidden, sort, chips, select all, decide for a group", [...EXPLORE, "[data-views-toggle]", '[data-x-preset="needs"]'], ['[data-testid="x-preset-line"]', "[data-x-back]", "[data-queue]", "[data-decide-search]", "[data-facet]", "[data-show-hidden]", "[data-sort]", "[data-chip]", "[data-all-matching]", "[data-group-toggle], [data-group-decide]"]],
+  ["Plan › Destinations", "choose, accounts, accept High, search (Explore › By destination › Review all destinations)", [...EXPLORE, '[data-x-lens="destination"]', "[data-x-where]"], ['[data-testid="x-tree"] [data-x-node]', "[data-dest-choose]", "[data-where-expand]", "[data-accept-preview]", "[data-dest-search]", "[data-dest-status]"]],
   ["Plan › Changes", "the change on its own line, who decided as a compact chip", PLAN, ['[data-testid="object-row"] .gl-ochg > .gl-kind', '[data-testid="object-row"] .gl-ochg .gl-by [data-testid="decision-source"]']],
   ["Plan › detail", "before → after, change, reset to rule, make a rule", [...PLAN, '[data-testid="object-row"] [data-detail]'], ["[data-insp-change]", "[data-pol-reset-op]", "[data-pol-op-rule]", "[data-detail-close]"]],
   ["Plan › detail", "why stack and every action, with a scroll cue", [...PLAN, '[data-testid="object-row"] [data-detail]'], ['[data-testid="decision-why-stack"]', '[data-testid="detail-ask"]', "[data-insp-change]", "[data-pol-reset-op]", "[data-pol-op-rule]", '.p2f-insp [data-testid="insp-more"]']],
   ["Plan › detail", "later until, skip with reason, wave, priority, assign", [...PLAN, '[data-testid="object-row"] [data-detail]', "[data-insp-change]"], ["[data-detail-until]", "[data-detail-defer]", "[data-detail-reason]", "[data-detail-exclude]", "[data-detail-wave]", "[data-detail-set]", "[data-detail-level]", "[data-detail-assignee]", "[data-detail-assign]", "[data-comments]"]],
   ["Plan › detail", "edit value, choose, connection input (shortcut)", [...PLAN, '[data-detail^="shortcut|"]', "[data-insp-change]"], ["[data-edit]", "[data-choice]", "[data-input]", "[data-input-save]", "[data-load-connections]", '[data-testid="cc-offer"] [data-cc-open]']],
   ["Plan › detail", "mirror tables and manual prerequisites", [...PLAN, '[data-detail^="mirror|"]', "[data-insp-change]"], ["[data-multi]", "[data-prereq]"]],
-  ["Policy › Exceptions & views", "saved views", ['[data-step="plan"]', '[data-dtab="all"]', "[data-views-toggle]"], ["[data-view-name]", "[data-view-save]"]],
+  ["Policy › Exceptions & views", "saved views", [...EXPLORE, '[data-x-lens="source"]', "[data-views-toggle]"], ["[data-view-name]", "[data-view-save]", "[data-x-preset]"]],
+  ["Plan › Explore", "lenses, rows, lens tree and the node card", EXPLORE, ['[data-x-lens="source"]', '[data-x-lens="destination"]', '[data-x-lens="concept"]', '[data-x-rows="items"]', '[data-x-rows="changes"]', '[data-testid="x-tree"]', '[data-testid="x-card"]']],
+  ["Plan › Explore", "a source node: change destination, ask", [...EXPLORE, '[data-x-lens="source"]', '[data-x-rows="items"]', '[data-testid="x-tree"] [data-x-node^="collection|"]'], ['[data-testid="x-card"][data-type="source"]', '[data-testid="x-change-dest"]', '[data-testid="x-ask-dest"]', "[data-x-expand]"]],
+  ["Plan › Explore", "selection: decide, later, skip, assign, ask, rule, select all matching", [...EXPLORE, '[data-x-node=""]', "[data-x-pick-page]"], ['[data-testid="x-selbar"]', "[data-x-decide]", '[data-x-bulk="defer"]', "[data-x-skip]", "[data-x-assign]", "[data-x-ask]", "[data-x-rule]", "[data-x-clear]"]],
+  ["Plan › Explore", "decide many: recommendation, shared answers, later, skip, bring back, remember", [...EXPLORE, "?[data-x-pick-page]:not(:checked)", "[data-x-decide]"], ['[data-testid="x-decide-modal"]', "[data-x-decide-opt]", '[data-testid="x-decide-apply"]', "[data-x-remember]", "[data-x-decide-cancel]"]],
   ["Policy › Rules", "rule on/off, outcome, why with sources, values", POLICY, ["[data-pol-enabled]", "[data-pol-outcome]", "[data-pol-why]", "[data-pol-param]"]],
   ["Policy › Rules", "switch profile", [...POLICY, "[data-pol-profiles]"], ["[data-pol-adopt]"]],
   ["Policy › Rules", "add a rule (what it is, fact), export, import, reset", [...POLICY, "[data-pol-add]"], ['[data-pol-new="type"]', "[data-pol-export]", "[data-pol-import]", "[data-pol-reset]"]],
@@ -40,7 +47,7 @@ const ROUTES = [
   ["Policy › Structure", "template rules with preview", [...POLICY, '[data-pol-tab="structure"]'], ['[data-testid="structure-tree"]', "[data-structure-rule]", "[data-tpl]", "[data-tpl-reset]"]],
   ["Policy › Concepts and landing", "concepts and landing", [...POLICY, '[data-pol-tab="mappings"]'], ["[data-pol-concept]", "[data-pol-landing]"]],
   ["Policy › People and access", "role mappings", [...POLICY, '[data-pol-tab="people"]'], ["[data-pol-access]"]],
-  ["Open decisions", "open decisions in focus and list, with its one-liner and the way to bulk edits", ['[data-step="plan"]', '[data-dtab="worklist"]'], ['[data-testid="wl-card"]', "[data-wl-pick]", '[data-q-mode="focus"]', '[data-q-mode="list"]', '[data-testid="open-decisions-oneliner"]', "[data-plan-bulk]"]],
+  ["Open decisions", "open decisions in focus and list, with its one-liner and the way to bulk edits", ['[data-step="plan"]', '[data-dtab="worklist"]'], ['[data-testid="wl-card"]', "[data-wl-pick]", '[data-q-mode="focus"]', '[data-q-mode="list"]', '[data-testid="open-decisions-oneliner"]', '[data-testid="open-decisions-explore"]']],
   ["Open decisions", "connections: per account, select all, one for all, keep for later", ['[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick^="conns"]'], ["[data-conns-pick]", "[data-conns-all]", "[data-q-confirm]", '[data-testid="conns-apply"]', '[data-testid="conns-one"]', '[data-testid="conns-defer"]', '[data-testid="conns-create"]', '[data-testid="cc-offer"]']],
   ["Open decisions", "ask someone, remember as a rule", ['[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick]:not([data-wl-type="conns"])'], ["[data-wl-ask]", "[data-q-remember], [data-pol-remember]"]],
   ["Open decisions", "concept kept for later, change it in Policy", ['[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick="defer.glossary_terms"]', "[data-q-later-change]"], ["[data-pol-concept]"]],
@@ -54,7 +61,7 @@ const ROUTES = [
   ["Verify", "checklist, download, closeout, continuity evidence", ['[data-step="verify"]'], ["[data-readiness-refresh]", "[data-readiness-download]", "[data-closeout]", "[data-cont-save]", "[data-cont-status]"]],
   ["Requests", "requests to decide or review", ['[data-step="requests"]'], ['[data-testid="requests"], [data-pane="tasks"] .slls-p2f-card']],
   // Last: it leaves the create form open.
-  ["Open decisions", "create a connection: pre-filled form, Key Vault reference, help for anything unsupported", ['[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick^="conns"]', '[data-testid="conns-create"]'], ['[data-testid="conn-create"]', '[data-cc-cred="KeyVault"]', '[data-testid="cc-help"] [data-load-connections]', '[data-testid="cc-create"]']],
+  ["Open decisions", "create a connection: pre-filled form, Key Vault reference, help for anything unsupported", ["?[data-x-decide-cancel]", '[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick^="conns"]', '[data-testid="conns-create"]'], ['[data-testid="conn-create"]', '[data-cc-cred="KeyVault"]', '[data-testid="cc-help"] [data-load-connections]', '[data-testid="cc-create"]']],
 ];
 (async () => {
   const t = await live();
@@ -82,7 +89,7 @@ const ROUTES = [
     }
   }
   // The who-decided chip is one short word; the full source and rule name are its tooltip.
-  await click($('[data-step="plan"]')); await click($('[data-dtab="all"]')); await click($('[data-all-mode="changes"]'));
+  for (const sel of PLAN) await click($(sel));
   const chips = $$('[data-testid="object-row"] [data-testid="decision-source"]');
   const longChip = chips.find((c) => !["You", "Rule", "Recommendation", "Nobody yet"].includes(c.textContent.trim()) || !c.title);
   console.log((chips.length && !longChip ? "OK   " : "LOST ") + `Plan › Changes: compact who-decided chips (${chips.length})${longChip ? `: "${longChip.textContent}"` : ""}`);

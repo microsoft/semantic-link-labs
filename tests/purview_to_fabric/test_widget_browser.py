@@ -263,6 +263,14 @@ def test_decide_as_policy_and_the_policy_approve_in_the_real_widget():
     )
 
 
+def test_explore_lenses_items_and_selections_in_the_real_widget():
+    # Plan > Explore: lens, node, expanding items, select all matching, decide and assign.
+    _run(
+        "explore.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
+
+
 def test_every_pre_redesign_capability_is_reachable():
     # Each capability of the pre-redesign screens stays reachable by navigation.
     _run(

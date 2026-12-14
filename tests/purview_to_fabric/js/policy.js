@@ -150,8 +150,8 @@ const live = require("./live.js");
 
   // Explore: Hidden by policy and Decided by (AC-94.5).
   await click($('[data-testid="plan-view-all"]'));
-  const modeOps = $('[data-all-mode="ops"]');
-  if (modeOps) await click(modeOps);
+  await click($("[data-views-toggle]"));
+  await click($('[data-x-preset="needs"]'));
   out(!!$('[data-testid="chip-policy-hidden"]'), "All items offers Hidden by policy");
   await click($('[data-step="policy"]'));
   await click($('[data-plan-source="you"]'));

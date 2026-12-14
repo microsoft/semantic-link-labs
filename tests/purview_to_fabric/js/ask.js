@@ -42,7 +42,9 @@ const live = require("./live.js");
   await click(form().querySelector("[data-ask-cancel]"));
   // A destination already chosen, from Plan > Destinations.
   await click($('[data-step="plan"]'));
-  await click($('[data-dtab="where"]'));
+  await click($('[data-dtab="all"]'));
+  await click($('[data-x-lens="destination"]'));
+  await click($("[data-x-where]"));
   if (!$('[data-testid="dest-ask"]') && $("[data-dest-use]")) await click($("[data-dest-use]"));
   const destAsk = $('[data-testid="dest-ask"]');
   out(!!destAsk, "Where it goes offers Ask… on a chosen destination");

@@ -1004,6 +1004,10 @@ class GlanceMixin:
             "rule",
             "overrides",
             "group",
+            "lens",
+            "src",
+            "concept_only",
+            "node",
         ):
             if k in data:
                 params[k] = str(data.get(k) or "")
@@ -1020,6 +1024,8 @@ class GlanceMixin:
             page = self._change_page(params)
         else:
             page = self._object_page(index, params)
+        if params.get("lens"):
+            self._explore_decorate(page, params)
         self.widget.objects = page
 
     def _object_page(
@@ -1036,6 +1042,7 @@ class GlanceMixin:
         by_asset = self._ops_by_asset()
         assets = self._asset_index()
         tree = self._object_tree(by_asset, assets)
+        crumbs: Dict[Any, Any] = {}
         of = self._change_outcomes()
         facets: Dict[str, Dict[str, int]] = {"outcome": {}, "source": {}, "by": {}}
         pool = []
@@ -1061,8 +1068,16 @@ class GlanceMixin:
                 continue
             primary = self._primary_row(rows)
             op_id = primary["op_id"] if primary else ""
+            if params.get("src") and not (
+                primary and self._src_match(primary["op_id"], params["src"])
+            ):
+                continue
             # A tree node is its path: "Domain" or "Domain > Workspace".
-            path = " \u203a ".join(tree["of"].get(op_id, ()))
+            path = (
+                " \u203a ".join(self._dest_path(primary, crumbs))
+                if params.get("lens") and primary
+                else " \u203a ".join(tree["of"].get(op_id, ()))
+            )
             if dest and path != dest and not path.startswith(dest + " \u203a "):
                 continue
             facts = (
@@ -1090,6 +1105,9 @@ class GlanceMixin:
                 (index.collection_name(key) or "", str(asset.get("name") or ""), key)
             )
         pool.sort(key=lambda x: (x[0].casefold(), x[1].casefold()))
+        if params.get("_collect"):
+            self._collected = [r for _, _, k in pool for r in by_asset.get(k) or []]
+            return {}
         offset = min(int(params.get("offset") or 0), max(0, len(pool) - 1))
         offset -= offset % OBJECT_PAGE
         params["offset"] = offset
@@ -1116,6 +1134,9 @@ class GlanceMixin:
                     "tier": tiers.get(becomes.get("op") or ""),
                 }
             )
+            if params.get("lens"):
+                rows[-1].update(self._item_changes(by_asset.get(key) or []))
+                rows[-1]["item"] = str(key)
         return {
             "params": params,
             "rows": rows,
@@ -1230,6 +1251,12 @@ class GlanceMixin:
             text = " \u203a ".join(path)
             if dest and text != dest and not text.startswith(dest + " \u203a "):
                 continue
+            if params.get("src") and not self._src_match(row["op_id"], params["src"]):
+                continue
+            if params.get("concept_only") and not self._is_concept_change(
+                row, params.get("ckind") or ""
+            ):
+                continue
             if query and not any(
                 query in str(row.get(k) or "").casefold()
                 for k in ("title", "source_label", "destination_label")
@@ -1296,6 +1323,9 @@ class GlanceMixin:
             return " \u203a ".join(entry[4][:2])
 
         pool.sort(key=lambda x: (group_key(x).casefold(), x[1], x[2]["op_id"]))
+        if params.get("_collect"):
+            self._collected = [entry[2] for entry in pool]
+            return {}
         offset = min(int(params.get("offset") or 0), max(0, len(pool) - 1))
         offset -= offset % OBJECT_PAGE
         params["offset"] = offset
@@ -1455,7 +1485,10 @@ class GlanceMixin:
         kinds: Dict[str, int] = {}
         for p in pool:
             kinds[p[0]] = kinds.get(p[0], 0) + 1
-        if params.get("ckind"):
+        if params.get("ckind") == "kept":
+            # Explore > By concept > Kept for later: every concept Fabric cannot hold yet.
+            pool = [p for p in pool if p[0] != "governance_domain"]
+        elif params.get("ckind"):
             pool = [p for p in pool if p[0] == params["ckind"]]
         if query:
             pool = [

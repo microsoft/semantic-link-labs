@@ -63,13 +63,13 @@ const live = require("./live.js");
   // All items: Purview objects with their curation; the drawer starts with the object.
   await click($('[data-step="plan"]'));
   await click($('[data-dtab="all"]'));
-  out(/of \d+ changes/.test(text('[data-testid="plan-range"]')) && $$('[data-testid="object-row"]').length > 0, "Plan lists the changes first: " + text('[data-testid="plan-range"]'));
-  await click($('[data-all-mode="objects"]'));
+  out(/of \d+ (items|changes)/.test(text('[data-testid="plan-range"]')) && $$('[data-testid="object-row"]').length > 0, "Plan > Explore lists the plan: " + text('[data-testid="plan-range"]'));
+  await click($('[data-x-rows="items"]'));
   await click($('[data-testid="plan-moved-all"]'));
   out($$('[data-testid="object-row"]').length > 0 && /Glossary: Customer/.test(text(".gl-olist")), "Purview objects list with their curation");
   await click($('[data-testid="object-row"] [data-detail]'));
   out(!!$('[data-testid="detail-curation"]') && /Becomes/.test(text(".slls-p2f-detail")), "the drawer shows the object, what it becomes and its curation");
-  await click($('[data-all-mode="concepts"]'));
+  await click($('[data-x-lens="concept"]'));
   out(/Customer/.test(text(".gl-objmain")) && /A person or company/.test(text(".gl-objmain")) && /Kept for later/.test(text(".gl-objmain")), "governance concepts show their configuration");
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
