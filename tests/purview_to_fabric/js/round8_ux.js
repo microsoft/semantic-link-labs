@@ -39,6 +39,7 @@ const live = require("./live.js");
 
   // 4. Exports never lock each other.
   await click($('[data-step="verify"]'));
+  await click($('[data-verify-tab="report"]'));
   await click($('[data-closeout]') || $('[data-testid="closeout-generate"]') || doc.createElement("i"));
   const summary = $('[data-testid="closeout-export-summary"]');
   if (summary) {

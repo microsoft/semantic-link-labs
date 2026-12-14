@@ -61,7 +61,11 @@ const ROUTES = [
   ["Run › Results", "landing readiness, created but not ready", ['[data-step="run"]', '[data-run-tab="results"]'], ["[data-readiness], [data-readiness-refresh]", '[data-testid="results-filter-not_ready"]']],
   ["Run › Organize", "assign, wave and priority", ['[data-step="run"]', '[data-run-tab="run"]', "?[data-run-organize]", "?[data-organize] summary"], ["[data-org-assign]", "[data-org-wave]", "[data-org-priority]", "[data-task-filter]"]],
   ["History", "timeline, applied changes with undo, reassess", ['[data-step="history"]'], ['[data-testid="history-timeline"], [data-testid="history-audit"]', "[data-undo-plan]", "[data-reassess]"]],
-  ["Verify", "checklist, download, closeout, continuity evidence", ['[data-step="verify"]'], ["[data-readiness-refresh]", "[data-readiness-download]", "[data-closeout]", "[data-cont-save]", "[data-cont-status]"]],
+  ["Verify", "verdict, five gates with fix links, refresh", ['[data-step="verify"]'], ['[data-testid="verify-verdict"]', '[data-testid="verify-gates"]', "[data-readiness-refresh]"]],
+  ["Verify › Coverage", "closeout per source, counts open Plan › Explore", ['[data-step="verify"]', '[data-verify-tab="coverage"]'], ["[data-closeout]"]],
+  ["Verify › Outstanding work", "open work by owner, assign", ['[data-step="verify"]', '[data-verify-tab="outstanding"]'], ['[data-testid="verify-outstanding"]']],
+  ["Verify › Sign-off", "continuity evidence, copy request", ['[data-step="verify"]', '[data-verify-tab="signoff"]'], ["[data-cont-save]", "[data-cont-status]", "[data-signoff-copy]"]],
+  ["Verify › Report", "closeout, checklist download, past reports", ['[data-step="verify"]', '[data-verify-tab="report"]'], ["[data-readiness-download]", "[data-closeout]"]],
   ["Requests", "requests to decide or review", ['[data-step="requests"]'], ['[data-testid="requests"], [data-pane="tasks"] .slls-p2f-card']],
   // Last: it leaves the create form open.
   ["Open decisions", "create a connection: pre-filled form, Key Vault reference, help for anything unsupported", ["?[data-x-decide-cancel]", '[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick^="conns"]', '[data-testid="conns-create"]'], ['[data-testid="conn-create"]', '[data-cc-cred="KeyVault"]', '[data-testid="cc-help"] [data-load-connections]', '[data-testid="cc-create"]']],

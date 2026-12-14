@@ -61,7 +61,15 @@ CONTINUITY_CHECKS = (
         "security": False,
     },
 )
-CONTINUITY_STATUSES = ("confirmed", "not_confirmed", "unverified", "unavailable")
+CONTINUITY_STATUSES = (
+    "confirmed",
+    "not_confirmed",
+    "unverified",
+    "unavailable",
+    "not_applicable",
+)
+# Verify's sign-off gate passes when every check has one of these.
+CONTINUITY_SETTLED = ("confirmed", "not_applicable")
 UNKNOWN = "unknown"
 CONFLICT = "conflict"
 

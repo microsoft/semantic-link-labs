@@ -1008,6 +1008,7 @@ class GlanceMixin:
             "src",
             "concept_only",
             "node",
+            "stype",
         ):
             if k in data:
                 params[k] = str(data.get(k) or "")
@@ -1056,6 +1057,8 @@ class GlanceMixin:
             if code and not index.curation(key).get(code):
                 continue
             if coll and (index.collection_name(key) or "") != coll:
+                continue
+            if params.get("stype") and asset.get("source_type") != params["stype"]:
                 continue
             rows = by_asset.get(key) or []
             if status == "landing" and not rows:

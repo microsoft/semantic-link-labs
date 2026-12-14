@@ -1582,6 +1582,46 @@ _WIDGET_CSS += r"""
 .slls-p2f .p2f-mowner { display:inline-flex; align-items:center; gap:6px; margin-top:4px; color:var(--ui-text-secondary); }
 .slls-p2f .p2f-mempty { display:block !important; }
 .slls-p2f .p2f-restable { overflow-x:auto; }
+/* Verify (UX v3): verdict, five gates, tabs */
+.slls-p2f .p2f-verdict { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:4px 0 12px; padding:14px 16px; border:1px solid var(--ui-border); border-left:4px solid var(--ui-warning, #b7791f); border-radius:12px; background:var(--ui-surface); }
+.slls-p2f .p2f-verdict[data-tone="done"] { border-left-color:var(--ui-success, #2f855a); }
+.slls-p2f .p2f-verdict > svg { flex:none; width:22px; height:22px; color:var(--ui-warning, #b7791f); }
+.slls-p2f .p2f-verdict[data-tone="done"] > svg { color:var(--ui-success, #2f855a); }
+.slls-p2f .p2f-verdict > div { flex:1; min-width:200px; display:flex; flex-direction:column; gap:2px; }
+.slls-p2f .p2f-verdict > div b { font-size:16px; font-weight:600; }
+.slls-p2f .p2f-verdict > div span { color:var(--ui-text-secondary); }
+.slls-p2f .p2f-verdict .p2f-learn { flex:1 1 100%; margin:0; }
+.slls-p2f .p2f-gates { list-style:none; margin:0 0 16px; padding:0; display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:8px; }
+.slls-p2f .p2f-gates li { display:grid; grid-template-columns:26px minmax(0,1fr); grid-template-rows:auto auto; column-gap:10px; row-gap:6px; align-content:start; padding:12px 14px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-surface); }
+.slls-p2f .p2f-gates li > .slls-p2f-link { grid-column:2; justify-self:start; font-size:13px; }
+.slls-p2f .p2f-gates .n { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; border:1px solid var(--ui-border-strong, var(--ui-border)); font-size:12px; font-weight:600; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-gates li[data-ok="true"] .n { background:var(--ui-success-soft, rgba(47,133,90,.12)); border-color:transparent; color:var(--ui-success, #2f855a); }
+.slls-p2f .p2f-gates .n svg { width:14px; height:14px; }
+.slls-p2f .p2f-gates li > div { min-width:0; display:flex; flex-direction:column; gap:2px; }
+.slls-p2f .p2f-gates b { font-weight:600; }
+.slls-p2f .p2f-gates small { color:var(--ui-text-secondary); }
+.slls-p2f .p2f-vtabs { margin:0 0 12px; }
+.slls-p2f .p2f-covbar { display:flex; height:6px; margin-top:6px; border-radius:3px; overflow:hidden; background:var(--ui-border); max-width:260px; }
+.slls-p2f .p2f-covseg[data-tone="good"], .slls-p2f .p2f-covlegend i[data-tone="good"] { background:var(--ui-success, #2f855a); }
+.slls-p2f .p2f-covseg[data-tone="warn"], .slls-p2f .p2f-covlegend i[data-tone="warn"] { background:var(--ui-warning, #b7791f); }
+.slls-p2f .p2f-covseg[data-tone="bad"], .slls-p2f .p2f-covlegend i[data-tone="bad"] { background:var(--ui-danger, #c53030); }
+.slls-p2f .p2f-covseg[data-tone=""], .slls-p2f .p2f-covlegend i[data-tone=""] { background:var(--ui-text-secondary); }
+.slls-p2f .p2f-covlegend { display:flex; flex-wrap:wrap; gap:6px 16px; margin:0 0 12px; font-size:13px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-covlegend span { display:inline-flex; align-items:center; gap:6px; }
+.slls-p2f .p2f-covlegend i { display:inline-block; width:10px; height:10px; border-radius:2px; }
+.slls-p2f .p2f-covlegend b { color:var(--ui-text); font-weight:600; }
+.slls-p2f .p2f-covn { font-variant-numeric:tabular-nums; }
+.slls-p2f .p2f-owners .slls-p2f-chip { display:inline-flex; align-items:center; gap:6px; }
+.slls-p2f .p2f-sign { padding:12px 0; border-top:1px solid var(--ui-border); }
+.slls-p2f .p2f-sign:first-child { border-top:0; }
+.slls-p2f .p2f-sign-h { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.slls-p2f .p2f-sign p { margin:4px 0 0; }
+.slls-p2f .p2f-reports { list-style:none; margin:0; padding:0; }
+.slls-p2f .p2f-reports li { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--ui-border); }
+.slls-p2f .p2f-reports li:first-child { border-top:0; }
+.slls-p2f .p2f-reports li > svg { width:16px; height:16px; color:var(--ui-text-secondary); flex:none; }
+.slls-p2f .p2f-reports li > span:not(.ui-chip) { flex:1; display:flex; flex-direction:column; }
+.slls-p2f .p2f-reports small { color:var(--ui-text-secondary); }
 """
 
 _WIDGET_JS = r"""
@@ -4508,7 +4548,7 @@ function render({ model, el }) {
         const lens = xLens(), node = s.xNode || "";
         const rows = xRowsOf(lens, node);
         const mode = lens === "concept" ? (rows === "changes" ? "changes" : "concepts") : rows === "changes" ? "changes" : "objects";
-        return Object.assign({ lens, mode, src: lens === "source" ? node : "", dest: lens === "destination" ? node : "", ckind: lens === "concept" ? node : "", concept_only: lens === "concept" && mode === "changes" ? "1" : "", status: mode === "objects" ? "landing" : "", offset: 0 }, extra);
+        return Object.assign({ lens, mode, src: lens === "source" ? node : "", dest: lens === "destination" ? node : "", ckind: lens === "concept" ? node : "", concept_only: lens === "concept" && mode === "changes" ? "1" : "", stype: lens === "source" ? s.xStype || "" : "", status: mode === "objects" ? "landing" : "", offset: 0 }, extra);
     }
     function xRequest(extra) {
         xClearPick();
@@ -4701,6 +4741,8 @@ function render({ model, el }) {
         // A saved view (or another entry point) sets the lens, node and rows.
         s.xLens = p.lens;
         s.xNode = (p.lens === "source" ? p.src : p.lens === "destination" ? p.dest : p.ckind) || "";
+        s.xStype = p.stype || "";
+        const stypeLine = s.xStype ? `<p class="p2f-xpresetline" data-testid="x-stype">${I.info} Only ${esc(label(s.xStype))} items, from Verify \u203a Coverage \u00b7 <button class="slls-p2f-link" data-x-stype-clear>Show every source type</button></p>` : "";
         const forced = (p.lens === "source" && ["@gov", "@other"].includes(s.xNode)) || (p.lens === "concept" && !!s.xNode && (s.xNode === "kept" || !X_ITEM_CONCEPTS.includes(s.xNode)));
         if (!forced) s.xRows = p.mode === "changes" ? "changes" : "items";
         const total = v.rows_total || 0, page = v.page || 25, offset = v.offset || 0, first = total ? offset + 1 : 0, last = Math.min(total, offset + page);
@@ -4712,7 +4754,7 @@ function render({ model, el }) {
         const foot = total > page ? `<div class="p2f-pagerfoot"><div class="slls-p2f-toolbar">${range}${pager}</div></div>` : "";
         const det = detailHtml();
         const where = s.xWhere ? `<div class="p2f-where-full" data-testid="plan-where-sources">${whereHtml()}</div>` : "";
-        return `<div class="gl-modebar">${xBarHtml()}</div><div class="gl-objwrap p2f-plan p2f-explore with-tree ${det ? "with-detail" : ""}" data-testid="plan-explore">${xTreeHtml(v)}<div class="gl-objmain">${planContextHtml()}${xCardHtml(v)}${where}${tools}${filters}${xSelHeadHtml(v)}${xListHtml(v)}${foot}${xSelBarHtml()}</div>${det}</div>${xDecideHtml()}${pickerHtml()}`;
+        return `<div class="gl-modebar">${xBarHtml()}</div><div class="gl-objwrap p2f-plan p2f-explore with-tree ${det ? "with-detail" : ""}" data-testid="plan-explore">${xTreeHtml(v)}<div class="gl-objmain">${stypeLine}${planContextHtml()}${xCardHtml(v)}${where}${tools}${filters}${xSelHeadHtml(v)}${xListHtml(v)}${foot}${xSelBarHtml()}</div>${det}</div>${xDecideHtml()}${pickerHtml()}`;
     }
     function wlAdvance() { s.wlConfirm = null; s.wlExcl = false; }
     function drawDecide() {
@@ -4909,7 +4951,7 @@ function render({ model, el }) {
         box.innerHTML = pageHead("Run", "Approve what's ready, run it, finish manual setup, check results.", planButtons()) + line + (s.askTarget && s.tab === "execute" ? askModalHtml() : "") +
             stepper + `<div id="p2f-rpanel" role="tabpanel" aria-labelledby="p2f-rtab-${s.runTab}" data-testid="run-panel-${s.runTab}">${panels[s.runTab]}</div>`;
         const orgEl = box.querySelector("[data-organize]");
-        if (orgEl) orgEl.addEventListener("toggle", () => { s.orgOpen = orgEl.open; if (orgEl.open) drawTasks(); });
+        if (orgEl) orgEl.addEventListener("toggle", () => { s.orgOpen = orgEl.open; if (orgEl.open) { if ((view("tasks").params || {}).open) bgDispatch("view", { view: "tasks", open: "" }); drawTasks(); } });
         if (s.orgOpen) drawTasks();
     }
     // Guided work the policy makes tasks: done by hand, then acknowledged (no decision).
@@ -5036,7 +5078,8 @@ function render({ model, el }) {
     }
     // Run > Organize: assignment, waves and priorities of changes (FR-44, FR-52, FR-53).
     function drawTasks() {
-        const box = root.querySelector("[data-organize-body]");
+        // Run > Organize and Verify > Outstanding work share this list: draw it on the page shown.
+        const box = root.querySelector(`[data-pane="${s.tab === "readiness" ? "readiness" : "execute"}"] [data-organize-body]`) || root.querySelector("[data-organize-body]");
         if (!box) return;
         if (!plan().plan_id) { box.innerHTML = ""; return; }
         const t = model.get("tasks") || {};
@@ -5104,15 +5147,115 @@ function render({ model, el }) {
     }
     // ---------------------------------------------------------------- Retirement readiness (FR-51)
     const CONTINUITY_CLASS = { confirmed: "good", not_confirmed: "bad", unverified: "warn", unavailable: "warn", unknown: "", conflict: "bad" };
+    // Verify (UX v3): "Can I close this migration?" A verdict line over five gates
+    // computed from live state, then Coverage, Outstanding work, Sign-off and Report.
+    const SIGNOFF_HOW = {
+        labels: ["Open a few migrated items in Fabric and check their sensitivity label and its protection.", "https://learn.microsoft.com/fabric/governance/information-protection"],
+        access: ["Review workspace roles and item permissions of the migrated items with the data owners.", "https://learn.microsoft.com/fabric/security/permission-model"],
+        dlp: ["Confirm the DLP policies for Fabric cover the migrated data in the Purview portal.", "https://learn.microsoft.com/fabric/governance/data-loss-prevention-overview"],
+        audit: ["Confirm Fabric activities reach the audit log and the monitoring the customer relies on.", "https://learn.microsoft.com/fabric/admin/track-user-activities"],
+        business_context: ["Check the exported glossary, critical data elements and data products have an owner.", "https://learn.microsoft.com/fabric/governance/domains"],
+        consumers: ["List the APIs, reports and integrations that read Purview, and who moves each one.", "https://learn.microsoft.com/fabric/governance/governance-compliance-overview"],
+    };
+    const SIGNOFF_STATUS = [["confirmed", "Confirmed"], ["not_applicable", "Not applicable"], ["not_confirmed", "Not confirmed"], ["unverified", "Unknown"]];
+    const SIGNOFF_TEXT = { confirmed: ["Confirmed", "done"], not_applicable: ["Not applicable", "done"], not_confirmed: ["Not confirmed", "blocked"], unverified: ["Unknown", "later"], unavailable: ["Unavailable", "later"], unknown: ["Unknown", "later"], conflict: ["Conflicting evidence", "blocked"] };
+    const VERIFY_TABS = [["coverage", "Coverage"], ["outstanding", "Outstanding work"], ["signoff", "Sign-off"], ["report", "Report"]];
+    function copyText(text, done) {
+        const fallback = () => { const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0"; root.appendChild(ta); ta.select(); try { document.execCommand && document.execCommand("copy"); } catch (e) {} ta.remove(); };
+        try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(fallback); else fallback(); } catch (e) { fallback(); }
+        s.lastCopied = text;
+        K.toast(done || "Copied. Paste it into an email or Teams message.");
+    }
+    function verifyGates() {
+        const st = stats(), r = model.get("readiness") || {}, c = model.get("closeout") || {};
+        const qLeft = qOpen(qRows()).length;
+        const landingNot = ((model.get("landing") || {}).rows || []).filter((x) => x.state !== "ready").length;
+        const attention = (st.stale || 0) + (st.drifted || 0) + (st.attention || 0);
+        const toRun = (st.to_approve != null ? st.to_approve : st.ready || 0) + (st.approved || 0);
+        const handed = typeof handedWaiting === "function" ? handedWaiting() : null;
+        const mp = view("manual");
+        const todo = mp.todo != null ? mp.todo : (mp.total || 0);
+        const cont = r.continuity || [];
+        const unsettled = cont.filter((x) => !["confirmed", "not_applicable"].includes(x.status)).length;
+        const unver = (c.counts || {}).unverifiable || 0;
+        const applied = [toRun ? `${num(toRun)} not run yet` : "", attention ? `${num(attention)} need attention` : "", landingNot ? `${num(landingNot)} created but not ready` : "", handed && handed.count ? `${num(handed.count)} waiting on ${handed.who} (handed off)` : ""].filter(Boolean);
+        return [
+            { key: "decided", title: "Everything decided", ok: !qLeft, text: qLeft ? `${num(qLeft)} decision${qLeft === 1 ? "" : "s"} still open` : "No open decisions", fix: `<button class="slls-p2f-link" data-plan-questions>Open decisions</button>` },
+            { key: "applied", title: "Changes applied and landed", ok: !applied.length, text: applied.length ? applied.join(" \u00b7 ") : `${num(st.applied || 0)} applied, nothing failed or waiting`, fix: `<button class="slls-p2f-link" data-home-go="execute" data-run-tab="results">Run \u203a Results</button>` },
+            { key: "manual", title: "Manual setup done", ok: !todo, text: todo ? `${num(todo)} manual task${todo === 1 ? "" : "s"} to do` : "No manual task left", fix: `<button class="slls-p2f-link" data-home-go="execute" data-run-tab="tasks">Run \u203a Manual tasks</button>` },
+            { key: "lost", title: "Nothing silently lost", ok: !!c.fingerprint && !c.stale && !unver, text: !c.fingerprint ? "No closeout generated yet" : c.stale ? "The closeout is out of date" : unver ? `${num(unver)} field${unver === 1 ? "" : "s"} can't be verified` : `${num(c.total || 0)} fields accounted for`, fix: `<button class="slls-p2f-link" data-verify-tab="coverage">Coverage</button>` },
+            { key: "signoff", title: "Customer sign-off", ok: !!cont.length && !unsettled, text: !r.generated_at ? "Reading the checks\u2026" : unsettled ? `${num(unsettled)} of ${num(cont.length)} checks not confirmed` : "Every check is confirmed or not applicable", fix: `<button class="slls-p2f-link" data-verify-tab="signoff">Sign-off</button>` },
+        ];
+    }
+    function coverageHtml(c) {
+        if (!c.fingerprint) return card(I.scan, "Coverage", K.empty("scan", "No closeout yet", "Generate the closeout to account for every populated Purview field."), `<button class="slls-p2f-btn primary" data-closeout ${busyAttr()}>${I.refresh}<span>Generate closeout</span></button>`);
+        const groups = c.by_source || [];
+        const seg = (g) => CLOSEOUT_OUTCOMES.map(([k, l, t]) => { const n = (g.counts || {})[k] || 0; return n ? `<span class="p2f-covseg" data-tone="${t}" style="flex:${n}" title="${esc(l)}: ${esc(num(n))}"></span>` : ""; }).join("");
+        const cell = (g, k, l) => { const n = (g.counts || {})[k] || 0; return n ? `<button class="slls-p2f-link p2f-covn" data-cov-open="${esc(g.key)}" data-cov-concept="${g.concept ? 1 : ""}" title="${esc(l)}: open in Plan \u203a Explore">${esc(num(n))}</button>` : '<span class="slls-p2f-muted">\u2013</span>'; };
+        const rows = groups.map((g) => `<tr data-testid="coverage-row"><td><b>${esc(label(g.key))}</b><div class="p2f-covbar" aria-hidden="true">${seg(g)}</div></td>${CLOSEOUT_OUTCOMES.map(([k, l]) => `<td class="num">${cell(g, k, l)}</td>`).join("")}<td class="num">${esc(num(g.total))}</td></tr>`);
+        const legend = `<div class="p2f-covlegend">${CLOSEOUT_OUTCOMES.map(([k, l, t]) => `<span><i data-tone="${t}"></i>${esc(l)} <b>${esc(num((c.counts || {})[k] || 0))}</b></span>`).join("")}</div>`;
+        const stale = c.stale ? `<div data-testid="closeout-stale" class="p2f-stale" role="status">${I.alert}<div><b>Out of date</b><p>${esc((c.stale_reasons || []).join(", "))}. Generate the closeout again for current numbers.</p></div></div>` : "";
+        return card(I.scan, "Coverage", `<p class="slls-p2f-hint">Every populated Purview field, per source: migrated, transformed, kept for later, excluded with a reason, or unverifiable. Select a count to see those items in Plan \u203a Explore.</p>${stale}${legend}` +
+            (groups.length ? `<div class="p2f-restable">${table(["Purview source", ...CLOSEOUT_OUTCOMES.map(([, l]) => l), "Fields"], rows, "")}</div>` : `<p class="slls-p2f-hint">Generate the closeout again to see the numbers per source.</p>`),
+            `<button class="slls-p2f-btn" data-closeout ${busyAttr()}>${I.refresh}<span>Generate again</span></button>`);
+    }
+    function outstandingHtml(r) {
+        const owners = Object.entries(r.outstanding_by_assignee || {}).sort((a, b) => b[1] - a[1]);
+        const f = (view("tasks").params || {});
+        const actors = (model.get("tasks") || {}).actors || [];
+        const keyOf = (name) => name === "Unassigned" ? "__none" : ((actors.find(([, t]) => t === name) || [])[0] || "");
+        const chips = owners.length ? `<div class="p2f-fchips p2f-owners" role="group" aria-label="Filter by owner"><button class="slls-p2f-chip ${!f.actor ? "on" : ""}" aria-pressed="${!f.actor}" data-owner="">Everyone <b>${esc(num(r.outstanding_total || 0))}</b></button>${owners.map(([who, n]) => { const k = keyOf(who); return `<button class="slls-p2f-chip ${k && f.actor === k ? "on" : ""}" aria-pressed="${!!k && f.actor === k}" data-owner="${esc(k)}" data-testid="owner-chip" ${k ? "" : "disabled"}>${ava(who, "sm")}${esc(who)} <b>${esc(num(n))}</b></button>`; }).join("")}</div>` : "";
+        const notes = (r.unsettled_tasks || []).map((x) => `<div class="slls-p2f-note warn">Not settled: ${esc(x.title)} (${esc(label(x.status))})</div>`).join("") +
+            (r.landing_not_ready || []).map((x) => `<div class="slls-p2f-note warn">Landing not ready: ${esc(x.title)} (${esc(label(x.state))})</div>`).join("");
+        return `<div data-testid="verify-outstanding">${r.outstanding_total ? card(I.users, "Outstanding work", `<p class="slls-p2f-hint">What's left, by owner. Select changes to assign them; assigning grants no access and approves nothing.</p>${chips}${notes}`) + `<div class="p2f-organize-inline" data-organize-body></div>` : K.empty("check", "No outstanding work", "Every planned change is done or nothing is left to do.")}</div>`;
+    }
+    function signoffHtml(r) {
+        const cont = r.continuity || [];
+        const items = cont.map((c) => {
+            const how = SIGNOFF_HOW[c.key] || ["Confirm with the customer.", ""];
+            const st = SIGNOFF_TEXT[c.status] || SIGNOFF_TEXT.unknown;
+            return `<li class="p2f-sign" data-testid="signoff-check" data-check="${esc(c.key)}"><div class="p2f-sign-h"><b>${esc(c.title)}</b><span class="ui-chip" data-tone="${st[1]}">${esc(st[0])}</span></div>
+                <p class="p2f-fine">${c.security ? "Security check \u00b7 " : ""}How to verify: ${esc(how[0])}${how[1] ? ` <a href="${esc(how[1])}" target="_blank" rel="noopener">Docs</a>` : ""}</p>
+                ${c.by ? `<p class="p2f-fine">${esc(c.by)} \u00b7 ${esc(ago(c.at))}${c.evidence ? ` \u00b7 ${esc(c.evidence)}` : ""}${c.source ? ` \u00b7 confirmed by ${esc(c.source)}` : ""}</p>` : ""}
+                <details class="p2f-more"><summary>Record evidence</summary><div class="p2f-evidence-fields"><label>Status<select class="slls-p2f-input" data-cont-status="${esc(c.key)}" aria-label="Status for ${esc(c.title)}">${option("", "Status\u2026", "")}${SIGNOFF_STATUS.map(([v, t]) => option(v, t, "")).join("")}</select></label>
+                <label>Note or link<input class="slls-p2f-input" data-cont-evidence="${esc(c.key)}" placeholder="What was checked, or a link" aria-label="Evidence for ${esc(c.title)}"></label><label>Who confirmed it<input class="slls-p2f-input" data-cont-source="${esc(c.key)}" placeholder="Name or team" aria-label="Who confirmed ${esc(c.title)}"></label><button class="slls-p2f-btn" data-cont-save="${esc(c.key)}" ${busyAttr()}>Save evidence</button></div></details></li>`;
+        }).join("");
+        return card(I.shield, "Sign-off", `<p class="slls-p2f-hint">The customer confirms what this tool can't test. Without evidence a check stays Unknown.</p><ul class="p2f-continuity-list">${items || K.skeleton(3)}</ul>`,
+            `<button class="slls-p2f-btn" data-signoff-copy data-testid="signoff-copy" ${cont.length ? "" : "disabled"}>${I.copy || I.download}<span>Copy request to customer</span></button>`);
+    }
+    function reportHtml(r, c) {
+        const VERDICT = { complete: ["Complete", "done"], accept: ["Waiting for acceptance", "needs"], incomplete: ["Not complete", "blocked"] };
+        const past = (c.reports || []).map((x) => { const v = VERDICT[x.verdict] || VERDICT.incomplete; return `<li data-testid="report-row">${I.history}<span><b>${esc(ago(x.at))}</b><small>${esc(x.by || "")} \u00b7 ${esc(num(x.total))} fields</small></span><span class="ui-chip" data-tone="${v[1]}">${esc(v[0])}</span></li>`; }).join("");
+        const dl = `<div class="p2f-export-group" role="group" aria-label="Download the checklist"><span>Checklist</span><button class="slls-p2f-btn" data-readiness-download data-testid="readiness-download">${I.download}<span>CSV and JSON</span></button></div>`;
+        return closeoutCard() + card(I.download, "Downloads", `<p class="slls-p2f-hint">The checklist holds every outstanding change and customer check; the closeout exports hold keys, outcomes and hashes, never values.</p>${dl}`) +
+            card(I.history, "Past reports", past ? `<ul class="p2f-reports">${past}</ul>` : `<p class="slls-p2f-hint">No closeout generated yet.</p>`);
+    }
     function drawReadiness() {
         const box = pane("readiness");
         if (!connected()) { box.innerHTML = `<div class="slls-p2f-empty">Connect to a Purview account first.</div>`; return; }
         const r = model.get("readiness") || {};
+        const c = model.get("closeout") || {};
+        const gates = verifyGates();
+        const open = gates.filter((g) => !g.ok).length;
+        const verdict = open ? `<b>Not ready to close</b><span>${esc(num(open))} of 5 gates open</span>` : `<b>Ready to close</b><span><button class="slls-p2f-link" data-verify-tab="report" data-testid="verify-generate">Generate closeout report</button></span>`;
+        const head = `<div class="p2f-verdict" data-tone="${open ? "needs" : "done"}" data-testid="verify-verdict" role="status">${open ? I.alert : I.check}<div>${verdict}</div><details class="p2f-more p2f-learn"><summary>Learn more</summary><p class="p2f-fine" data-testid="readiness-line">Known outcomes only: this is a verdict on this migration, not on retiring Purview tenant-wide.${r.statement ? ` ${esc(r.statement)}` : ""}</p></details></div>`;
+        const gateList = `<ol class="p2f-gates" data-testid="verify-gates">${gates.map((g, i) => `<li data-gate="${g.key}" data-ok="${g.ok}"><span class="n">${g.ok ? I.check : i + 1}</span><div><b>${esc(g.title)}</b><small>${esc(g.text)}</small></div>${g.ok ? "" : g.fix}</li>`).join("")}</ol>`;
+        if (!VERIFY_TABS.some(([k]) => k === s.verifyTab)) s.verifyTab = "coverage";
+        const tabs = `<div class="p2f-seg p2f-vtabs" role="tablist" aria-label="Verify">${VERIFY_TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${s.verifyTab === k}" tabindex="${s.verifyTab === k ? 0 : -1}" data-verify-tab="${k}" data-testid="verify-tab-${k}">${esc(t)}</button>`).join("")}</div>`;
         const refresh = `<button class="slls-p2f-btn" data-readiness-refresh ${busyAttr()}>${I.refresh}<span>${r.generated_at ? "Refresh" : "Build checklist"}</span></button>`;
-        if (!r.generated_at) {
-            box.innerHTML = pageHead("Verify", "Confirm the result, record evidence, then close out.") + `<div class="p2f-verify-intro">${I.verify}<div><b>Start with the readiness checklist</b><p>Check outstanding work and customer evidence. A completed migration is not permission to retire Purview.</p></div></div><div class="p2f-verify-grid">${card(I.verify, "Readiness checklist", `<p class="slls-p2f-hint">Collect the known outcomes and the checks the customer still owns. Reads saved state and Fabric only.</p>` + (model.get("busy") ? K.skeleton(4) : ""), refresh)}${closeoutCard()}</div>`;
-            return;
+        const body = s.verifyTab === "coverage" ? coverageHtml(c) + (r.generated_at ? sourceCoverageHtml(r) : "")
+            : s.verifyTab === "outstanding" ? (r.generated_at ? outstandingHtml(r) : K.skeleton(4))
+            : s.verifyTab === "signoff" ? signoffHtml(r)
+            : reportHtml(r, c);
+        const focusTab = document.activeElement && box.contains(document.activeElement) && document.activeElement.getAttribute("data-verify-tab");
+        box.innerHTML = pageHead("Verify", "Can you close this migration? Check the gates, record the customer's sign-off, then generate the closeout.", refresh) + head + gateList + tabs + `<div role="tabpanel" data-testid="verify-panel-${s.verifyTab}">${body}</div>`;
+        if (focusTab) { const b = box.querySelector(`[role="tab"][data-verify-tab="${focusTab}"]`); if (b) b.focus({ preventScroll: true }); }
+        if (s.verifyTab === "outstanding" && r.generated_at && r.outstanding_total) {
+            if (!(view("tasks").params || {}).open && !s.verifyAsked) { s.verifyAsked = true; bgDispatch("view", { view: "tasks", open: "1" }); }
+            drawTasks();
         }
+    }
+    function sourceCoverageHtml(r) {
         const src = r.source || {};
         const fresh = src.freshness || {};
         const scopes = (src.incomplete_scopes || []).map((x) => `<tr><td>${esc(label(x.experience))}</td><td>${esc(label(x.entity))}</td><td>${pill(label(x.status), EXTRACTION_CLASS[x.status])}</td><td>${esc(x.detail)}</td></tr>`);
@@ -5120,23 +5263,7 @@ function render({ model, el }) {
             (src.statement ? `<p class="slls-p2f-hint">${esc(src.statement)}</p>` : "") + (scopes.length ? table(["Experience", "Scope", "Outcome", "Detail"], scopes, "") : "") +
             ((r.gaps || []).length ? "" : `<p class="slls-p2f-hint">Every source has a validated Fabric landing path.</p>`) + `<h4>Metadata kept for later</h4>` + table(["Metadata", "Count"], (r.preserved || []).map((c) => `<tr><td>${esc(c.capability)}</td><td class="num">${esc(c.count)}</td></tr>`), "None recorded."));
         const gapsCard = !(r.gaps || []).length ? "" : card(I.alert, "Gaps", table(["Purview source", "Assets", "Critical", "Note"], (r.gaps || []).map((g) => `<tr><td>${esc(g.source)}</td><td class="num">${esc(g.assets)}</td><td>${g.critical ? pill("critical", "bad") : ""}</td><td>${esc(g.note)}</td></tr>`), "No source without a validated Fabric landing path."));
-        const owners = Object.entries(r.outstanding_by_assignee || {});
-        const pri = (r.outstanding || []).some((o) => o.priority && o.priority !== "unknown");
-        const outRows = (r.outstanding || []).map((o) => `<tr><td><strong>${esc(workTitle(o))}</strong><div class="slls-p2f-muted">${esc(kindText(o.kind))}</div></td><td class="c-who">${esc(o.assigned_actor || o.assigned_scope || "Unassigned")}</td><td class="c-wave">${esc(o.wave || "\u2013")}</td>${pri ? `<td class="c-pri">${o.priority && o.priority !== "unknown" ? pill(o.priority, PRIORITY_CLASS[o.priority] || "") : '<span class="slls-p2f-muted">\u2013</span>'}</td>` : ""}<td>${outcomeChip(STATUS_OUTCOME[o.status] || "automatic")}</td></tr>`);
-        const notes = (r.unsettled_tasks || []).map((x) => `<div class="slls-p2f-note warn">Not settled: ${esc(x.title)} (${esc(label(x.status))})</div>`).join("") +
-            (r.landing_not_ready || []).map((x) => `<div class="slls-p2f-note warn">Landing not ready: ${esc(x.title)} (${esc(label(x.state))})</div>`).join("");
-        const workCard = card(I.users, "Outstanding migration work", (owners.length ? statCards(owners) : "") + notes +
-            (r.outstanding_total > (r.outstanding || []).length ? `<p class="slls-p2f-hint">The first ${esc(num(r.outstanding.length))} of ${esc(num(r.outstanding_total))} are listed; the downloaded checklist has all of them.</p>` : "") +
-            `<div class="p2f-verify-work">${table(["Change", "Assigned", "Wave", ...(pri ? ["Priority"] : []), "Outcome"], outRows, "No outstanding planned changes.")}</div>`);
-        const checks = (r.continuity || []).map((c) => `<li><div class="p2f-card-row"><b>${esc(c.title)}</b>${pill(label(c.status), CONTINUITY_CLASS[c.status])}</div>${c.security ? `<p class="p2f-fine">Security check \u00b7 confirm with the customer.</p>` : ""}${c.by ? `<p class="p2f-fine">${esc(c.by)} \u00b7 ${esc(ago(c.at))}</p>` : ""}${c.evidence ? `<p>${esc(c.evidence)}${c.source ? ` \u00b7 ${esc(c.source)}` : ""}</p>` : ""}
-            <details class="p2f-more"><summary>Record evidence</summary><div class="p2f-evidence-fields"><label>Status<select class="slls-p2f-input" data-cont-status="${esc(c.key)}" aria-label="Status for ${esc(c.title)}">${option("", "Status\u2026", "")}${["confirmed", "not_confirmed", "unverified", "unavailable"].map((x) => option(x, label(x), "")).join("")}</select></label>
-            <label>Evidence<input class="slls-p2f-input" data-cont-evidence="${esc(c.key)}" placeholder="What was checked" aria-label="Evidence for ${esc(c.title)}"></label><label>Source<input class="slls-p2f-input" data-cont-source="${esc(c.key)}" placeholder="Who or where confirmed it" aria-label="Source for ${esc(c.title)}"></label><button class="slls-p2f-btn" data-cont-save="${esc(c.key)}" ${busyAttr()}>Save evidence</button></div></details></li>`).join("");
-        const checksCard = card(I.shield, "Customer continuity checks", `<p class="slls-p2f-hint">Record what the customer has confirmed. Without evidence a check stays unknown; the tool does not test these itself.</p>` +
-            `<ul class="p2f-continuity-list">${checks}</ul>`);
-        const nextAction = r.all_known_tasks_complete ? "Next: generate a fresh closeout and review every check." : "Next: finish outstanding work in Run and record the customer checks below.";
-        box.innerHTML = pageHead("Verify", "Confirm the result, record evidence, then close out.") + `<div class="p2f-verify-intro">${I.verify}<div><b>${r.all_known_tasks_complete ? "Known tasks are complete" : "There is still work to confirm"}</b><p>${esc(nextAction)}</p></div>${pill(r.all_known_tasks_complete ? "Ready for review" : "Needs attention", r.all_known_tasks_complete ? "good" : "warn")}</div><div class="p2f-verify-grid">${card(I.verify, "Readiness checklist", facts([["Generated", ago(r.generated_at)], ["Known tasks", r.all_known_tasks_complete ? "Complete \u2014 not a retirement verdict" : "Not all complete"]]) +
-            `<p class="p2f-fine" data-testid="readiness-line">Known outcomes only; it is not a verdict on retiring Purview.</p>${r.statement ? `<details class="p2f-more p2f-learn"><summary>Learn more</summary><p class="p2f-fine">${esc(r.statement)}</p></details>` : ""}` +
-            `<div class="p2f-export-group" role="group" aria-label="Download the checklist"><span>Download</span><button class="slls-p2f-btn" data-readiness-download data-testid="readiness-download">${I.download}<span>Checklist</span></button></div>`, refresh)}${closeoutCard()}</div>` + checksCard + workCard + `<details class="p2f-more p2f-verify-source"><summary>Source coverage and preserved metadata</summary>${sourceCard}${gapsCard}</details>`;
+        return `<details class="p2f-more p2f-verify-source"><summary>Source coverage and preserved metadata</summary>${sourceCard}${gapsCard}</details>`;
     }
     // FR-90: the closeout account, its STALE state and the 'migration complete' gate.
     const CLOSEOUT_OUTCOMES = [["migrated", "Migrated", "good"], ["transformed", "Transformed", "good"], ["kept", "Kept in Purview", "warn"], ["unverifiable", "Unverifiable", "bad"], ["intentionally_excluded", "Intentionally excluded", ""]];
@@ -5344,12 +5471,16 @@ function render({ model, el }) {
     s.activeAt = Date.now();
     ["click", "keydown"].forEach((name) => root.addEventListener(name, () => { s.activeAt = Date.now(); }, true));
     root.addEventListener("keydown", (e) => {
-        // Run's stepper is a tab list: arrows, Home and End move between its steps.
-        const rt = e.target && e.target.closest && e.target.closest('[role="tab"][data-run-tab]');
+        // Run's stepper and Verify's tabs are tab lists: arrows, Home and End move between them.
+        const rt = e.target && e.target.closest && e.target.closest('[role="tab"][data-run-tab], [role="tab"][data-verify-tab]');
         if (rt && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
-            const tabs = [...root.querySelectorAll('[role="tab"][data-run-tab]')], i = tabs.indexOf(rt);
+            const attr = rt.hasAttribute("data-run-tab") ? "data-run-tab" : "data-verify-tab";
+            const tabs = [...root.querySelectorAll(`[role="tab"][${attr}]`)], i = tabs.indexOf(rt);
             const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
-            e.preventDefault(); tabs[next].click(); return;
+            const key = tabs[next].getAttribute(attr);
+            e.preventDefault(); tabs[next].click();
+            const again = root.querySelector(`[role="tab"][${attr}="${key}"]`); if (again) again.focus();
+            return;
         }
         if (e.key === "Escape" && s.pickGid) { s.pickGid = null; s.createForm = null; drawDecide(); return; }
         if (e.key === "Escape" && s.qListOpen && e.target.closest && e.target.closest(".p2f-qlist, [data-q-switch]")) { s.qListOpen = false; drawDecide(); const sw = root.querySelector("[data-q-switch]"); if (sw) sw.focus(); return; }
@@ -5829,6 +5960,8 @@ function render({ model, el }) {
         }
         const homeGo = event.target.closest("[data-home-go]");
         if (homeGo) {
+            if (homeGo.dataset.runTab) s.runTab = homeGo.dataset.runTab;
+            if (homeGo.dataset.verifyTab) s.verifyTab = homeGo.dataset.verifyTab;
             if (homeGo.hasAttribute("data-ask-open")) { s.dtab = "worklist"; s.wlId = null; s.wlIdx = 0; s.where = false; }
             s.tab = homeGo.dataset.homeGo; model.set("tab", s.tab); model.save_changes();
             const exact = homeGo.dataset.homeReason ? { reason: homeGo.dataset.homeReason, reason_label: homeGo.dataset.homeLabel || "", query: "" } : {};
@@ -5912,6 +6045,30 @@ function render({ model, el }) {
         if (event.target.closest("[data-conn-change]")) { s.connFormOpen = !s.connFormOpen; drawConnection(); return; }
         if (event.target.closest("[data-side-toggle]")) { s.side = !s.side; drawDecide(); return; }
         const runTab = event.target.closest("[data-run-tab]");
+        const vTab = event.target.closest("[data-verify-tab]");
+        if (vTab && !vTab.dataset.homeGo) {
+            s.verifyTab = vTab.dataset.verifyTab;
+            if (s.verifyTab === "outstanding" && !(view("tasks").params || {}).open) bgDispatch("view", { view: "tasks", open: "1", actor: "" });
+            drawReadiness();
+            const b = root.querySelector(`[role="tab"][data-verify-tab="${s.verifyTab}"]`); if (b && vTab.getAttribute("role") === "tab") b.focus();
+            return;
+        }
+        const owner = event.target.closest("[data-owner]");
+        if (owner) { dispatch("view", { view: "tasks", open: "1", actor: owner.dataset.owner }); return; }
+        const covOpen = event.target.closest("[data-cov-open]");
+        if (covOpen) {
+            openStep("plan"); s.dtab = "all"; s.xRows = "items"; s.xNode = "";
+            s.xLens = covOpen.dataset.covConcept ? "concept" : "source";
+            s.xStype = covOpen.dataset.covConcept ? "" : covOpen.dataset.covOpen;
+            xRequest(); drawDecide(); return;
+        }
+        if (event.target.closest("[data-x-stype-clear]")) { s.xStype = ""; xRequest(); drawDecide(); return; }
+        if (event.target.closest("[data-signoff-copy]")) {
+            const cont = ((model.get("readiness") || {}).continuity || []).filter((x) => !["confirmed", "not_applicable"].includes(x.status));
+            const lines = cont.map((x) => `- ${x.title}\n  How to verify: ${(SIGNOFF_HOW[x.key] || ["Confirm with us."])[0]}${(SIGNOFF_HOW[x.key] || [])[1] ? ` (${SIGNOFF_HOW[x.key][1]})` : ""}`);
+            copyText(`Hello,\n\nTo close the Purview to Fabric migration, please confirm the following${lines.length ? "" : " (all are already confirmed)"}. For each one, reply with Confirmed or Not applicable, and a note or link as evidence.\n\n${lines.join("\n")}\n\nThank you.`, "Request copied. Paste it into an email to the customer.");
+            return;
+        }
         if (runTab && runTab.dataset.homeGo) s.runTab = runTab.dataset.runTab;
         else if (runTab) { s.runTab = runTab.dataset.runTab; drawExecute(); const b = root.querySelector(`[data-run-tab="${s.runTab}"][role="tab"]`); if (b && runTab.getAttribute("role") === "tab") b.focus(); return; }
         const runRes = event.target.closest("[data-run-results]");
@@ -6051,7 +6208,7 @@ function render({ model, el }) {
         }
         // Plan > Explore
         const xl = event.target.closest("[data-x-lens]");
-        if (xl) { s.xLens = xl.dataset.xLens; s.xNode = ""; s.xWhere = false; s.allMode = "changes"; xRequest(); drawDecide(); return; }
+        if (xl) { s.xLens = xl.dataset.xLens; s.xNode = ""; s.xStype = ""; s.xWhere = false; s.allMode = "changes"; xRequest(); drawDecide(); return; }
         const xr = event.target.closest("[data-x-rows]");
         if (xr) { s.xRows = xr.dataset.xRows; s.allMode = "changes"; xRequest(); drawDecide(); return; }
         const xt = event.target.closest("[data-x-tree-toggle]");
@@ -7348,6 +7505,11 @@ def task_filter(
     query = str(params.get("query") or "").strip().casefold()
     result = []
     for row in rows:
+        if params.get("open") and (
+            row.get("outcome") == contract.APPLIED
+            or row.get("status") in ("noop", "excluded")
+        ):
+            continue
         if actor == "__mine" and not row.get("assigned_to_me"):
             continue
         if actor == "__none" and (
@@ -7393,6 +7555,67 @@ def _approval_source(row: Dict[str, Any]) -> str:
 
     source = decision_source(row)
     return "rules" if source in ("your_rules", "profile_rules") else source
+
+
+def closeout_by_source(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Closeout outcomes per Purview source type (or concept), largest first."""
+
+    groups: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        key = r.get("source_type") or r.get("source_kind") or "other"
+        g = groups.setdefault(
+            key,
+            {
+                "key": key,
+                "concept": r.get("source_kind") == "unified_catalog",
+                "total": 0,
+                "counts": {},
+            },
+        )
+        g["total"] += 1
+        g["counts"][r["outcome"]] = g["counts"].get(r["outcome"], 0) + 1
+    return sorted(groups.values(), key=lambda g: (-g["total"], g["key"]))
+
+
+def closeout_reports(session: Any, limit: int = 10) -> List[Dict[str, Any]]:
+    """The closeouts generated so far, newest first, with the verdict each showed."""
+
+    try:
+        events = [
+            e
+            for e in session._require_connected().records("events")
+            if e.get("kind") == "closeout_generated"
+        ]
+        accepted = {
+            (e.get("properties") or {}).get("fingerprint")
+            for e in session._require_connected().records("events")
+            if e.get("kind") == "closeout_kept_accepted"
+        }
+    except Exception:
+        return []
+    out = []
+    for e in sorted(events, key=lambda e: e.get("at") or "", reverse=True)[:limit]:
+        p = e.get("properties") or {}
+        counts = p.get("counts") or {}
+        clean = (
+            p.get("reads_complete")
+            and not counts.get("unverifiable")
+            and not p.get("fabric_check_failures")
+        )
+        out.append(
+            {
+                "at": e.get("at"),
+                "by": e.get("actor"),
+                "total": p.get("total") or 0,
+                "counts": counts,
+                "verdict": (
+                    "complete"
+                    if clean and p.get("fingerprint") in accepted
+                    else "accept" if clean else "incomplete"
+                ),
+            }
+        )
+    return out
 
 
 # Changes that create something Fabric must still make ready (replicate, discover).
@@ -9639,7 +9862,7 @@ class MigrationController(
             # Another queue starts without the previous queue's facets.
             params = {k: params[k] for k in ("query", "show_hidden") if k in params}
         keys = ("query", "actor", "scope", "wave", "disposition", "proposal_id", "all")
-        keys += ("landing", "show")
+        keys += ("landing", "show", "open")
         if name == "groups":
             keys = (
                 ("query", "queue", "sort")
@@ -11226,7 +11449,8 @@ class MigrationController(
     ) -> None:
         """A small closeout trait: counts, gate and the first unread scopes only."""
 
-        gate = self._require_session().closeout_gate(plan)
+        session = self._require_session()
+        gate = session.closeout_gate(plan)
         previous = getattr(self.widget, "closeout", None) or {}
         unread = (
             view.get("unread_scopes") if view is not None else previous.get("unread")
@@ -11240,6 +11464,14 @@ class MigrationController(
                 if view is not None
                 else previous.get("fabric_check_failures")
             ),
+            # Verify > Coverage: every field's outcome per Purview source type.
+            by_source=(
+                closeout_by_source(view.get("rows") or [])
+                if view is not None
+                else previous.get("by_source")
+            ),
+            # Verify > Report: closeouts generated before, with what each showed.
+            reports=closeout_reports(session),
         )
 
     def closeout(self, data: Dict[str, Any]) -> None:

@@ -106,6 +106,7 @@ const live = require("./live.js");
     assert.equal($('[data-testid="history-audit"]').open, false);
 
     await click($('[data-step="verify"]'));
+  await click($('[data-verify-tab="report"]'));
     console.log("Checking stale closeout");
     await click($("[data-closeout]"));
     const current = t.traits.closeout;

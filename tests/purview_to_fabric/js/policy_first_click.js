@@ -33,14 +33,14 @@ const live = require("./live.js");
     for (const [step, text] of [
       ["plan", "Preparing your open decisions"],
       ["run", "Checking changes ready to approve"],
-      ["verify", "Customer"], // Verify always has its own checklist/closeout content.
+      ["verify", "Customer sign-off"], // Verify always shows its five gates.
       ["requests", "Asked of you"],
       ["history", "Applied changes"],
     ]) {
       t.$(`[data-step="${step}"]`).click();
       const pane = t.$('.slls-p2f-pane.active');
       assert(!pane.textContent.includes("Loading the saved plan"), step);
-      assert(pane.textContent.includes(step === "verify" ? "Readiness checklist" : text), step);
+      assert(pane.textContent.includes(text), step);
       if (["plan", "run"].includes(step)) {
         assert(pane.querySelector('[data-testid="plan-loading"]'), `${step} has an inline skeleton`);
       }
