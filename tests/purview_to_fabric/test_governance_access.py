@@ -314,6 +314,62 @@ def test_domain_dispatch_receipt_and_undo_own_only_new_principals():
     assert unknown["destination"]["principals"] == []
 
 
+def test_a_principal_who_already_had_the_role_keeps_it_after_undo():
+    """AC-97.4: roles are read before granting; pre-existing holders are recorded as
+    'already had it, nothing granted' and undo never removes them."""
+    from sempy_labs.migration._purview_to_fabric._execution import (
+        Executor,
+        _applied_detail,
+    )
+    from sempy_labs.migration._purview_to_fabric._undo import UndoPlanner
+    from sempy_labs.migration._purview_to_fabric._planning import _op
+
+    fabric = AccessFabric()
+    fabric.principals[fakes.WORKSPACE_ID].append(
+        dict(
+            object_id="already-viewer",
+            type="User",
+            role="Viewer",
+            assignment_id="theirs",
+            name="already-viewer",
+        )
+    )
+    fabric.domain_roles = {("domain-sales", "Admins"): {"already-admin"}}
+    executor = Executor.__new__(Executor)
+    executor.fabric = fabric
+    executor.resolve = lambda value: value
+    planner = UndoPlanner.__new__(UndoPlanner)
+
+    ws = {
+        "workspace_id": fakes.WORKSPACE_ID,
+        "role": "Viewer",
+        "principals": [{"id": "already-viewer", "type": "User"}],
+    }
+    result = executor.dispatch({"kind": "assign_workspace_role", "destination": ws})
+    assert result["owned_assignments"] == [] and result["noop"]
+    assert _applied_detail(result) == "Already had it; nothing granted."
+    assert not [w for w in fabric.writes if w[0] == "add_workspace_role"]
+    undo = _op("undo-ws", "undo", "undo", "Undo workspace grant")
+    planner._undo_assign_workspace_role(undo, {"destination": ws, "result": result})
+    assert undo["status"] == "noop" and undo["destination"]["assignment"] == {}
+
+    dom = {
+        "domain": "domain-sales",
+        "role": "Admins",
+        "principals": [{"id": "already-admin", "type": "User"}],
+    }
+    result = executor.dispatch({"kind": "assign_domain_role", "destination": dom})
+    assert result["owned_principals"] == []
+    assert _applied_detail(result) == "Already had it; nothing granted."
+    dom["principals"].append({"id": "new-admin", "type": "User"})
+    result = executor.dispatch({"kind": "assign_domain_role", "destination": dom})
+    assert _applied_detail(result).startswith("Granted to 1; 1 already had it")
+    undo = _op("undo-dom", "undo", "undo", "Undo domain grant")
+    planner._undo_assign_domain_role(undo, {"destination": dom, "result": result})
+    executor._dispatch_undo(undo, undo["destination"])
+    assert fabric.domain_roles[("domain-sales", "Admins")] == {"already-admin"}
+
+
 def test_domain_access_and_workspace_access_can_both_be_requested():
     session, _ = _session(dm=[_payload("data_reader", "sales", "CollectionReference")])
     value = session.policy_value()

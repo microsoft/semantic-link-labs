@@ -282,6 +282,7 @@ class Executor:
                 "id": dest["domain"],
                 "principals": added,
                 "owned_principals": added,
+                "requested": list(dest["principals"]),
             }
         if kind == "assign_workspace_role":
             from sempy_labs.migration._purview_to_fabric._access import (
@@ -967,7 +968,7 @@ class Executor:
         self.save(op_id)
         try:
             result = self._with_throttle(lambda: self.dispatch(op))
-            self.record(op, contract.APPLIED, "Applied.", result=result)
+            self.record(op, contract.APPLIED, _applied_detail(result), result=result)
             summary["applied"].append(op_id)
             self._mark_reversed(op)
         except _Conflict as exc:
@@ -1143,6 +1144,23 @@ class Executor:
 def exc_text(exc: BaseException) -> str:
     text = exception_text(exc).strip()
     return text if text.endswith(".") else text + "."
+
+
+def _applied_detail(result: Any) -> str:
+    """What a role grant did: only principals that lacked the role are granted, and undo
+    removes only those (AC-97.4)."""
+
+    if isinstance(result, dict):
+        owned = result.get("owned_principals", result.get("owned_assignments"))
+        if owned is not None and not owned:
+            return "Already had it; nothing granted."
+        total = len(result.get("requested") or [])
+        if owned and total > len(owned):
+            return (
+                f"Granted to {len(owned)}; {total - len(owned)} already had it "
+                "and keep it after undo."
+            )
+    return "Applied."
 
 
 class _Conflict(Exception):

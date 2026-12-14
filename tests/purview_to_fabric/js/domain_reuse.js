@@ -36,7 +36,7 @@ const live = require("./live.js");
   if (granted) await click($('[data-wl-apply][data-rec]'));
   out(granted, "the administrators setting recommends gov-sales-admins and is approved for granting");
   await click($('[data-step="run"]'));
-  const pick = $$('[data-testid="ready-pick"]').find((c) => /assign domain role/i.test(c.closest("tr").textContent));
+  const pick = $$('[data-testid="ready-pick"]').find((c) => /Domain role/.test(c.closest("tr").textContent));
   out(!!pick, "the setting is ready to run (no longer waiting for the domain)");
   if (pick) {
     await click(pick);

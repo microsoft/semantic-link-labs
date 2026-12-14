@@ -158,8 +158,12 @@ const live = require("./live.js");
   skew += 20000; await click($('[data-step="overview"]'));
   out(/1 new suggestion from Test Agent/.test(noticeText()), "an external proposal is noticed by the poll on a tab switch: " + noticeText());
   await click($('[data-step="plan"]'));
-  out(!!$('[data-testid="review-notice"]'), "the notice also shows on Decide");
+  const hdr = $('[data-testid="header-notice"]');
+  out(!$('[data-testid="review-notice"]') && !!hdr && !hdr.hidden, "on Plan the notice is a header indicator, not a page banner");
+  await click($('[data-step="overview"]'));
   await click($("[data-notice-dismiss]"));
+  await click($('[data-step="plan"]'));
+  out($('[data-testid="header-notice"]').hidden && !$('[data-testid="review-notice"]'), "once dismissed it stays dismissed");
   // Seen on the tenant: an own action in between (a comment) read the suggestions again,
   // so the poll then found nothing new and showed no notice.
   t.model.set("pending_action", { action: "__external_propose" }); await t.settle();
