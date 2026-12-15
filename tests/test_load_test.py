@@ -1,17 +1,346 @@
 import base64
 import csv
 import json
-from pathlib import Path
-import signal
-import subprocess
-import sys
 import threading
-from types import SimpleNamespace
+import time
+from functools import partial
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
 from sempy_labs.semantic_model import _load_test as lt
+from sempy_labs.semantic_model import _load_test_engine as engine
+from sempy_labs.semantic_model import _load_test_workload as workload
+
+
+class FakeSession:
+    """Stands in for an ADOMD.NET connection."""
+
+    def __init__(self, server, connection_string):
+        self.server, self.connection_string = server, connection_string
+        self.cancelled = threading.Event()
+
+    def execute(self, query, activity_id, skip_results):
+        return self.server.execute(self, query, activity_id, skip_results)
+
+    def query(self, text):
+        return self.server.rows[text]
+
+    def cancel(self):
+        self.cancelled.set()
+
+    def close(self):
+        pass
+
+
+class FakeServer:
+    def __init__(self, latency=0.01, fail=None, rows=None):
+        self.latency, self.fail = latency, fail or (lambda query, call: None)
+        self.rows = rows or {}
+        self.lock = threading.Lock()
+        self.connections, self.calls, self.active, self.peak = [], [], {}, {}
+
+    def connect(self, connection_string):
+        with self.lock:
+            self.connections.append(connection_string)
+        return FakeSession(self, connection_string)
+
+    def execute(self, session, query, activity_id, skip_results):
+        key = session.connection_string
+        with self.lock:
+            self.calls.append((query, activity_id, skip_results))
+            call = len(self.calls)
+            self.active[key] = self.active.get(key, 0) + 1
+            self.peak[key] = max(self.peak.get(key, 0), self.active[key])
+        try:
+            if session.cancelled.wait(self.latency):
+                raise RuntimeError("The operation was cancelled.")
+            error = self.fail(query, call)
+            if error:
+                raise RuntimeError(error)
+            return 3
+        finally:
+            with self.lock:
+                self.active[key] -= 1
+
+
+def config(**overrides):
+    values = dict(
+        load_test_name="Baseline",
+        target_workspace='Sales "EU"',
+        target_dataset="Sales",
+        users=[{"effectiveUserName": "a@contoso.com", "roles": "Readers,Sales"}],
+        queries=["EVALUATE {1}", "EVALUATE {2}", "EVALUATE {3}"],
+        target_replica="readonly",
+        concurrent_users=2,
+        duration_seconds=1,
+        user_ramp_time_sec=0,
+        concurrent_queries_per_user=2,
+        pause_between_iterations_ms=20,
+        pause_between_queries_ms=0,
+        enable_tracing=False,
+    )
+    values.update(overrides)
+    return engine.LoadTestConfig(**values)
+
+
+def run(tmp_path, server, timeout=10, **overrides):
+    test = engine.LoadTest(
+        config(**overrides), tmp_path, "run.csv", connect=server.connect
+    )
+    test.start()
+    assert test.join(timeout)
+    return test
+
+
+def test_activity_id_matches_dotnet_guid_layout_and_encodes_sequence():
+    # Expected value produced by .NET's Guid(byte[]) for the same bytes.
+    activity = engine.make_activity_id("run-x", 258)
+    assert str(activity) == "4e7b3671-2e0c-4138-ab92-b08d00000102"
+    assert int(str(activity).replace("-", "")[24:], 16) == 258
+
+
+def test_connection_string_quotes_values_and_targets_replica():
+    cfg = config()
+    text = engine.build_connection_string(
+        cfg.endpoint, cfg.target_dataset, cfg.users[0], "App/run"
+    )
+    assert (
+        'Data Source="powerbi://api.powerbi.com/v1.0/myorg/Sales ""EU""?readonly"'
+        in text
+    )
+    assert (
+        'EffectiveUserName="a@contoso.com"' in text and 'Roles="Readers,Sales"' in text
+    )
+    assert "CustomData" not in text and 'Application Name="App/run"' in text
+
+
+def test_engine_runs_closed_loop_and_writes_compatible_artifacts(tmp_path):
+    server = FakeServer()
+    test = run(
+        tmp_path,
+        server,
+        users=[{"effectiveUserName": "a@contoso.com"}, {"customData": "EU"}],
+    )
+
+    assert test.phase == "Done" and test.error is None
+    # Warm-up plus two connections for each of the two users.
+    assert len(server.connections) == 5
+    assert all("?readonly" in c and test.run_id in c for c in server.connections)
+    # Each user keeps two queries in flight on its two connections.
+    assert sorted(server.peak.values()) == [2, 2]
+
+    with test.csv_path.open(newline="") as stream:
+        assert stream.readline() == engine.EXECUTIONS_HEADER
+        stream.seek(0)
+        rows = list(csv.DictReader(stream))
+    summary = test.summary
+    assert (
+        len(rows) == summary["totalExecutions"] == summary["successfulExecutions"] > 6
+    )
+    assert {(r["UserIndex"], r["UserEmail"]) for r in rows} == {
+        ("0", "a@contoso.com"),
+        ("1", "cd:EU"),
+    }
+    assert {r["RowCount"] for r in rows} == {"3"}
+    seqs = sorted(int(r["QuerySeq"]) for r in rows)
+    assert seqs == list(range(1, len(rows) + 1))
+    assert {str(engine.make_activity_id(test.run_id, s)) for s in seqs} == {
+        str(a) for _, a, _ in server.calls
+    }
+    full = json.loads(test.result_path.read_text())
+    assert len(full["executions"]) == len(rows)
+    assert {"duration", "perUser", "timeline", "qps"} <= set(full)
+
+    result = test.result()
+    assert result.returncode == 0 and result.error_envelope is None
+    assert result.result_envelope["summary"] is summary
+    snapshot = test.snapshot()
+    assert snapshot["phase"] == "Done" and snapshot["successful"] == len(rows)
+    assert {"qps", "inFlight", "activeUsers", "durationMsP95"} <= set(snapshot)
+
+
+@pytest.mark.parametrize("policy", ["continue", "abort"])
+def test_error_policy(tmp_path, policy):
+    server = FakeServer(
+        fail=lambda query, _: "Bad DAX" if query == "EVALUATE {2}" else None
+    )
+    test = run(tmp_path, server, error_policy=policy, duration_seconds=5)
+    assert test.summary["failedExecutions"] >= 1
+    if policy == "continue":
+        assert test.phase == "Done" and test.summary["successfulExecutions"] > 0
+    else:
+        assert test.phase == "Failed" and "Bad DAX" in test.error
+        assert test.result().error_envelope["message"] == test.error
+
+
+def test_lost_connection_is_recorded_and_retried_once(tmp_path):
+    server = FakeServer(
+        fail=lambda _, call: (
+            "The connection either timed out or was lost." if call == 1 else None
+        )
+    )
+    test = run(tmp_path, server, concurrent_users=1, concurrent_queries_per_user=1)
+    with test.csv_path.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert rows[0]["Outcome"] == "Error" and rows[1]["Outcome"] == "Success"
+    assert rows[0]["QueryIndex"] == rows[1]["QueryIndex"] == "0"
+    # Warm-up, the user's connection and one reconnect.
+    assert len(server.connections) == 3
+
+
+def test_cancel_drains_and_abort_cancels_in_flight_commands(tmp_path):
+    server = FakeServer(latency=30)
+    test = engine.LoadTest(
+        config(duration_seconds=60, concurrent_users=1, concurrent_queries_per_user=1),
+        tmp_path,
+        "run.csv",
+        connect=server.connect,
+    )
+    test.start()
+    while not server.calls:
+        time.sleep(0.01)
+    test.cancel()
+    assert not test.join(0.2)
+    test.abort()
+    assert test.join(5)
+    assert test.phase == "Cancelled" and test.result().returncode == 130
+
+
+def test_no_connected_users_fails_with_connection_errors(tmp_path):
+    def refuse(_):
+        raise RuntimeError("Access denied password=secret")
+
+    test = engine.LoadTest(config(), tmp_path, "run.csv", connect=refuse).start()
+    assert test.join(5)
+    assert test.phase == "Failed"
+    assert "No users connected" in test.error and "Access denied" in test.error
+    assert "secret" not in test.error
+
+
+def test_trace_is_scoped_to_the_run_and_failures_are_warnings(tmp_path):
+    server = FakeServer()
+    traces = []
+
+    def trace(connection_string, path):
+        traces.append(connection_string)
+        return Mock(events=0)
+
+    test = engine.LoadTest(
+        config(enable_tracing=True),
+        tmp_path / "a",
+        "run.csv",
+        connect=server.connect,
+        trace=trace,
+    ).start()
+    assert test.join(15)
+    assert "?readonly" in traces[0] and test.application in traces[0]
+    assert test.trace_path.read_text() == engine.TRACE_HEADER
+
+    def broken(*_):
+        raise RuntimeError("Trace permission required")
+
+    test = engine.LoadTest(
+        config(enable_tracing=True),
+        tmp_path / "b",
+        "run.csv",
+        connect=server.connect,
+        trace=broken,
+    ).start()
+    assert test.join(15)
+    assert test.phase == "Done" and not test.trace_path.exists()
+    assert "Trace permission required" in test.warnings[0]
+
+
+def test_probe_reports_identity_and_lists_roles_without_impersonation():
+    server = FakeServer(
+        rows={
+            engine._IDENTITY_QUERY: [["a@contoso.com", "EU"]],
+            engine._ACTIVE_ROLES_QUERY: [
+                ["Other", "X"],
+                ["Sales", "Readers,CustomData=EU"],
+            ],
+            engine._MODEL_ROLES_QUERY: [["readers"], ["Admins"]],
+        }
+    )
+    cfg = config()
+    info = engine.probe_identity(
+        cfg, {"effectiveUserName": "a@contoso.com"}, connect=server.connect
+    )
+    assert info["ok"] and info["userPrincipalName"] == "a@contoso.com"
+    assert info["activeRoles"] == ["Readers"]
+    assert info["modelRoles"] == ["Admins", "readers"]
+    # Roles are listed on a connection without the impersonation.
+    assert "EffectiveUserName" not in server.connections[1]
+
+    server.rows[engine._ACTIVE_ROLES_QUERY] = [["Sales", "*,Readers"]]
+    assert engine.probe_identity(cfg, {}, connect=server.connect)["activeRoles"] == [
+        "*"
+    ]
+
+
+def test_performance_analyzer_export_keeps_visuals_and_warns_about_cache(capsys):
+    def lifecycle(visual_id):
+        return {
+            "name": "Visual Container Lifecycle",
+            "metrics": {
+                "visualId": visual_id,
+                "visualTitle": visual_id,
+                "visualType": "card",
+            },
+        }
+
+    export = "\ufeff" + json.dumps(
+        {
+            "version": "1",
+            "events": [
+                lifecycle("cached"),
+                lifecycle("sales"),
+                {"name": "Execute DAX Query", "metrics": {"QueryText": "EVALUATE {1}"}},
+                {"name": "Execute DAX Query", "metrics": {"QueryText": "EVALUATE {2}"}},
+            ],
+        }
+    )
+    queries, visuals = workload.normalize_queries_with_visuals(export)
+    assert queries == ["EVALUATE {1}", "EVALUATE {2}"]
+    assert visuals[0]["visualId"] == "sales" and visuals[1] is None
+    assert "cached" in capsys.readouterr().err
+
+    jsonl = "\n".join(
+        [
+            json.dumps(
+                {"eventClass": "QueryBegin", "cols": {"TextData": "EVALUATE {1}"}}
+            ),
+            json.dumps(
+                {"eventClass": "QueryEnd", "cols": {"TextData": "EVALUATE {1}"}}
+            ),
+            "not json",
+        ]
+    )
+    assert workload.normalize_queries_jsonl(jsonl) == (["EVALUATE {1}"], [None])
+    assert workload.normalize_users(
+        json.dumps(
+            ["b@contoso.com", {"Roles": ["A", "B"], "CUSTOMDATA": "EU"}, {}, {"x": 1}]
+        )
+    ) == [
+        {"effectiveUserName": "b@contoso.com", "customData": "", "roles": ""},
+        {"effectiveUserName": "", "customData": "EU", "roles": "A,B"},
+        {"effectiveUserName": "", "customData": "", "roles": ""},
+    ]
+
+
+def test_auto_discovery_ignores_the_users_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "builtin").mkdir()
+    (tmp_path / "builtin" / "users.json").write_text('["a@contoso.com"]')
+    (tmp_path / "builtin" / "workload.json").write_text('["EVALUATE {1}"]')
+    queries, _, source = workload.load_queries(None, [], users_file="users.json")
+    assert queries == ["EVALUATE {1}"] and "auto-discovered" in source
+    (tmp_path / "builtin" / "more.jsonl").write_text("")
+    with pytest.raises(FileNotFoundError, match="not found"):
+        workload.load_queries("missing.json", [])
+    assert workload.load_queries(None, [])[2] == "inline queries"
 
 
 @pytest.fixture
@@ -23,12 +352,12 @@ def setup():
         "identity": "current",
         "source": "dax",
         "queries": ["EVALUATE {1}", "EVALUATE {2}"],
-        "concurrent_users": 5,
-        "duration_seconds": 30,
-        "user_ramp_time_sec": 3,
+        "concurrent_users": 2,
+        "duration_seconds": 1,
+        "user_ramp_time_sec": 0,
         "concurrent_queries_per_user": 2,
-        "pause_between_iterations_ms": 1000,
-        "pause_between_queries_ms": 25,
+        "pause_between_iterations_ms": 20,
+        "pause_between_queries_ms": 0,
         "tracing": False,
         "skip_results": True,
         "replica": "readonly",
@@ -36,6 +365,7 @@ def setup():
         "save": False,
         "log_file": "test.csv",
         "log_folder": "",
+        "user_number": 1,
     }
 
 
@@ -49,34 +379,13 @@ def setup():
         ("log_file", "../test.csv"),
     ],
 )
-def test_rejects_invalid_setup_before_launch(setup, key, value):
-    with pytest.raises(ValueError):
-        lt._start(Mock(), {**setup, key: value}, False)
-
-
-def test_auto_discovery_excludes_users_and_does_not_run_sample_on_failure(setup):
-    runtime = Mock()
-    runtime.load_queries.return_value = ([], [], "multiple resources")
-    setup.update(source="auto", identity="file", users_file="users.json")
-    with pytest.raises(ValueError, match="multiple resources"):
-        lt._scenario(runtime, setup)
-    assert runtime.load_queries.call_args.kwargs["users_file"] == "users.json"
-
-
-def test_identity_probe_uses_selected_user_and_replica():
-    runtime = Mock()
-    cfg = SimpleNamespace(
-        users=[{}, {"roles": "Sales"}],
-        xmla="endpoint",
-        target_dataset="Sales",
-        target_replica="readonly",
+def test_rejects_invalid_setup_before_launch(setup, key, value, monkeypatch):
+    monkeypatch.setattr(
+        lt, "resolve_workspace_name_and_id", lambda _: ("Finance", "ws")
     )
-    lt._probe(runtime, Mock(), cfg, 2)
-    args = runtime.probe_user.call_args.kwargs
-    assert args["user"] == {"roles": "Sales"}
-    assert args["replica"] == "readonly"
-    with pytest.raises(ValueError, match="1 to 2"):
-        lt._probe(runtime, Mock(), cfg, 0)
+    monkeypatch.setattr(lt, "resolve_dataset_name_and_id", lambda *_: ("Sales", "ds"))
+    with pytest.raises(ValueError):
+        lt._start({**setup, key: value}, False)
 
 
 @pytest.fixture
@@ -89,28 +398,15 @@ def widget(monkeypatch, tmp_path, setup):
     monkeypatch.setattr(lt, "resolve_dataset_name_and_id", lambda *_: ("Sales", "ds"))
     monkeypatch.setattr(lt.ui, "list_picker_workspaces", lambda *_: [])
     monkeypatch.setattr(lt.ui, "list_picker_datasets", lambda *_: [])
+    probe = Mock(return_value={"ok": True})
+    monkeypatch.setattr(lt, "probe_identity", probe)
+    server = FakeServer()
+    monkeypatch.setattr(
+        lt, "LoadTest", partial(engine.LoadTest, connect=server.connect)
+    )
+    monkeypatch.setattr(lt._Run, "charts", lambda self: "chart")
     lt.load_test("Sales")
     view = display.call_args.args[0]
-    boot = SimpleNamespace(
-        token="notebook-only",
-        dotnet="dotnet",
-        loadgen_dll="LoadGen.dll",
-        lakehouse=None,
-    )
-    runtime = Mock()
-    runtime.notebook.bootstrap.return_value = boot
-    runtime.RunConfig.side_effect = lambda **kw: SimpleNamespace(xmla="endpoint", **kw)
-    runtime.RunResult.side_effect = SimpleNamespace
-    runtime.probe_user.return_value = {"ok": True}
-    monkeypatch.setattr(
-        lt,
-        "importlib",
-        SimpleNamespace(import_module=lambda _: runtime, util=lt.importlib.util),
-    )
-    process = Mock()
-    process.poll.return_value = None
-    launch = Mock(return_value=process)
-    monkeypatch.setattr(lt.subprocess, "Popen", launch)
     setup["log_folder"] = str(tmp_path)
 
     def send(action, data=None):
@@ -118,191 +414,121 @@ def widget(monkeypatch, tmp_path, setup):
         view.run += 1
         return view.reply
 
-    send.view = view
-    return send, runtime, launch
+    def finish(timeout=10):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            reply = send("poll")
+            if "report" in reply:
+                return reply
+            time.sleep(0.05)
+        raise AssertionError("The run did not finish.")
+
+    send.view, send.finish, send.server, send.probe = view, finish, server, probe
+    return send
 
 
-def test_widget_runs_cli_once_streams_progress_and_downloads_results(
-    widget, setup, monkeypatch
-):
-    send, runtime, launch = widget
-    assert send("start", setup)["running"]
-    assert "Stop" in send("start", setup)["error"]
-    launch.assert_called_once()
-    cmd = launch.call_args.args[0]
-    assert "notebook-only" not in cmd
-    assert launch.call_args.kwargs["env"]["PBI_TOKEN"] == "notebook-only"
-    assert "--no-trace" in cmd and "--skip-results" in cmd
-    assert cmd[cmd.index("--error-policy") + 1] == "abort"
-    assert cmd[cmd.index("--concurrent-queries-per-user") + 1] == "2"
-    inputs = Path(cmd[cmd.index("--queries-file") + 1])
-    assert json.loads(inputs.read_text()) == setup["queries"]
-    directory = Path(cmd[cmd.index("--log-dir") + 1])
-    events = Path(launch.call_args.kwargs["stdout"].name)
-    events.write_text('{"type":"started","runId":"run1"}\n{"type":"progress","qps":')
-    assert send("poll")["runId"].startswith("run-")
-    with events.open("a") as stream:
-        stream.write("12}\n")
-    assert send("poll")["metrics"]["qps"] == 12
-    with events.open("a") as stream:
-        stream.write('{"type":"result","summary":{"successfulExecutions":45}}\n')
-    (directory / "test.csv").write_text("rows")
-    launch.return_value.poll.return_value = 0
-    monkeypatch.setattr(lt._Run, "charts", lambda self: "chart")
-    report = send("poll")["report"]
-    assert report["phase"] == "Completed"
-    assert report["summary"]["successfulExecutions"] == 45
-    assert not inputs.exists()
-    runtime.write_run.assert_not_called()
-    download = send("download", {"name": "test.csv", "offset": 0})
-    assert base64.b64decode(download["chunk"]) == b"rows"
-    assert "error" in send("download", {"name": "../other.csv", "offset": 0})
+def test_widget_needs_no_install_and_runs_in_process(widget, setup):
+    assert "install" not in widget.view.initial
+    started = widget("start", setup)
+    assert started["running"] and started["probe"]["ok"]
+    assert "Stop" in widget("start", setup)["error"]
+    cfg = widget.probe.call_args.args[0]
+    assert cfg.target_workspace == "Finance" and cfg.error_policy == "abort"
+    assert cfg.skip_results and not cfg.enable_tracing
+    reply = widget.finish()
+    report = reply["report"]
+    assert not reply["running"] and report["phase"] == "Completed"
+    assert report["summary"]["successfulExecutions"] > 0
+    assert report["chart"] == "chart"
+    assert all(call[2] for call in widget.server.calls)
+    assert set(report["files"]) == {"test.csv", "test.log", "result.json"}
+    download = widget("download", {"name": "test.csv", "offset": 0})
+    assert base64.b64decode(download["chunk"]).startswith(b"RunId,UserIndex")
+    assert "error" in widget("download", {"name": "../other.csv", "offset": 0})
+
+
+def test_identity_check_uses_the_selected_identity(widget, setup):
+    setup.update(
+        identity="inline",
+        users_json='["a@contoso.com", {"roles": "Sales"}]',
+        user_number=2,
+    )
+    reply = widget("probe", setup)
+    assert reply["probe"]["userIndex"] == 1
+    assert widget.probe.call_args.args[1] == {
+        "effectiveUserName": "",
+        "customData": "",
+        "roles": "Sales",
+    }
+    setup["user_number"] = 3
+    assert "1 to 2" in widget("probe", setup)["error"]
 
 
 def test_stop_drains_only_the_active_run(widget, setup):
-    send, _, launch = widget
-    send("start", setup)
-    assert send("stop")["stopping"]
-    launch.return_value.send_signal.assert_called_once_with(signal.SIGINT)
-    launch.return_value.poll.return_value = 130
-    assert send("poll")["report"]["phase"] == "Stopped"
+    widget("start", {**setup, "duration_seconds": 60})
+    assert widget("stop")["stopping"]
+    assert widget.finish()["report"]["phase"] == "Stopped"
 
 
-def test_uploaded_visual_metadata_reaches_delta_and_errors_remain_visible(
+def test_uploaded_visuals_reach_delta_and_failures_stay_visible(
     widget, setup, monkeypatch
 ):
-    send, runtime, launch = widget
+    export = {
+        "events": [
+            {"name": "Visual Container Lifecycle", "metrics": {"visualId": "visual"}},
+            {"name": "Execute DAX Query", "metrics": {"QueryText": "EVALUATE {1}"}},
+        ]
+    }
     setup.update(
         source="upload",
         filename="report.json",
-        content="{}",
+        content=json.dumps(export),
         save=True,
         destination="other",
         lakehouse="History",
         schema="",
     )
-    visuals = [{"visualId": "visual"}]
-    runtime.normalize_queries_with_visuals.return_value = (["EVALUATE {1}"], visuals)
-    boot = runtime.notebook.bootstrap.return_value
-    boot.lakehouse = SimpleNamespace(sql_endpoint_id=None)
-    persist = Mock(side_effect=RuntimeError("Write denied"))
-    monkeypatch.setattr(lt._Run, "persist", lambda self, result: persist(self.visuals))
-    assert send("start", setup)["visuals"] == 1
-    runtime.notebook.bootstrap.assert_called_once_with(
-        lakehouse_name="History", lakehouse_workspace="other", lakehouse_schema=""
+    lakehouse = Mock(sql_endpoint_id=None, abfss="abfss://lake")
+    resolve = Mock(return_value=lakehouse)
+    monkeypatch.setattr(
+        "sempy_labs.semantic_model._load_test_persist.resolve_lakehouse", resolve
     )
-    Path(launch.call_args.kwargs["stdout"].name).write_text(
-        '{"type":"started","runId":"run1"}\n{"type":"error","message":"DAX error"}\n'
-    )
-    launch.return_value.poll.return_value = 1
-    report = send("poll")["report"]
-    persist.assert_called_once_with(visuals)
-    assert report["phase"] == "Failed"
-    assert report["error"] == "DAX error"
+    persisted = []
+
+    def persist(run, result):
+        persisted.append((run.visuals, result.run_id, Path(result.csv_path).exists()))
+        raise RuntimeError("Write denied")
+
+    monkeypatch.setattr(lt._Run, "persist", persist)
+    assert widget("start", setup)["visuals"] == 1
+    resolve.assert_called_once_with("History", "other", None)
+    report = widget.finish()["report"]
+    assert persisted == [
+        (
+            [{"visualId": "visual", "visualTitle": "", "visualType": ""}],
+            report["runId"],
+            True,
+        )
+    ]
+    assert report["phase"] == "Completed"
     assert "Write denied" in report["warnings"][0]
 
 
-def test_colliding_engine_ids_are_replaced_in_both_csv_artifacts(
-    widget, setup, monkeypatch
-):
-    send, runtime, launch = widget
-    setup.update(save=True, destination="ws", lakehouse="History", schema="")
-    runtime.notebook.bootstrap.return_value.lakehouse = SimpleNamespace(
-        sql_endpoint_id=None
-    )
-    saved = []
-
-    def persist(run, result):
-        limit = csv.field_size_limit(sys.maxsize)
-        try:
-            with run.csv.open(newline="") as executions, run.trace.open(
-                newline=""
-            ) as trace:
-                saved.append(
-                    (
-                        result.run_id,
-                        list(csv.DictReader(executions)),
-                        list(csv.DictReader(trace)),
-                    )
-                )
-        finally:
-            csv.field_size_limit(limit)
-        return {}
-
-    monkeypatch.setattr(lt._Run, "persist", persist)
-    for _ in range(2):
-        launch.return_value.poll.return_value = None
-        send("start", setup)
-        cmd = launch.call_args.args[0]
-        directory = Path(cmd[cmd.index("--log-dir") + 1])
-        (directory / "test.csv").write_text(
-            'RunId,ErrorMessage\nrun-same,"multi\nline"\n'
-        )
-        (directory / "test.trace.csv").write_text(
-            'RunId,TextData\nrun-same,"' + "x" * 140000 + '"\n'
-        )
-        Path(launch.call_args.kwargs["stdout"].name).write_text(
-            '{"type":"started","runId":"run-same"}\n'
-            '{"type":"result","summary":{}}\n'
-        )
-        launch.return_value.poll.return_value = 0
-        report = send("poll")["report"]
-        assert report["runId"] == saved[-1][0]
-    assert saved[0][0] != saved[1][0]
-    for run_id, executions, traces in saved:
-        assert executions == [{"RunId": run_id, "ErrorMessage": "multi\nline"}]
-        assert traces == [{"RunId": run_id, "TextData": "x" * 140000}]
-
-
-def test_widget_close_escalates_and_reaps_without_polling(widget, setup, monkeypatch):
-    send, _, launch = widget
+def test_widget_close_aborts_a_run_that_does_not_drain(widget, setup, monkeypatch):
+    widget.server.latency = 60
+    monkeypatch.setattr(lt, "_STOP_GRACE_SECONDS", 0.2)
     threads = []
     real_thread = threading.Thread
 
     def thread(*args, **kwargs):
-        result = real_thread(*args, **kwargs)
-        threads.append(result)
-        return result
+        created = real_thread(*args, **kwargs)
+        threads.append(created)
+        return created
 
+    widget("start", {**setup, "duration_seconds": 60})
+    while not widget.server.calls:
+        time.sleep(0.01)
     monkeypatch.setattr(lt.threading, "Thread", thread)
-    process = launch.return_value
-    process.wait.side_effect = [
-        subprocess.TimeoutExpired("loadgen", 30),
-        subprocess.TimeoutExpired("loadgen", 5),
-        0,
-    ]
-    send("start", setup)
-    cmd = launch.call_args.args[0]
-    inputs = Path(cmd[cmd.index("--queries-file") + 1])
-    send.view.close()
-    threads[0].join(timeout=5)
+    widget.view.close()
+    threads[0].join(timeout=10)
     assert not threads[0].is_alive()
-    process.send_signal.assert_called_once_with(signal.SIGINT)
-    process.terminate.assert_called_once()
-    process.kill.assert_called_once()
-    assert process.wait.call_count == 3
-    assert not inputs.exists()
-
-
-def test_invalid_artifact_blocks_delta_persistence(widget, setup, monkeypatch):
-    send, runtime, launch = widget
-    setup.update(save=True, destination="ws", lakehouse="History", schema="")
-    runtime.notebook.bootstrap.return_value.lakehouse = SimpleNamespace(
-        sql_endpoint_id=None
-    )
-    persist = Mock()
-    monkeypatch.setattr(lt._Run, "persist", persist)
-    send("start", setup)
-    cmd = launch.call_args.args[0]
-    directory = Path(cmd[cmd.index("--log-dir") + 1])
-    csv_path = directory / "test.csv"
-    csv_path.write_text("WrongColumn\nvalue\n")
-    Path(launch.call_args.kwargs["stdout"].name).write_text(
-        '{"type":"started","runId":"run-same"}\n'
-        '{"type":"result","summary":{}}\n'
-    )
-    launch.return_value.poll.return_value = 0
-    report = send("poll")["report"]
-    persist.assert_not_called()
-    assert any("Run ID update failed" in warning for warning in report["warnings"])
-    assert csv_path.read_text() == "WrongColumn\nvalue\n"

@@ -1,25 +1,16 @@
-"""Interactive FabricDaxLoadTest client for Fabric notebooks."""
+"""Interactive DAX load tester for Fabric notebooks."""
 
 import base64
-from collections import deque
-from contextlib import redirect_stderr, redirect_stdout
-import csv
+from contextlib import redirect_stderr
 from dataclasses import asdict
-from datetime import datetime, timezone
-import importlib
+import importlib.util
 import io
 import json
-import os
 from pathlib import Path
-import signal
-import subprocess
-import sys
 import tempfile
 import threading
-from time import monotonic
-from types import ModuleType
 from typing import Any, Optional
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sempy._utils._log import log
 
@@ -28,21 +19,26 @@ from sempy_labs._helper_functions import (
     resolve_dataset_name_and_id,
     resolve_workspace_name_and_id,
 )
-
-_UPSTREAM = "https://github.com/dbrownems/FabricDaxLoadTest"
-_INSTALL = (
-    f"%pip install {_UPSTREAM}/releases/download/v0.12.11/"
-    "fdlt_runtime-0.12.11-py3-none-any.whl"
-    "#sha256=9401354c49ec43756c846af97f88ea8effe0899b85a3ee1616e2bf066f4d7937"
+from sempy_labs.semantic_model import _load_test_workload as workload
+from sempy_labs.semantic_model._load_test_engine import (
+    LoadTest,
+    LoadTestConfig,
+    RunResult,
+    probe_identity,
 )
-_LOAD_OPTIONS = {
-    "concurrent_users": "--users",
-    "duration_seconds": "--duration",
-    "user_ramp_time_sec": "--ramp-time",
-    "concurrent_queries_per_user": "--concurrent-queries-per-user",
-    "pause_between_iterations_ms": "--pause-iterations",
-    "pause_between_queries_ms": "--pause-queries",
-}
+
+# The engine is a port of FabricDaxLoadTest; credited in the widget footer.
+_CREDIT = ("FabricDaxLoadTest", "https://github.com/dbrownems/FabricDaxLoadTest")
+_LOAD_OPTIONS = (
+    "concurrent_users",
+    "duration_seconds",
+    "user_ramp_time_sec",
+    "concurrent_queries_per_user",
+    "pause_between_iterations_ms",
+    "pause_between_queries_ms",
+)
+# Graceful drain before in-flight commands are cancelled.
+_STOP_GRACE_SECONDS = 30
 
 
 def _read_onelake(path: str) -> str:
@@ -71,17 +67,17 @@ def _source_path(value: str) -> str:
     return path
 
 
-def _users(runtime: ModuleType, data: dict) -> list[dict]:
+def _users(data: dict) -> list[dict]:
     mode = data["identity"]
     if mode == "current":
         return [{}]
     if mode == "file":
         path = _source_path(data["users_file"])
-        users, label = runtime.load_users(path, [], read_abfss=_read_onelake)
+        users, label = workload.load_users(path, [], read_remote=_read_onelake)
         if "no users listed" in label:
             raise ValueError("The user file contains no identities.")
     elif mode == "inline":
-        users = runtime.normalize_users(data["users_json"])
+        users = workload.normalize_users(data["users_json"])
     else:
         raise ValueError("Choose an identity source.")
     if not users:
@@ -89,7 +85,7 @@ def _users(runtime: ModuleType, data: dict) -> list[dict]:
     return users
 
 
-def _scenario(runtime: ModuleType, data: dict) -> tuple[list, list, str]:
+def _scenario(data: dict) -> tuple[list, list, str]:
     mode = data["source"]
     if mode == "dax":
         queries = [q.strip() for q in data["queries"] if q.strip()]
@@ -97,19 +93,19 @@ def _scenario(runtime: ModuleType, data: dict) -> tuple[list, list, str]:
     elif mode == "upload":
         source = data["filename"]
         parser = (
-            runtime.normalize_queries_jsonl
+            workload.normalize_queries_jsonl
             if source.lower().endswith(".jsonl")
-            else runtime.normalize_queries_with_visuals
+            else workload.normalize_queries_with_visuals
         )
         queries, visuals = parser(data["content"])
     elif mode in ("file", "auto"):
-        queries, visuals, source = runtime.load_queries(
+        queries, visuals, source = workload.load_queries(
             _source_path(data["queries_file"]) if mode == "file" else None,
             [],
             users_file=(
                 _source_path(data["users_file"]) if data["identity"] == "file" else None
             ),
-            read_abfss=_read_onelake,
+            read_remote=_read_onelake,
         )
     else:
         raise ValueError("Choose a workload source.")
@@ -152,103 +148,50 @@ def _settings(data: dict) -> dict:
     return options
 
 
-def _probe(runtime: ModuleType, boot: Any, cfg: Any, index: int) -> dict:
+def _probe(cfg: LoadTestConfig, index: int) -> dict:
     if not 1 <= index <= len(cfg.users):
         raise ValueError(f"Choose an identity from 1 to {len(cfg.users)}.")
-    return runtime.probe_user(
-        dotnet=boot.dotnet,
-        loadgen_dll=boot.loadgen_dll,
-        xmla=cfg.xmla,
-        dataset=cfg.target_dataset,
-        token=boot.token,
-        user=cfg.users[index - 1],
-        replica=cfg.target_replica,
-    )
+    return {**probe_identity(cfg, cfg.users[index - 1]), "userIndex": index - 1}
+
+
+def _notebook_context() -> dict:
+    try:
+        import notebookutils
+
+        return dict(notebookutils.runtime.context)
+    except Exception:
+        return {}
 
 
 class _Run:
-    """One LoadGen process. Widget polls keep Spark and trait updates on the kernel."""
+    """One in-process load test. Widget polls keep Spark and trait updates on the kernel."""
 
-    def __init__(
-        self, runtime: ModuleType, boot: Any, cfg: Any, visuals: list, data: dict
-    ):
-        self.runtime, self.boot, self.cfg = runtime, boot, cfg
-        self.visuals = visuals
+    def __init__(self, cfg: LoadTestConfig, visuals: list, data: dict, lakehouse: Any):
+        self.cfg, self.visuals, self.lakehouse = cfg, visuals, lakehouse
         folder = data["log_folder"]
         self.remote = folder if folder.startswith("abfss://") else ""
         local = None if self.remote or not folder else Path(folder)
         if local:
             local.mkdir(parents=True, exist_ok=True)
         self.copy_logs = local is None
-        self.directory = Path(tempfile.mkdtemp(prefix="fdlt-run-", dir=local))
-        self.csv = self.directory / (
-            data["log_file"] or f"LoadTest.{cfg.concurrent_users}u.csv"
+        self.directory = Path(tempfile.mkdtemp(prefix="load-test-", dir=local))
+        self.engine = LoadTest(
+            cfg,
+            self.directory,
+            data["log_file"] or f"LoadTest.{cfg.concurrent_users}u.csv",
         )
-        self.trace = self.csv.with_suffix(".trace.csv")
-        self.started = datetime.now(timezone.utc)
-        self.run_id = None
-        self.unique_run_id = f"run-{uuid4().hex}"
-        self.result = None
-        self.error = None
-        self.metrics = {}
-        self.stop_requested: Optional[float] = None
+        self.csv, self.trace = self.engine.csv_path, self.engine.trace_path
+        self.run_id = self.engine.run_id
         self.closing = False
-        self.offset = 0
-        # Keep query text and identities private. Read progress locally, even
-        # when a lakehouse mount won't expose new file contents until close.
-        self.inputs = tempfile.TemporaryDirectory(prefix="fdlt-inputs-")
-        staging = Path(self.inputs.name)
-        self.events = staging / "progress.jsonl"
-        self.diagnostics = staging / "loadgen.stderr"
-        queries = staging / "queries.json"
-        users = staging / "users.json"
-        queries.write_text(json.dumps(cfg.queries), encoding="utf-8")
-        users.write_text(json.dumps(cfg.users), encoding="utf-8")
-        # The notebook runner doesn't expose --error-policy, --log-file or a
-        # process handle for cancellation. Use the wheel's JSON progress CLI.
-        command = [
-            boot.dotnet,
-            boot.loadgen_dll,
-            "--json-progress",
-            "--xmla",
-            cfg.xmla,
-            "--dataset",
-            cfg.target_dataset,
-            "--queries-file",
-            str(queries),
-            "--users-file",
-            str(users),
-            "--log-dir",
-            str(self.directory),
-            "--log-file",
-            self.csv.name,
-            "--error-policy",
-            data["policy"],
-        ]
-        for key, flag in _LOAD_OPTIONS.items():
-            command.extend([flag, str(getattr(cfg, key))])
-        if cfg.target_replica:
-            command.extend(["--replica", cfg.target_replica])
-        if cfg.skip_results:
-            command.append("--skip-results")
-        if not cfg.enable_tracing:
-            command.append("--no-trace")
-        with self.events.open("wb") as out, self.diagnostics.open("wb") as err:
-            self.process = subprocess.Popen(
-                command,
-                stdout=out,
-                stderr=err,
-                env={**os.environ, "PBI_TOKEN": boot.token},
-                start_new_session=True,
-            )
+        self.engine.start()
+
+    @property
+    def stopping(self) -> bool:
+        return self.engine.cancelled
 
     def stop(self) -> None:
-        if self.process.poll() is None and self.stop_requested is None:
-            self.stop_requested = monotonic()
-            try:
-                self.process.send_signal(signal.SIGINT)
-            except ProcessLookupError:
-                pass
+        if not self.engine.done():
+            self.engine.cancel()
 
     def close(self) -> None:
         if self.closing:
@@ -257,107 +200,42 @@ class _Run:
         self.stop()
 
         def reap() -> None:
-            try:
-                remaining = (
-                    max(0, 30 - (monotonic() - self.stop_requested))
-                    if self.stop_requested is not None
-                    else 0
-                )
-                try:
-                    self.process.wait(timeout=remaining)
-                except subprocess.TimeoutExpired:
-                    self.process.terminate()
-                    try:
-                        self.process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        self.process.kill()
-                        self.process.wait()
-            finally:
-                self.inputs.cleanup()
+            if not self.engine.join(_STOP_GRACE_SECONDS):
+                self.engine.abort()
+                self.engine.join()
 
         threading.Thread(target=reap, daemon=True).start()
 
-    def poll(self) -> Optional[Any]:
-        code = self.process.poll()
-        if code is None and self.stop_requested is not None:
-            # Match the runtime's drain and termination deadlines.
-            waiting = monotonic() - self.stop_requested
-            if waiting > 35:
-                self.process.kill()
-            elif waiting > 30:
-                self.process.terminate()
-        with self.events.open("rb") as stream:
-            stream.seek(self.offset)
-            for line in stream:
-                if not line.endswith(b"\n") and code is None:
-                    break
-                self.offset += len(line)
-                if not line.strip():
-                    continue
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    self.error = {"message": f"Invalid LoadGen progress message: {exc}"}
-                    continue
-                kind = event.get("type")
-                if kind == "started" and event.get("runId"):
-                    self.run_id = self.unique_run_id
-                elif kind == "progress":
-                    self.metrics = event
-                elif kind == "result":
-                    self.result = event
-                elif kind == "error":
-                    self.error = event
+    def poll(self) -> tuple[dict, Optional[RunResult]]:
+        metrics = self.engine.snapshot()
         if importlib.util.find_spec("psutil"):
             import psutil
 
-            self.metrics.update(
+            metrics.update(
                 driverCpuPct=psutil.cpu_percent(),
                 driverMemPct=psutil.virtual_memory().percent,
             )
-        if code is None:
-            return None
-        with self.diagnostics.open(encoding="utf-8", errors="replace") as stream:
-            tail = list(deque(stream, maxlen=1000))
-        self.inputs.cleanup()
-        if self.stop_requested is not None:
-            code = 130
-        elif not self.error and (code != 0 or not self.result):
-            self.error = {
-                "message": "".join(tail[-10:]).strip()
-                or f"LoadGen exited without a result (exit code {code})."
-            }
-        return self.runtime.RunResult(
-            run_id=self.run_id,
-            staging_id=self.directory.name,
-            run_local_dir=str(self.directory),
-            csv_path=str(self.csv),
-            trace_csv_path=str(self.trace),
-            log_file=self.csv.name,
-            returncode=code,
-            started_at=self.started,
-            ended_at=datetime.now(timezone.utc),
-            result_envelope=self.result,
-            error_envelope=self.error,
-            stderr_tail=tail,
-        )
+        if not self.engine.done():
+            return metrics, None
+        return metrics, self.engine.result()
 
-    def persist(self, result: Any) -> dict:
+    def persist(self, result: RunResult) -> dict:
         from pyspark.sql import SparkSession
+        from sempy_labs._a_lib_info import lib_version
+        from sempy_labs.semantic_model._load_test_persist import write_run
 
-        boot, cfg = self.boot, self.cfg
-        summary = self.runtime.write_run(
+        cfg, context = self.cfg, _notebook_context()
+        workspace_name, workspace_id = resolve_workspace_name_and_id(None)
+        notebook = (context.get("currentNotebookName") or "").strip()
+        summary = write_run(
             SparkSession.builder.getOrCreate(),
-            table_base=boot.lakehouse.table_base,
-            workspace_id=boot.workspace_id,
-            workspace_name=boot.workspace_name,
-            notebook_id=boot.ctx.get("currentNotebookId") or boot.ctx.get("notebookId"),
-            # The runtime derives the test ID from this label. A single
-            # notebook can host multiple independently named widget tests.
+            table_base=self.lakehouse.table_base,
+            workspace_id=str(workspace_id),
+            workspace_name=workspace_name,
+            notebook_id=context.get("currentNotebookId") or context.get("notebookId"),
+            # A notebook can host several independently named widget tests.
             notebook_name=(
-                f"{boot.notebook_name} - {cfg.load_test_name}"
-                if boot.notebook_name
-                else cfg.load_test_name
+                f"{notebook} - {cfg.load_test_name}" if notebook else cfg.load_test_name
             ),
             load_test_name=cfg.load_test_name,
             target_workspace=cfg.target_workspace,
@@ -374,49 +252,14 @@ class _Run:
             pause_query_ms=cfg.pause_between_queries_ms,
             skip_results=cfg.skip_results,
             run=result,
-            runtime_version=boot.runtime_version,
+            runtime_version=f"semantic-link-labs {lib_version}",
         )
         return asdict(summary)
-
-    def _identify_artifacts(self) -> None:
-        for path in (self.csv, self.trace):
-            if not path.exists():
-                continue
-            limit = csv.field_size_limit()
-            try:
-                csv.field_size_limit(sys.maxsize)
-                with path.open(newline="", encoding="utf-8-sig") as source:
-                    reader = csv.reader(source)
-                    header = next(reader, None)
-                    if header is None:
-                        continue
-                    index = header.index("RunId")
-                    temporary = None
-                    try:
-                        with tempfile.NamedTemporaryFile(
-                            mode="w",
-                            newline="",
-                            encoding="utf-8",
-                            dir=path.parent,
-                            delete=False,
-                        ) as target:
-                            temporary = Path(target.name)
-                            writer = csv.writer(target)
-                            writer.writerow(header)
-                            for row in reader:
-                                row[index] = self.run_id
-                                writer.writerow(row)
-                        temporary.replace(path)
-                    finally:
-                        if temporary is not None:
-                            temporary.unlink(missing_ok=True)
-            finally:
-                csv.field_size_limit(limit)
 
     def archive(self) -> str:
         import notebookutils
 
-        base = self.remote or f"{self.boot.lakehouse.abfss}/Files/run-logs"
+        base = self.remote or f"{self.lakehouse.abfss}/Files/run-logs"
         remote = f"{base.rstrip('/')}/{self.run_id}"
         notebookutils.fs.mkdirs(remote)
         for file in self.directory.glob("*"):
@@ -429,53 +272,49 @@ class _Run:
         return remote
 
     def charts(self) -> str:
-        with redirect_stdout(io.StringIO()):
-            figure = self.runtime.plot_run(
-                self.csv,
-                title=self.cfg.load_test_name,
-                trace_csv_path=self.trace if self.trace.exists() else None,
-            )
+        from sempy_labs.semantic_model._load_test_charts import plot_run
+
+        figure = plot_run(
+            self.csv,
+            title=self.cfg.load_test_name,
+            trace_csv_path=self.trace if self.trace.exists() else None,
+        )
         image = io.BytesIO()
         figure.savefig(image, format="png")
         return base64.b64encode(image.getvalue()).decode("ascii")
 
-    def finish(self, result: Any) -> dict:
+    def finish(self, result: RunResult) -> dict:
         stopped = result.returncode == 130
-        failed = self.error is not None
+        failed = self.engine.error is not None
         report = {
             "phase": "Stopped" if stopped else "Failed" if failed else "Completed",
             "runId": self.run_id,
             "directory": str(self.directory),
-            "summary": (self.result or {}).get("summary"),
-            "warnings": [],
+            "summary": self.engine.summary,
+            "warnings": list(self.engine.warnings),
         }
-        if failed and not stopped:
-            report["error"] = self.error.get("message") or "LoadGen failed."
+        if failed:
+            report["error"] = self.engine.error
         # Failures in optional post-processing must not obscure the run or
         # prevent access to the other artifacts.
-        lakehouse = self.boot.lakehouse
-        artifacts_identified = True
-        if self.run_id:
-            try:
-                self._identify_artifacts()
-            except Exception as exc:
-                artifacts_identified = False
-                report["warnings"].append(f"Run ID update failed: {exc}")
-        if self.run_id and lakehouse and artifacts_identified:
+        lakehouse = self.lakehouse
+        if lakehouse:
             try:
                 report["delta"] = self.persist(result)
             except Exception as exc:
                 report["warnings"].append(f"Delta write failed: {exc}")
             if "delta" in report and lakehouse.sql_endpoint_id:
                 try:
-                    self.runtime.env.refresh_sql_endpoint_metadata(
-                        lakehouse.workspace_id,
-                        lakehouse.sql_endpoint_id,
-                        self.boot.token,
+                    from sempy_labs.sql_endpoint import refresh_sql_endpoint_metadata
+
+                    refresh_sql_endpoint_metadata(
+                        item=lakehouse.lakehouse_id,
+                        type="Lakehouse",
+                        workspace=lakehouse.workspace_id,
                     )
                 except Exception as exc:
                     report["warnings"].append(f"SQL endpoint refresh failed: {exc}")
-        if self.run_id and self.copy_logs and (self.remote or lakehouse):
+        if self.copy_logs and (self.remote or lakehouse):
             try:
                 report["archive"] = self.archive()
             except Exception as exc:
@@ -492,50 +331,52 @@ class _Run:
         return report
 
 
-def _start(
-    runtime: ModuleType, data: dict, probe_only: bool
-) -> tuple[Optional[_Run], dict]:
+def _config(data: dict) -> LoadTestConfig:
     options = _settings(data)
     workspace, ws_id = resolve_workspace_name_and_id(data["workspace"])
     dataset, _ = resolve_dataset_name_and_id(data["dataset"], ws_id)
-    users = _users(runtime, data)
-    save = data["save"] and not probe_only
-    if save and not data["lakehouse"]:
-        raise ValueError("Choose a lakehouse for Delta results.")
-    if save and data["schema"] and any(c in data["schema"] for c in "/\\.:"):
-        raise ValueError("Enter a schema name, not a path.")
-    cfg = runtime.RunConfig(
+    return LoadTestConfig(
         load_test_name=data["name"].strip(),
         target_workspace=workspace,
         target_dataset=dataset,
         target_replica=data["replica"],
-        users=users,
+        users=_users(data),
         skip_results=data["skip_results"],
         enable_tracing=data["tracing"],
+        error_policy=data["policy"],
         **options,
     )
-    warnings = io.StringIO()
-    if not probe_only:
-        with redirect_stderr(warnings):
-            cfg.queries, visuals, source = _scenario(runtime, data)
-    with redirect_stdout(io.StringIO()):
-        boot = runtime.notebook.bootstrap(
-            lakehouse_name=data["lakehouse"] if save else None,
-            lakehouse_workspace=data["destination"] if save else None,
-            lakehouse_schema=data["schema"] if save else None,
-        )
+
+
+def _start(data: dict, probe_only: bool) -> tuple[Optional[_Run], dict]:
+    cfg = _config(data)
     if probe_only:
-        return None, {"probe": _probe(runtime, boot, cfg, data["user_number"])}
+        return None, {"probe": _probe(cfg, data["user_number"])}
+    save = data["save"]
+    if save and not data["lakehouse"]:
+        raise ValueError("Choose a lakehouse for Delta results.")
+    if save and data["schema"] and any(c in data["schema"] for c in "/\\.:"):
+        raise ValueError("Enter a schema name, not a path.")
+    warnings = io.StringIO()
+    with redirect_stderr(warnings):
+        cfg.queries, visuals, source = _scenario(data)
+    lakehouse = None
+    if save:
+        from sempy_labs.semantic_model._load_test_persist import resolve_lakehouse
+
+        lakehouse = resolve_lakehouse(
+            data["lakehouse"], data["destination"] or None, data["schema"] or None
+        )
     try:
-        probe = _probe(runtime, boot, cfg, 1)
-    except (OSError, RuntimeError) as exc:
+        probe = _probe(cfg, 1)
+    except Exception as exc:
         probe = {"ok": False, "error": str(exc)}
-    return _Run(runtime, boot, cfg, visuals, data), {
+    return _Run(cfg, visuals, data, lakehouse), {
         "probe": probe,
         "source": source,
         "queries": len(cfg.queries),
         "visuals": sum(v is not None for v in visuals),
-        "identities": len(users),
+        "identities": len(cfg.users),
         "warning": warnings.getvalue().strip(),
     }
 
@@ -582,9 +423,7 @@ def _assets() -> tuple[str, str]:
         .with_suffix(".js")
         .read_text(encoding="utf-8")
         .replace("__HEADER__", header)
-        .replace(
-            "__CREDIT__", ui.render_attribution_html([("FabricDaxLoadTest", _UPSTREAM)])
-        )
+        .replace("__CREDIT__", ui.render_attribution_html([_CREDIT]))
         .replace("__ICONS__", json.dumps({key: ui.ICONS[key] for key in icons}))
     )
     return js, css
@@ -597,14 +436,19 @@ def load_test(
     dark_mode: bool = False,
 ) -> None:
     """
-    Opens an interactive DAX load tester in a Fabric PySpark notebook.
+    Opens an interactive DAX load tester in a Fabric notebook.
 
-    Uses the `FabricDaxLoadTest <https://github.com/dbrownems/FabricDaxLoadTest>`_
-    release wheel (installation instructions appear in the widget), .NET 8
-    and the notebook user's XMLA permissions. Choose a model, enter DAX or
-    import a Performance Analyzer JSON or trace JSONL file, and review the
-    load before starting. Keep the output open until the run finishes.
-    Results stay on the driver unless a log folder or lakehouse is selected.
+    Simulates concurrent report users against a semantic model's XMLA
+    endpoint with the notebook user's permissions (or a Service Principal set
+    with ``sempy_labs.service_principal_authentication``); nothing else needs
+    to be installed. Choose a model, enter DAX or import a Performance
+    Analyzer JSON or trace JSONL file, and review the load before starting.
+    Effective identities, roles and CustomData, read-only replicas, engine
+    tracing and Delta run history are supported. Keep the output open until
+    the run finishes. Results stay on the driver unless a log folder or
+    lakehouse is selected.
+
+    The load engine is based on `FabricDaxLoadTest <https://github.com/dbrownems/FabricDaxLoadTest>`_.
 
     Parameters
     ----------
@@ -662,7 +506,6 @@ def load_test(
             "dataset": str(ds_id),
             "workspaces": ui.list_picker_workspaces(str(ws_id), ws_name),
             "models": ui.list_picker_datasets(str(ws_id), str(ds_id), ds_name),
-            "install": "" if importlib.util.find_spec("fdlt_runtime") else _INSTALL,
         },
     )
     artifacts: dict[str, Path] = {}
@@ -674,11 +517,11 @@ def load_test(
                 active.stop()
             elif action != "poll":
                 raise ValueError("Stop the current test before starting another.")
-            result = active.poll()
+            metrics, result = active.poll()
             progress = {
-                "metrics": active.metrics,
+                "metrics": metrics,
                 "runId": active.run_id,
-                "stopping": active.stop_requested is not None,
+                "stopping": active.stopping,
             }
             if result is not None:
                 completed, active = active, None
@@ -720,11 +563,10 @@ def load_test(
             return {"lakehouses": ui.list_picker_lakehouses(data["destination"])}
         if action not in ("preview", "probe", "start"):
             raise ValueError("No active load test.")
-        runtime = importlib.import_module("fdlt_runtime")
         if action == "preview":
             warnings = io.StringIO()
             with redirect_stderr(warnings):
-                queries, visuals, source = _scenario(runtime, data)
+                queries, visuals, source = _scenario(data)
             return {
                 "source": source,
                 "count": len(queries),
@@ -732,7 +574,7 @@ def load_test(
                 "sample": queries[0][:3000],
                 "warning": warnings.getvalue().strip(),
             }
-        active, response = _start(runtime, data, action == "probe")
+        active, response = _start(data, action == "probe")
         return response
 
     def handle() -> None:

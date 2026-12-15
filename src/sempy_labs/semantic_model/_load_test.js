@@ -12,11 +12,6 @@ function render({ model, el }) {
         `<label>${label}<input type="number" name="${name}" value="${value}" min="${min}" step="1" required></label>`;
     const pathHint = "Enter a Resources filename, /lakehouse/default/Files/ path or abfss:// URL.";
     root.innerHTML = `__HEADER__
-        <div class="lt-install" hidden>
-            <b>Install the load engine first</b>
-            <div>Run this in a separate Fabric notebook cell, then reopen this tool.</div>
-            <code></code>
-        </div>
         <div class="lt-notice" role="alert" hidden></div>
         <section class="lt-monitor" hidden>
             <div class="lt-row">
@@ -214,10 +209,6 @@ function render({ model, el }) {
         send("lakehouses", { destination: pickers.destination.value });
     }
     button("reload").onclick = reload;
-    if (initial.install) {
-        $(".lt-install").hidden = false;
-        $(".lt-install code").textContent = initial.install;
-    }
     function notice(message = "") {
         $(".lt-notice").hidden = !message;
         $(".lt-notice").textContent = message;
@@ -280,9 +271,7 @@ function render({ model, el }) {
         $(".lt-caption").textContent = `${description} · ${duration}s total`;
         $(".lt-ramp").setAttribute("aria-label", description);
         $(".lt-summary").textContent = `${users} users × ${field("concurrent_queries_per_user").value} connections for ${duration}s. `
-            + "Uses live capacity. Only test models you’re authorized to load test."
-            + (duration > 3000 ? " Your notebook token may expire during this run." : "");
-        for (const action of ["start", "probe", "preview"]) button(action).disabled = !!initial.install;
+            + "Uses live capacity. Only test models you’re authorized to load test.";
     }
     form.oninput = e => {
         if (e.target.type === "number" && e.target.closest(".lt-columns")) field("preset").value = "custom";

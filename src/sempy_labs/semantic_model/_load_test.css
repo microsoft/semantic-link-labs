@@ -152,7 +152,7 @@
     background: var(--ui-accent);
     clip-path: polygon(0 100%, var(--ramp) 10%, 100% 10%, 100% 16%, var(--ramp) 16%, 0 106%);
 }
-.slls-load .lt-notice, .slls-load .lt-install {
+.slls-load .lt-notice {
     padding: 12px;
     margin: 10px 0;
     border-radius: 8px;
@@ -161,7 +161,6 @@
     white-space: pre-line;
     overflow-wrap: anywhere;
 }
-.slls-load .lt-install { background: var(--ui-accent-soft); color: var(--ui-text); white-space: normal; }
 .slls-load .lt-busy:not(:empty) { padding: 10px; text-align: center; color: var(--ui-accent); }
 .slls-load .lt-monitor { margin-top: 14px; }
 .slls-load progress { width: 100%; }

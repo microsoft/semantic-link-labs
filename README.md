@@ -201,11 +201,7 @@ An even better way to ensure the semantic-link-labs library is available in your
 ---
 ## DAX load testing
 
-In a Fabric PySpark notebook, install the [FabricDaxLoadTest](https://github.com/dbrownems/FabricDaxLoadTest) release wheel in its own cell. It bundles LoadGen and ADOMD.NET and requires the .NET 8 runtime. If GitHub downloads are blocked, install the same wheel from your Fabric environment instead.
-
-```python
-%pip install https://github.com/dbrownems/FabricDaxLoadTest/releases/download/v0.12.11/fdlt_runtime-0.12.11-py3-none-any.whl#sha256=9401354c49ec43756c846af97f88ea8effe0899b85a3ee1616e2bf066f4d7937
-```
+Simulate concurrent report users against a semantic model from a Fabric notebook. The load engine runs inside semantic-link-labs (it is based on [FabricDaxLoadTest](https://github.com/dbrownems/FabricDaxLoadTest)), so nothing else needs to be installed.
 
 ```python
 from sempy_labs.semantic_model import load_test
