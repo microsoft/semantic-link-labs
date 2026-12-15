@@ -11,7 +11,7 @@ import contextlib
 import json
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from sempy_labs.migration._purview_to_fabric._auth import (
     identity_from_claims,
@@ -87,6 +87,39 @@ def is_auth_failure(exc: BaseException) -> bool:
     if status is not None and status not in (400, 401):
         return False
     return bool(_AUTH_FAILURE.search(f"{type(exc).__name__}: {exc}"))
+
+
+# Pause before asking for a fresh token once a token was refused (seen in the demo:
+# a 3.5-minute run stopped on an expired notebook token; running again finished it).
+AUTH_RETRY_DELAY_SECONDS = 1.0
+
+
+def retry_on_expired_token(fn: Callable[[], Any], sleep=None) -> Any:
+    """Call ``fn``; when the sign-in is refused (an expired or revoked token, or HTTP
+    401) call it once more. Each call asks the credential for its token again (the
+    notebook credential, a service principal or the Purview sign-in), so the second
+    try uses a fresh one. A 401 is refused before anything is changed, so repeating a
+    write is safe. A second refusal is raised to the caller."""
+
+    try:
+        return fn()
+    except Exception as exc:
+        if not (is_auth_failure(exc) or http_status_of(exc) == 401):
+            raise
+    from sempy_labs.migration._purview_to_fabric._timings import note
+
+    note("auth.token_refreshed")
+    (sleep or time.sleep)(AUTH_RETRY_DELAY_SECONDS)
+    return fn()
+
+
+def _fresh_token_retry(send: Callable[..., Any]) -> Callable[..., Any]:
+    """``send`` repeated once with a fresh token when its token was refused."""
+
+    def sending(*args, **kwargs):
+        return retry_on_expired_token(lambda: send(*args, **kwargs))
+
+    return sending
 
 
 def classify_fabric_error(exc: BaseException, write: bool) -> FabricOperationError:
@@ -1015,7 +1048,7 @@ class SemanticLinkFabricAdapter(FabricAdapter):
     def _call(fn, write: bool = False):
         try:
             with quiet_output():
-                return fn()
+                return retry_on_expired_token(fn)
         except FabricOperationError:
             raise
         except Exception as exc:
@@ -1316,14 +1349,17 @@ class SemanticLinkFabricAdapter(FabricAdapter):
                     headers={"ConsistencyLevel": "eventual"},
                 ).json()
 
-            return send, "the service principal of service_principal_authentication"
+            return (
+                _fresh_token_retry(send),
+                "the service principal of service_principal_authentication",
+            )
         if self.graph_credential is not None:
 
             def send(method, request, body=None):
                 return self._graph_by_credential(request, method=method, body=body)
 
             kind = self.graph_credential_kind or "sign-in"
-            return send, f"the Purview {kind}"
+            return _fresh_token_retry(send), f"the Purview {kind}"
         return None, (
             "no Microsoft Graph token here: the notebook identity gets none; sign in "
             "to Purview with a device code or a service principal (with "
