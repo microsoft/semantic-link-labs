@@ -450,10 +450,11 @@ def _storage_targets(
                 **asset,
                 "_file_folder": True,
                 "_files": sorted(str(f.get("name") or "") for f in in_folder),
-                "_covers": [f["object_key"] for f in in_folder],
-                "_hashes": [
+                # Sorted: never in the order the inventory happens to be read.
+                "_covers": sorted(f["object_key"] for f in in_folder),
+                "_hashes": sorted(
                     f["payload_hash"] for f in in_folder if f.get("payload_hash")
-                ],
+                ),
                 # The folder also holds data with shortcuts of its own.
                 "_file_overlap": any(
                     k != key and k[: len(key)] == key for k in grouped

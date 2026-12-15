@@ -7887,6 +7887,7 @@ def _operation_rows(
         rows.append(
             {k: op.get(k) for k in _OP_FIELDS}
             | {
+                "approval_key": approval_key(op),
                 "approval": approval,
                 "scope": op_scope(op),
                 "assigned_actor": assignment["actor"],

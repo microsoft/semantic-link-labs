@@ -276,6 +276,13 @@ def approval_key(op: Dict[str, Any]) -> str:
     fingerprint. Saved revisions whose ``fingerprint`` also hashed organization
     still match by their content (``core_fingerprint``)."""
 
+    # Recomputed from the content with this build's normalization, so a revision
+    # saved by another session or build matches a fresh plan of the same change.
+    # A widget row (a subset of the operation) carries the key computed for it.
+    if op.get("approval_key"):
+        return op["approval_key"]
+    if op.get("core_fingerprint") and "destination" in op and "kind" in op:
+        return fingerprint(op)
     return op.get("core_fingerprint") or op["fingerprint"]
 
 
@@ -308,7 +315,12 @@ FINGERPRINT_FIELDS = (
 
 
 def fingerprint(op: Dict[str, Any]) -> str:
-    return contract.payload_hash({k: op.get(k) for k in FINGERPRINT_FIELDS})
+    content = {k: op.get(k) for k in FINGERPRINT_FIELDS}
+    # A set of source versions: the order the inventory was read in (it differs
+    # between stores and sessions) never changes what the change does.
+    if isinstance(content.get("source_hashes"), list):
+        content["source_hashes"] = sorted(content["source_hashes"])
+    return contract.payload_hash(content)
 
 
 _GENERATION = re.compile(r"^gen(\d+)\|(.+)$")

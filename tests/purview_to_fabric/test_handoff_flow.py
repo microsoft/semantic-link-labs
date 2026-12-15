@@ -876,6 +876,73 @@ def test_receiver_runs_handed_shortcuts_that_already_exist_where_the_owner_canno
     }
 
 
+def test_receiver_runs_file_folder_shortcuts_read_in_another_order(monkeypatch):
+    """Demo on e17acee2: Ren's run of Adi's handed CSV-folder shortcuts ended
+    "Changed since approval (source)". A folder's source is its files' versions,
+    listed in the order the inventory was read: the lakehouse store returned them in
+    another order to Ren than Adi had. The order never changes what is approved."""
+
+    from sempy_labs.migration._purview_to_fabric import _landing
+    from tests.purview_to_fabric.happy_path import SALES_SHORTCUTS, adi_cannot_write
+    from tests.purview_to_fabric.happy_path import controller
+    from tests.purview_to_fabric.test_handoff import _KeepsRows
+
+    owner = next(
+        cls
+        for cls in vars(_landing).values()
+        if isinstance(cls, type) and "_new_op" in vars(cls)
+    )
+    new_op = owner._new_op
+    fabric_box = {}
+
+    def folder_of_two(self, op_id, kind, title, **fields):
+        if kind == "create_shortcut" and fields.get("source_hashes"):
+            files = sorted(fields["source_hashes"] + ["f" * 64])
+            # Adi's session read the folder's files in one order, Ren's in another.
+            reverse = getattr(fabric_box.get("fabric"), "_actor", None) in (None, ADI)
+            fields["source_hashes"] = sorted(files, reverse=reverse)
+        return new_op(self, op_id, kind, title, **fields)
+
+    monkeypatch.setattr(owner, "_new_op", folder_of_two)
+    store = _KeepsRows()
+    adi, aw, fabric = adi_cannot_write()
+    fabric_box["fabric"] = fabric
+    adi.session.store.__class__ = type(store)
+    adi.session.store.kept = {}
+    picked = [f"shortcut|data_map:asset:{g}" for g in SALES_SHORTCUTS[:2]]
+    adi.session.refresh_fabric_reads()
+    adi.handle({"action": "plan"})
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": "Ren (ren@contoso.com)",
+            "selection": {"op_ids": picked},
+            "label": "2 selected changes",
+        }
+    )
+    assert aw.status["kind"] == "success", aw.status
+
+    ren, rw, _ = controller(
+        store=adi.session.store, fabric=fabric, actor=REN, plan=False
+    )
+    ren.handle({"action": "plan", "saved": True})
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert asked["ready"] == asked["total"] == 2, asked["changes"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    assert rw.status["kind"] == "success", rw.status
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    tasks = {t["task_id"]: t for t in ren.session.state.records("tasks")}
+    assert all(tasks[o]["status"] == "applied" for o in picked), {
+        o: tasks[o]["outcomes"][-1]["detail"] for o in picked
+    }
+
+
 def test_receiver_row_explains_a_prerequisite_outside_the_request():
     """A handed change whose prerequisite is neither applied nor in the request is
     not counted as ready (it would end blocked, "not run"): its row says why."""
