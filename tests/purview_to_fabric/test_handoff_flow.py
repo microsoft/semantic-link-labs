@@ -835,6 +835,11 @@ def test_receiver_runs_handed_shortcuts_that_already_exist_where_the_owner_canno
     assert {
         o["kind"] for o in adi.session.plan()["operations"] if o["op_id"] in picked
     } == {"create_shortcut"}
+    content = {
+        o["op_id"]: o["fingerprint"]
+        for o in adi.session.plan()["operations"]
+        if o["op_id"] in picked
+    }
     adi.handle(
         {
             "action": "ask",
@@ -845,6 +850,10 @@ def test_receiver_runs_handed_shortcuts_that_already_exist_where_the_owner_canno
         }
     )
     assert aw.status["kind"] == "success", aw.status
+    # The handoff assigns them to Ren; what they do, their fingerprint, is the same.
+    handed = {o["op_id"]: o for o in adi.session.plan()["operations"]}
+    assert all(handed[o]["assignment"] for o in picked)
+    assert {o: handed[o]["fingerprint"] for o in picked} == content
 
     ren, rw, _ = controller(
         store=adi.session.store, fabric=fabric, actor=REN, plan=False

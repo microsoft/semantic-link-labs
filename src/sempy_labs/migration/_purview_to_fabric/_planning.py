@@ -248,28 +248,45 @@ def _tag_key(name: str) -> str:
 
 
 def set_fingerprint(op: Dict[str, Any]) -> None:
-    """The approval fingerprint: the core fingerprint plus organization."""
+    """The approval fingerprint: what the change does (its content) only."""
 
     op["fingerprint"] = approval_fingerprint(op)
 
 
 def approval_fingerprint(op: Dict[str, Any], kind: Optional[str] = None) -> str:
     """The approval fingerprint of ``op`` (as :func:`set_fingerprint`), or of the same
-    change as ``kind`` (an approved create still covers finding it already there)."""
+    change as ``kind`` (an approved create still covers finding it already there).
 
-    core = fingerprint(dict(op, kind=kind)) if kind else op["core_fingerprint"]
-    organization = organization_of(op)
-    # Assignment, wave and priority changes need a fresh approval (AC-44.3,
-    # AC-52.5, AC-53.5) but never make applied work look superseded.
-    return (
-        contract.payload_hash({"core": core, "organization": organization})
-        if organization
-        else core
-    )
+    Only the change's content (source, destination, values): never who plans or
+    views it, their permissions, or its assignment, wave or priority, which an
+    approval covers separately (:func:`organization_fingerprint`)."""
+
+    if kind:
+        return fingerprint(dict(op, kind=kind))
+    return op.get("core_fingerprint") or fingerprint(op)
+
+
+def approval_key(op: Dict[str, Any]) -> str:
+    """What an approval of ``op`` records and is checked against: its content
+    fingerprint. Saved revisions whose ``fingerprint`` also hashed organization
+    still match by their content (``core_fingerprint``)."""
+
+    return op.get("core_fingerprint") or op["fingerprint"]
+
+
+def organization_fingerprint(op: Dict[str, Any]) -> Optional[str]:
+    """The assignment, wave and priority an approval also covers, apart from the
+    change's content: changing them needs a fresh approval (AC-44.3, AC-52.5,
+    AC-53.5) but never changes the change's fingerprint. None when none is set."""
+
+    organization = contract.key_tenant_ids(organization_of(op))
+    return contract.payload_hash(organization) if organization else None
 
 
 def plan_fingerprint(ops: List[Dict[str, Any]]) -> str:
-    return contract.payload_hash([op["fingerprint"] for op in ops if op["included"]])
+    return contract.payload_hash(
+        [contract.revision_fingerprint(op) for op in ops if op["included"]]
+    )
 
 
 FINGERPRINT_FIELDS = (
@@ -302,13 +319,7 @@ def assignee_subject(name: str) -> str:
 def organization_of(op: Dict[str, Any]) -> Dict[str, Any]:
     """The organizational facts an approval also covers (empty when none are set)."""
 
-    organization = {
-        # A tenant ID counts as its key, so re-keyed state voids no approval.
-        "assignment": contract.key_tenant_ids(op.get("assignment")),
-        "wave": op.get("wave"),
-        "priority": (op.get("priority") or {}).get("level"),
-    }
-    return {k: v for k, v in organization.items() if v}
+    return contract.organization_of(op)
 
 
 def generation_id(base: str, generation: int) -> str:

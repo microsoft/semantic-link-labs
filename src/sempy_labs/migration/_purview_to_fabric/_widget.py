@@ -67,6 +67,7 @@ from sempy_labs.migration._purview_to_fabric._planning import (
     DONE,
     NOOP,
     open_decisions,
+    approval_key,
     ready_to_approve,
 )
 from sempy_labs.migration._purview_to_fabric._redaction import (
@@ -7823,9 +7824,9 @@ def _approval_state(
     this exact operation, which must be renewed; AC-46.5) or ``stale``."""
 
     if op["op_id"] in approved_now:
-        return "approved" if approved_now[op["op_id"]] == op["fingerprint"] else "stale"
+        return "approved" if approved_now[op["op_id"]] == approval_key(op) else "stale"
     if op["op_id"] in approved:
-        return "earlier" if approved[op["op_id"]] == op["fingerprint"] else "stale"
+        return "earlier" if approved[op["op_id"]] == approval_key(op) else "stale"
     return None
 
 

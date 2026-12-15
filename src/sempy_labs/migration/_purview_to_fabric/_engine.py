@@ -72,9 +72,11 @@ from sempy_labs.migration._purview_to_fabric._planning import (
     READY,
     Decisions,
     Planner,
+    approval_key,
     assignee_subject,
     canonical_assets,
     latest_applied,
+    organization_fingerprint,
     ready_to_approve,
     split_generation,
 )
@@ -1764,8 +1766,7 @@ class MigrationSession:
         plan["deferred"] = latest.get("deferred") or []
         plan["matches"] = []
         plan["tasks"] = {t["task_id"]: t for t in state.records("tasks")}
-        plan["approved"] = self.approved_operations()
-        plan["approved_now"] = self.approved_operations(current_session=True)
+        plan["approved"], plan["approved_now"] = self._approvals_for(plan)
         plan["source_freshness"] = self.source_freshness(snapshot)
         if hold:
             self._held_plan = (
@@ -1824,7 +1825,7 @@ class MigrationSession:
                 else:
                     approvals[key] = fingerprint
         pending = {
-            (op["op_id"], op["fingerprint"])
+            (op["op_id"], approval_key(op))
             for op in previous
             if (self.state.get("tasks", op["op_id"]) or {}).get("status")
             != contract.APPLIED
@@ -2426,10 +2427,7 @@ class MigrationSession:
             ) == plan.get("plan_id"):
                 with phase("plan.after_run_reused"):
                     plan["tasks"] = {t["task_id"]: t for t in state.records("tasks")}
-                    plan["approved"] = self.approved_operations()
-                    plan["approved_now"] = self.approved_operations(
-                        current_session=True
-                    )
+                    plan["approved"], plan["approved_now"] = self._approvals_for(plan)
                     plan["source_freshness"] = self.source_freshness(snapshot)
                     self._held_plan = (
                         plan,
@@ -2551,8 +2549,7 @@ class MigrationSession:
         plan["deferred"] = built["deferred"]
         plan["matches"] = matches
         plan["tasks"] = {t["task_id"]: t for t in state.records("tasks")}
-        plan["approved"] = self.approved_operations()
-        plan["approved_now"] = self.approved_operations(current_session=True)
+        plan["approved"], plan["approved_now"] = self._approvals_for(plan)
         plan["source_freshness"] = self.source_freshness(snapshot)
         self._held_plan = (
             plan,
@@ -3467,8 +3464,7 @@ class MigrationSession:
         ):
             return None
         plan = dict(plan)
-        plan["approved"] = self.approved_operations()
-        plan["approved_now"] = self.approved_operations(current_session=True)
+        plan["approved"], plan["approved_now"] = self._approvals_for(plan)
         return plan
 
     def source_freshness(
@@ -4441,7 +4437,37 @@ class MigrationSession:
                     "fingerprint": fp,
                     "approval_id": approval["approval_id"],
                 }
+                if "organizations" in approval:
+                    result[op_id]["organization"] = approval["organizations"].get(op_id)
         return result
+
+    def _approvals_for(
+        self, plan: Dict[str, Any]
+    ) -> Tuple[Dict[str, str], Dict[str, str]]:
+        """``(approved, approved_now)`` for ``plan``: as :meth:`approved_operations`,
+        but an approval whose operation was reassigned, moved to another wave or
+        re-prioritized since (AC-44.3, AC-52.5, AC-53.5) is shown stale. Its
+        fingerprint, what the change does, is unchanged."""
+
+        ops = {op["op_id"]: op for op in plan.get("operations") or []}
+
+        def shown(current_session: bool) -> Dict[str, str]:
+            result = {}
+            for op_id, entry in self._approvals(current_session).items():
+                op = ops.get(op_id)
+                stale = (
+                    op is not None
+                    and "organization" in entry
+                    and entry["organization"] != organization_fingerprint(op)
+                )
+                result[op_id] = (
+                    "reorganized:" + entry["fingerprint"]
+                    if stale
+                    else entry["fingerprint"]
+                )
+            return result
+
+        return shown(False), shown(True)
 
     def approved_operations(self, current_session: bool = False) -> Dict[str, str]:
         """``{op_id: fingerprint}`` approved by the current actor (latest approval wins).
@@ -4509,8 +4535,8 @@ class MigrationSession:
         if fingerprints is not None:
             wanted = set(fingerprints) if wanted is None else wanted & set(fingerprints)
         decisions = Decisions(state)
-        selected = {
-            op["op_id"]: op["fingerprint"]
+        chosen = [
+            op
             for op in plan["operations"]
             if ready_to_approve(op, decisions)
             and (wanted is None or op["op_id"] in wanted)
@@ -4518,6 +4544,13 @@ class MigrationSession:
                 fingerprints is None
                 or fingerprints.get(op["op_id"]) == op["fingerprint"]
             )
+        ]
+        # Content only (never who planned or views it); organization apart.
+        selected = {op["op_id"]: approval_key(op) for op in chosen}
+        organizations = {
+            op["op_id"]: organization_fingerprint(op)
+            for op in chosen
+            if organization_fingerprint(op)
         }
         if op_ids is not None and fingerprints is None:
             refused = sorted(set(op_ids) - set(selected))
@@ -4527,7 +4560,11 @@ class MigrationSession:
                     + ", ".join(refused)
                 )
         record = contract.make_approval(
-            state.migration["migration_id"], plan, selected, self._actor_name()
+            state.migration["migration_id"],
+            plan,
+            selected,
+            self._actor_name(),
+            organizations=organizations,
         )
         record["session_id"] = self.session_id
         approval = state.put("approvals", record)
@@ -4665,6 +4702,11 @@ class MigrationSession:
             self.label_calls,
             plan_revision=plan_revision,
             approval_ids={k: v["approval_id"] for k, v in approvals.items()},
+            approved_organizations={
+                k: v["organization"]
+                for k, v in approvals.items()
+                if "organization" in v
+            },
         )
         try:
             summary = executor.run(

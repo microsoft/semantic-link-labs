@@ -17,6 +17,7 @@ from sempy_labs.migration._purview_to_fabric._planning import (
     NOOP,
     PRIORITY_LEVELS,
     READY,
+    approval_key,
 )
 
 TENANT_SCOPE = "tenant"
@@ -405,9 +406,7 @@ def wave_summaries(
                 "status": _wave_status(rows),
                 "ready": len(ready),
                 "approved_now": sum(
-                    1
-                    for op in ops
-                    if approved_now.get(op["op_id"]) == op["fingerprint"]
+                    1 for op in ops if approved_now.get(op["op_id"]) == approval_key(op)
                 ),
                 "done": sum(1 for row in rows if row["status"] in (DONE, NOOP)),
                 "blocked": sum(

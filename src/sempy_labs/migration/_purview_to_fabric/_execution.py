@@ -36,7 +36,9 @@ from sempy_labs.migration._purview_to_fabric._planning import (
     NOOP,
     READY,
     Decisions,
+    approval_key,
     latest_applied,
+    organization_fingerprint,
     ready_to_approve,
     split_generation,
     topological,
@@ -108,6 +110,7 @@ class Executor:
         clock: Callable[[], float] = time.time,
         plan_revision: Optional[int] = None,
         approval_ids: Optional[Dict[str, str]] = None,
+        approved_organizations: Optional[Dict[str, Optional[str]]] = None,
     ):
         self.state = state
         self.store = store
@@ -121,6 +124,8 @@ class Executor:
         self.clock = clock
         self.plan_revision = plan_revision
         self.approval_ids = dict(approval_ids or {})
+        # Assignment, wave and priority each approval covered, apart from content.
+        self.approved_organizations = dict(approved_organizations or {})
         self.migration_id = state.migration["migration_id"]
         self.ops: Dict[str, Dict[str, Any]] = {}
 
@@ -959,7 +964,6 @@ class Executor:
             )
             from sempy_labs.migration._purview_to_fabric._planning import (
                 FINGERPRINT_FIELDS,
-                organization_of,
             )
 
             plan_id = next(
@@ -986,10 +990,6 @@ class Executor:
             for k in FINGERPRINT_FIELDS
             if contract.canonical_json(row.get(k)) != contract.canonical_json(op.get(k))
         ]
-        if contract.canonical_json(
-            contract.key_tenant_ids(organization_of(row))
-        ) != contract.canonical_json(contract.key_tenant_ids(organization_of(op))):
-            changed.append("assignment, wave or priority")
         _log.warning(
             "Changed since approval: %s differs for %s",
             ",".join(changed) or "nothing comparable",
@@ -1023,13 +1023,14 @@ class Executor:
             )
             summary["verified"].append(op_id)
             return "done"
-        if approved[op_id] != op["fingerprint"] and _reuse_of_approved_create(
+        approved_key = approval_key(op)
+        if approved[op_id] != approved_key and _reuse_of_approved_create(
             op, approved[op_id]
         ):
             # Planned as a create (whoever planned it could not see it), found already
             # in place now: the approved end state, so it is recorded, not written.
             pass
-        elif approved[op_id] != op["fingerprint"]:
+        elif approved[op_id] != approved_key:
             # A change that is now blocked says why (e.g. a connection this identity
             # cannot use), not only that it no longer matches its approval.
             blockers = (
@@ -1042,6 +1043,19 @@ class Executor:
                 + "Changed since approval ("
                 + self._what_changed(op, approved[op_id])
                 + "); review and approve again.",
+            )
+            summary["blocked"].append(op_id)
+            return "done"
+        if op_id in self.approved_organizations and self.approved_organizations[
+            op_id
+        ] != organization_fingerprint(op):
+            # Reassigned, moved to another wave or re-prioritized after approval
+            # (AC-44.3, AC-52.5, AC-53.5); what the change does is the same.
+            self.record(
+                op,
+                contract.BLOCKED,
+                "Its assignment, wave or priority changed since approval; review and "
+                "approve again.",
             )
             summary["blocked"].append(op_id)
             return "done"

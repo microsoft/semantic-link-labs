@@ -561,6 +561,33 @@ def make_plan(
     }
 
 
+def organization_of(op: Dict[str, Any]) -> Dict[str, Any]:
+    """The organizational facts of an operation: its assignment, wave and priority
+    (empty when none are set)."""
+
+    organization = {
+        # A tenant ID counts as its key, so re-keyed state voids no approval.
+        "assignment": key_tenant_ids(op.get("assignment")),
+        "wave": op.get("wave"),
+        "priority": (op.get("priority") or {}).get("level"),
+    }
+    return {k: v for k, v in organization.items() if v}
+
+
+def revision_fingerprint(op: Dict[str, Any]) -> str:
+    """What tells one plan revision's operation from another's: its content and its
+    organization (a reassignment is a new revision). Not what an approval is checked
+    against: that is the content alone (see ``_planning.approval_key``)."""
+
+    core = op.get("core_fingerprint") or op["fingerprint"]
+    organization = organization_of(op)
+    return (
+        payload_hash({"core": core, "organization": organization})
+        if organization
+        else core
+    )
+
+
 def plan_signature(operations: List[Dict[str, Any]]) -> str:
     """What tells two plans apart for people: identity, fingerprint, status,
     inclusion, blockers, warnings and choice of every operation, in order."""
@@ -569,7 +596,7 @@ def plan_signature(operations: List[Dict[str, Any]]) -> str:
         [
             (
                 op["op_id"],
-                op["fingerprint"],
+                revision_fingerprint(op),
                 op["status"],
                 op["included"],
                 op["blockers"],
@@ -658,11 +685,17 @@ def make_approval(
     plan: Dict[str, Any],
     operation_fingerprints: Dict[str, str],
     actor: Optional[str],
+    organizations: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """An actor's explicit approval of a subset of one plan revision (FR-11)."""
+    """An actor's explicit approval of a subset of one plan revision (FR-11).
+
+    ``organizations`` are the approved operations' assignment, wave and priority
+    (apart from their content fingerprints)."""
 
     approval_id = new_id()
+    extra = {"organizations": dict(organizations)} if organizations is not None else {}
     return {
+        **extra,
         "record_id": approval_id,
         "approval_id": approval_id,
         "migration_id": migration_id,

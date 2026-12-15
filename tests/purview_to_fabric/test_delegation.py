@@ -78,16 +78,19 @@ def test_an_assigned_task_with_an_unmet_prerequisite_is_not_shown_ready():
 
 def test_reassignment_keeps_history_and_makes_the_approval_stale():
     adi, _, fabric, _ = _adi()
+    approved = _ops(adi)[SALES]["fingerprint"]
     adi.approve([SALES])
     adi.assign([SALES], actor=REN)
     adi.assign([SALES], actor=ADI)
     op = _ops(adi)[SALES]
     assert op["assignment"] == {"actor": ADI, "scope": None}
+    # The fingerprint is what the change does; the approval is stale apart from it.
+    assert op["fingerprint"] == approved
     assert adi.plan()["approved_now"][SALES] != op["fingerprint"]
     adi.execute()
     assert _writes(fabric, "create_domain") == []
     assert (
-        "Changed since approval"
+        "assignment, wave or priority changed since approval"
         in adi.state.get("tasks", SALES)["outcomes"][-1]["detail"]
     )
     adi.assign([SALES])
