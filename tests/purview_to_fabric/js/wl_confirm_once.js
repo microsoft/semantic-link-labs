@@ -35,7 +35,7 @@ const live = require("./live.js");
     const tab = Number((/Open decisions\s*(\d+)/.exec(text('[data-dtab="worklist"]')) || [])[1]);
     out(!!pos && Number(pos[2]) === tab && pos[4] === "1", `the position counts what is open now, as the tab does: ${text(".p2f-qcount")} / tab ${tab}`);
     const toast = toasts[0];
-    out(!!toast && /^Applied to 1 change$/.test(toast.children[1].textContent), "one change uses the singular");
+    out(!!toast && toast.textContent.includes("Applied to 1 change · Undo"), "one change uses the singular");
     for (const question of [/Who should certify/, /Use the existing Fabric domain/]) {
       const row = $$("[data-wl-pick]").find((b) => question.test(b.textContent));
       out(!!row, `another group decision: ${question}`);
@@ -48,7 +48,7 @@ const live = require("./live.js");
       await click(next);
     }
     const combined = $$(".ui-toast").filter((x) => /Applied to/.test(x.textContent));
-    out(combined.length === 1 && combined[0] === toast && toast.children[1].textContent === "Applied to 3 changes", "three changes update the original toast");
+    out(combined.length === 1 && combined[0] === toast && toast.textContent.includes("Applied to 3 changes · Undo"), "three changes update the original toast");
     const answers = t.sent.filter((m) => m.action === "bulk" && m.op === "set");
     if (combined.length) await click(combined[0].querySelector(".ui-toast-undo"));
     const undos = t.sent.filter((m) => m.action === "bulk" && m.op === "unset");

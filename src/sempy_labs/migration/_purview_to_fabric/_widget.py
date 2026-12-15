@@ -2616,7 +2616,7 @@ function render({ model, el }) {
     let undoSeq = 0;
     function bulkPayload(op, selection, extra = {}) { return Object.assign({ op, selection, undo_key: `u${Date.now().toString(36)}${++undoSeq}` }, extra); }
     function toastApplied(count, undo) {
-        const text = (n) => `Applied to ${num(n)} change${n === 1 ? "" : "s"}`;
+        const text = (n) => `Applied to ${num(n)} change${n === 1 ? "" : "s"} \u00b7 `;
         const active = s.appliedToast;
         if (active && active.el.updateMessage(text(active.count + count))) {
             active.count += count;
