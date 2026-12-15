@@ -2488,7 +2488,8 @@ TASK_KINDS = {True: "guided", "guided": "guided", "connection": "connection"}
 # Where each operation stands for the policy strip. ``left`` operations are counted as
 # decisions (the Worklist cards they share), ``review`` are ready operations a rule asks
 # you to look at before approving, ``guided`` are tasks done by hand (Run > Guided
-# work), ``waiting`` wait for other work, ``blocked`` for someone who can write there.
+# work), ``waiting`` wait for other work, ``write`` needs a workspace writer, and
+# ``blocked`` has another blocker.
 BUCKETS = (
     "settled",
     "approve",
@@ -2498,6 +2499,7 @@ BUCKETS = (
     "guided",
     "waiting",
     "blocked",
+    "write",
     "left",
     "done",
 )
@@ -2564,6 +2566,12 @@ def _bucket(
         return "hidden"
     if review == "deferred" or status == "deferred":
         return "deferred"
+    if (
+        not resolved
+        and not asked
+        and (op.get("run_blocked") or {}).get("need") == "run"
+    ):
+        return "write"
     if settled:
         return "settled"
     if note.get("outcome") == "ask" and not note.get("exception"):

@@ -1753,12 +1753,12 @@ function render({ model, el }) {
         sync: `__I_SYNC__`, users: `__I_USERS__`, home: `__I_HOME__`, sliders: `__I_SLIDERS__`, listTree: `__I_LIST_TREE__`,
         tick: `__I_TICK__`, guided: `__I_GUIDED__`, later: `__I_LATER__`, minus: `__I_MINUS__`, verify: `__I_VERIFY__`,
     };
-    // The five outcomes (sempy_labs.migration._purview_to_fabric._outcomes, the one mapping).
+    // Display outcomes from sempy_labs.migration._purview_to_fabric._outcomes.
     const OUTCOMES = __P2F_OUTCOMES__;
     const OUTCOME_NOTES = __P2F_OUTCOME_NOTES__;
-    const OUTCOME_ICON = { automatic: I.tick, needs: I.info, manual: I.guided, later: I.later, skipped: I.minus };
-    const fiveOf = (counts) => OUTCOMES.map((o) => { const parts = {}; o.buckets.forEach((b) => { parts[b] = Number((counts || {})[b] || 0); }); return Object.assign({}, o, { parts, count: Object.values(parts).reduce((a, b) => a + b, 0) }); });
-    const outcomeChip = (key, text) => { const o = OUTCOMES.find((x) => x.key === key) || {}; return `<span class="ui-chip p2f-ochip" data-tone="${esc(o.tone || key)}">${OUTCOME_ICON[key] || ""}${esc(text || o.label || key)}</span>`; };
+    const OUTCOME_ICON = { automatic: I.tick, needs: I.info, write: I.users, blocked: I.alert, manual: I.guided, later: I.later, skipped: I.minus };
+    const outcomeCounts = (counts) => OUTCOMES.map((o) => { const parts = {}; o.buckets.forEach((b) => { parts[b] = Number((counts || {})[b] || 0); }); return Object.assign({}, o, { parts, count: Object.values(parts).reduce((a, b) => a + b, 0) }); });
+    const outcomeChip = (key, text) => { const o = OUTCOMES.find((x) => x.key === key) || {}; return `<span class="ui-chip p2f-ochip" data-tone="${esc(o.tone || key)}"${key === "write" ? ` title="${esc(o.text)}"` : ""}>${OUTCOME_ICON[key] || ""}${esc(text || o.label || key)}</span>`; };
     // Catalog icons (sempy_labs._ui_components.ICONS): what becomes what, and where.
     const G = __GLANCE_ICONS__;
     const gi = (k) => G[k] || G.database;
@@ -2453,13 +2453,13 @@ function render({ model, el }) {
         const rows = (u.items || []).map(x => `<li><b>${esc(x.title)}</b>: ${esc(x.change || "Updated")} \u00b7 ${esc(label(x.before))} \u2192 ${esc(label(x.after))}</li>`).join("");
         return `<div class="slls-p2f-card" data-testid="automatic-plan-update" role="status"><h3>Plan updated to your current policy and inputs</h3><p>${esc(num(u.changed))} changes updated \u00b7 revision ${esc(u.from_revision)} \u2192 ${esc(u.revision)}. Nothing was written to Fabric.</p><details class="p2f-more"><summary>See what changed</summary><p>${esc(num(u.before))} \u2192 ${esc(num(u.after))} planned changes. Saved inputs or policy decisions no longer matched. Approvals were not changed.</p><ul>${rows}</ul>${u.changed > (u.items || []).length ? `<p>Showing the first ${esc(num((u.items || []).length))} changes. Review the current plan for all changes.</p>` : ""}<button class="slls-p2f-link" data-step="plan">Review plan</button></details></div>`;
     }
-    // The five outcomes of every change: from the policy's buckets when the plan is
+    // The outcomes of every change: from the policy's buckets when the plan is
     // loaded, else from the saved plan's queues (questions are then not counted apart).
     function outcomeData(h) {
         const pc = (pol().counts && Object.keys(pol().counts).length) ? pol().counts : null;
-        if (pc) { const five = fiveShown(pc); return { five, questions: wlData().problem ? (wlData().left || null) : decLeft(pc), changes: needsChangesShown(), exact: true }; }
+        if (pc) return { five: outcomeCounts(pc), questions: wlData().problem ? (wlData().left || null) : decLeft(pc), changes: needsChangesShown(), exact: true };
         const q = h.queues || {};
-        return { five: fiveOf({ approve: q.ready, done: q.done != null ? q.done : h.applied, left: q.needs, blocked: q.blocked, hidden: q.hidden }), questions: wlData().left || null, changes: needsChangesShown(), exact: false };
+        return { five: outcomeCounts({ approve: q.ready, done: q.done != null ? q.done : h.applied, left: q.needs, blocked: (q.blocked || 0) - (h.write || 0), write: h.write, hidden: q.hidden }), questions: wlData().left || null, changes: needsChangesShown(), exact: false };
     }
     function outcomeCard(h) {
         const od = outcomeData(h);
@@ -2468,6 +2468,7 @@ function render({ model, el }) {
         const parts = od.five.map((o) => ({ n: o.count, tone: o.tone, label: o.label }));
         const sub = (o) => {
             if (o.key === "needs") return od.questions != null ? `decision${od.questions === 1 ? "" : "s"} to make \u00b7 ${esc(num(o.count))} change${o.count === 1 ? "" : "s"}` : `${esc(num(o.count))} changes`;
+            if (o.key === "write") return "Hand off to a workspace writer";
             if (o.key === "manual" && mc.tasks && o.count) return `task${mc.tasks === 1 ? "" : "s"} \u00b7 ${esc(num(o.count))} change${o.count === 1 ? "" : "s"}`;
             // Automatic leads with Run's own number, so the two never disagree.
             const st = stats();
@@ -2475,9 +2476,9 @@ function render({ model, el }) {
             const notes = runReady.concat(Object.entries(o.parts).filter(([b, n]) => n && OUTCOME_NOTES[b] && n !== o.count && !(runReady.length && (b === "approve" || b === "review"))).map(([b, n]) => `${num(n)} ${OUTCOME_NOTES[b]}`));
             return esc(notes.slice(0, 2).join(" \u00b7 ") || `${num(o.count)} change${o.count === 1 ? "" : "s"}`);
         };
-        const go = { automatic: "run", needs: "questions", manual: "run", later: "plan", skipped: "plan" };
+        const go = { automatic: "run", needs: "questions", write: "run", blocked: "run", manual: "run", later: "plan", skipped: "plan" };
         const lead = (o) => o.key === "needs" && od.questions != null ? od.questions : o.key === "manual" && mc.tasks && o.count ? mc.tasks : o.count;
-        const labels = od.five.map((o) => `<button type="button" class="p2f-olabel" data-step="${go[o.key]}" data-testid="outcome-${o.key}" title="${esc(OUTCOMES.find((x) => x.key === o.key).text)}">${outcomeChip(o.key)}<strong>${esc(num(lead(o)))}</strong><small>${sub(o)}</small></button>`).join("");
+        const labels = od.five.filter((o) => o.count || !["write", "blocked"].includes(o.key)).map((o) => `<button type="button" class="p2f-olabel" data-step="${go[o.key]}" data-testid="outcome-${o.key}" title="${esc(o.text)}">${outcomeChip(o.key)}<strong>${esc(num(lead(o)))}</strong><small>${sub(o)}</small></button>`).join("");
         return `<div class="slls-p2f-card p2f-outcomes" data-testid="overview-outcomes"><div class="p2f-card-row"><h3>Outcomes</h3><span class="slls-p2f-muted">${esc(num(total))} changes</span></div>${K.svg.stack(parts, { h: 12, label: "Changes by outcome" })}<div class="p2f-olabels">${labels}</div></div>`;
     }
     // Where the migration stands, one line per step with its status and a link.
@@ -3045,7 +3046,7 @@ function render({ model, el }) {
         // Distinct changes: questions can share them, so their counts do not add up.
         const changes = needsChangesShown();
         // Progress in the same unit as everywhere else: changes with an outcome.
-        const pcAll = pol().counts && Object.keys(pol().counts).length ? fiveShown(pol().counts) : null;
+        const pcAll = pol().counts && Object.keys(pol().counts).length ? outcomeCounts(pol().counts) : null;
         const items = pcAll ? pcAll.reduce((a, o) => a + o.count, 0) : Math.max(w.items || 0, (model.get("home") || {}).operations || 0);
         const resolved = changes ? Math.max(0, items - changes) : pcAll ? items : (w.items_resolved || 0);
         const pct = Math.min(changes || left || w.problem ? 99 : 100, items ? Math.round(100 * resolved / items) : (left || w.problem ? 0 : 100));
@@ -3239,9 +3240,6 @@ function render({ model, el }) {
         if (current) return w.left || 0;
         return c.decisions != null ? c.decisions : (c.left || 0);
     }
-    // The five outcomes as every page shows them. With a current Worklist, Needs you
-    // counts the distinct changes its questions cover (the Questions page's number);
-    // undecided changes no question covers (under a Later or Manual card) wait as Later.
     // Manual work in one unit everywhere: tasks (one per source to set up by hand) and
     // the changes they hold.
     function manualCount() {
@@ -3255,33 +3253,15 @@ function render({ model, el }) {
     // outcome bar's Needs you. Without policy counts, the saved plan's queues.
     function needsChangesShown() {
         const pc = pol().counts && Object.keys(pol().counts).length ? pol().counts : null;
-        if (pc) return (fiveShown(pc).find((o) => o.key === "needs") || {}).count || 0;
+        if (pc) return Number(pc.left || 0);
         const q = (model.get("home") || {}).queues || {};
         if (q.needs != null) return q.needs;
         const w = wlData();
         return Math.max(w.changes || 0, w.pending_changes || 0);
     }
-    function fiveShown(c) {
-        const five = fiveOf(c);
-        const w = decideView().worklist;
-        const sim = s.polDirty && c === polCounts() && pol().sim;
-        if (!w || w.changes == null || !w.rows || decideView().stale) return five;
-        const needs = five.find((o) => o.key === "needs"), later = five.find((o) => o.key === "later");
-        // A simulated draft is shifted by the saved policy's offset, so an edit that moves
-        // nothing shows the same numbers as the saved bar.
-        const savedNeeds = sim ? (fiveOf(pol().counts || {}).find((o) => o.key === "needs") || { count: 0 }).count : needs.count;
-        const extra = Math.min(savedNeeds - w.changes, needs.count);
-        if (sim && extra > 0) { needs.count -= extra; later.count += extra; later.parts = Object.assign({}, later.parts, { uncovered: extra }); return five; }
-        if (extra <= 0) return five;
-        needs.count = w.changes;
-        needs.parts = { left: w.changes };
-        later.count += extra;
-        later.parts = Object.assign({}, later.parts, { uncovered: extra });
-        return five;
-    }
     function polLeftLead(c) {
         const dec = decLeft(c);
-        const ch = fiveShown(c).find((o) => o.key === "needs").count;
+        const ch = Number(c.left || 0);
         return `<span class="pol-lead" data-testid="policy-decisions-left">${outcomeChip("needs")}<span><b>${esc(num(dec))}</b> open decision${dec === 1 ? "" : "s"}${ch ? ` <span class="slls-p2f-muted">(${esc(num(ch))} change${ch === 1 ? "" : "s"})</span>` : ""}</span></span>`;
     }
     // What the deferred or hidden count holds, by rule or reason (opened from the strip).
@@ -3327,7 +3307,7 @@ function render({ model, el }) {
         if (!Object.keys(c).length && !plan().plan_id) return `<div class="pol-strip" data-testid="policy-strip" role="status">Counting changes for each rule\u2026</div>`;
         const err = s.polDirty && p.sim && p.sim.error ? `<div class="slls-p2f-note bad">${p.sim.error.map(esc).join("<br>")}</div>` : "";
         const open = { later: "deferred", skipped: "hidden" };
-        const items = fiveShown(c).filter((o) => o.key !== "needs").map((o) => {
+        const items = outcomeCounts(c).filter((o) => o.key !== "needs" && (o.count || !["write", "blocked"].includes(o.key))).map((o) => {
             const notes = Object.entries(o.parts).filter(([b, n]) => n && OUTCOME_NOTES[b]).map(([b, n]) => `${num(n)} ${OUTCOME_NOTES[b]}`).join(", ");
             const inner = `${outcomeChip(o.key)}<b>${esc(num(o.count))}</b>`;
             const k = open[o.key];
@@ -3485,11 +3465,11 @@ function render({ model, el }) {
         const p = pol();
         const c = polCounts();
         const dirty = s.polDirty;
-        const five = fiveShown(c);
+        const five = outcomeCounts(c);
         const stack = K.svg.stack(five.map((o) => ({ n: o.count, tone: o.tone, label: o.label })), { h: 8, label: "Changes by outcome" });
         let delta = "";
         if (dirty && p.sim && p.sim.counts) {
-            const was = fiveShown(p.counts || {});
+            const was = outcomeCounts(p.counts || {});
             const before = decLeft(p.counts || {});
             const after = p.sim.counts.decisions != null ? p.sim.counts.decisions : before;
             const qd = after - before;
@@ -4617,11 +4597,10 @@ function render({ model, el }) {
         const p = v.params || {};
         const f = v.facets || {};
         const fo = f.outcome || {};
-        const qn = wlData().left || 0;
         const chip = (k, text, n, title) => `<button class="p2f-fchip ${(p.outcome || "") === k ? "on" : ""}" aria-pressed="${(p.outcome || "") === k}" data-obj-outcome="${esc(k)}" ${title ? `title="${esc(title)}"` : ""}>${k ? `<span class="p2f-odot" data-tone="${esc((OUTCOMES.find((o) => o.key === k) || {}).tone || k)}" aria-hidden="true"></span>` : ""}<span>${esc(text)}</span>${n != null ? `<b>${esc(n)}</b>` : ""}</button>`;
         const total = Object.values(fo).reduce((a, n) => a + n, 0);
         const unit = p.mode === "changes" ? "changes" : "Purview objects";
-        const outs = chip("", "All", num(total)) + OUTCOMES.filter((o) => fo[o.key] || p.outcome === o.key).map((o) => o.key === "needs" ? chip("needs", "Needs you", `${num(qn)} decision${qn === 1 ? "" : "s"} to make`, `${num(fo.needs || 0)} ${unit} wait on these decisions`) : chip(o.key, o.label, num(fo[o.key] || 0))).join("");
+        const outs = chip("", "All", num(total)) + OUTCOMES.filter((o) => fo[o.key] || p.outcome === o.key).map((o) => chip(o.key, o.label, num(fo[o.key] || 0), `${num(fo[o.key] || 0)} ${unit}. ${o.text}`)).join("");
         const sel = (attr, aria, opts, cur) => `<select class="slls-p2f-input p2f-fsel" ${attr} aria-label="${esc(aria)}">${opts.map(([a, b]) => option(a, b, cur || "")).join("")}</select>`;
         const BY = { rules: "Rule…", you: "You", recommendation: "Recommendation", nobody: "Nobody yet" };
         const by = sel("data-obj-by", "Decided by", [["", "Decided by: anyone"], ...Object.keys(BY).map((k) => [k, `${BY[k]} (${num((f.by || {})[k] || 0)})`])], p.by);
@@ -4692,7 +4671,7 @@ function render({ model, el }) {
         });
         return `<div class="gl-olist" role="list" aria-label="${ch ? "Changes" : "Purview objects"}"><div class="gl-ohead" aria-hidden="true"><span>${ch ? "From Purview" : "Purview object"}</span><span></span><span>In Fabric</span><span>${ch ? "Change" : "Its curation"}</span><span>Outcome</span><span>Confidence</span></div>${rows.join("") || `<div class="p2f-oempty">${K.empty("search", ch ? "No change matches" : "No object matches", "Clear a filter or search for another name.")}</div>`}</div>`;
     }
-    const STATUS_OUTCOME = { needs_decision: "needs", blocked: "needs", ready: "automatic", applied: "automatic", noop: "automatic", guided: "manual", manual: "manual", deferred: "later", excluded: "skipped" };
+    const STATUS_OUTCOME = { needs_decision: "needs", blocked: "blocked", ready: "automatic", applied: "automatic", noop: "automatic", guided: "manual", manual: "manual", deferred: "later", excluded: "skipped" };
     // One Purview object on one line: what it is, what it becomes and where, its curation,
     // its outcome and confidence. The name opens the inspector.
     function objRow(o, ch, lead = "", extra = "") {
@@ -10895,6 +10874,12 @@ class MigrationController(
             "snapshot_status": (snapshot or {}).get("status"),
             "operations": len(rows),
             "queues": counts,
+            "write": sum(
+                1
+                for row in rows
+                if row.get("queue") == "blocked"
+                and (row.get("run_blocked") or {}).get("need") == "run"
+            ),
             "approved": stats.get("approved", 0),
             "applied": stats.get("applied", 0),
             # Run's own number, so Overview's first view and Run agree.

@@ -1,8 +1,8 @@
-"""The five outcomes the tool shows for every operation, mapped in one place.
+"""The outcomes the tool shows for every operation, mapped in one place.
 
 The engine sorts each operation into a bucket (see ``_policy.BUCKETS``). The UI shows
-those buckets as five outcomes: Automatic, Needs you, Manual, Later and Skipped. The
-mapping is defined here only and shipped to the browser as data, so the widget, the
+those buckets as display outcomes, including a separate outcome for write access.
+The mapping is shipped to the browser as data, so the widget, the
 policy impact bar and the overview always agree.
 """
 
@@ -23,8 +23,22 @@ OUTCOMES: List[Dict[str, Any]] = [
         "key": "needs",
         "label": "Needs you",
         "tone": "needs",
-        "text": "A decision only you can make, or a blocker",
-        "buckets": ["left", "blocked"],
+        "text": "A decision is still open",
+        "buckets": ["left"],
+    },
+    {
+        "key": "write",
+        "label": "Needs someone with write",
+        "tone": "blocked",
+        "text": "Hand off to someone who can write to the destination workspace",
+        "buckets": ["write"],
+    },
+    {
+        "key": "blocked",
+        "label": "Blocked",
+        "tone": "blocked",
+        "text": "Review what is preventing the change from running",
+        "buckets": ["blocked"],
     },
     {
         "key": "manual",
@@ -56,14 +70,13 @@ SUB_NOTES: Dict[str, str] = {
     "waiting": "waiting on other work",
     "done": "done",
     "blocked": "blocked",
-    "uncovered": "not part of an open decision yet",
 }
 
 
-# One operation's status as one of the five outcomes (the Plan list and its filters).
+# The operation's display outcome when policy buckets are unavailable.
 STATUS_OUTCOME: Dict[str, str] = {
     "needs_decision": "needs",
-    "blocked": "needs",
+    "blocked": "blocked",
     "guided": "manual",
     "manual": "manual",
     "deferred": "later",
@@ -86,7 +99,7 @@ def outcome_of_bucket(bucket: Any) -> str:
 
 
 def five_outcomes(counts: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    """The five outcomes for a dict of bucket counts (the policy's ``counts``)."""
+    """Display outcomes for a dict of policy bucket counts."""
 
     result = []
     for outcome in OUTCOMES:

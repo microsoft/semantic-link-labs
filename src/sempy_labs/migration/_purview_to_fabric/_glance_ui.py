@@ -1427,7 +1427,7 @@ class GlanceMixin:
 
     def _change_page(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """One page of changes (operations): what each one does and where it lands,
-        with a destinations tree (domain, workspace, item) and five-outcome facets."""
+        with a destinations tree (domain, workspace, item) and outcome facets."""
 
         query = str(params.get("query") or "").strip().casefold()
         outcome = params.get("outcome") or ""

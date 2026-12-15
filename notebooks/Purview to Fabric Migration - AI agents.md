@@ -459,6 +459,8 @@ In both modes, any change voids the affected approvals. The person then re-appro
 
 In **Run › Approve › Choose individual changes**, **Hand off selected…** covers only the ticked changes. In **Your requests**, the receiver can approve and run the ready subset while decisions for the rest remain open.
 
+In **Plan › Explore** and **Overview**, **Needs someone with write** means the change is otherwise ready and can be handed off to a workspace writer. **Needs you** means a decision is still open; other blockers are shown separately.
+
 The subject isn't validated, so use real `op_id`, `object_key` or `proposal_id` values. Comments are limited to 4000 characters. Recognizable secrets are redacted from comment text and from proposal titles, rationales and evidence, but not from change values or per-change rationales. Never paste secrets.
 
 ---

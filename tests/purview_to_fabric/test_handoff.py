@@ -230,6 +230,29 @@ def test_work_blocked_by_reads_a_viewer_cannot_make_is_still_handed_over():
     assert all(o["blockers"][0].startswith("Needs Contributor") for o in others)
 
 
+@pytest.mark.parametrize("decide_connection", [True, False])
+def test_explore_and_overview_distinguish_write_access_from_open_decisions(
+    decide_connection,
+):
+    adi, aw, _ = happy_path.adi_cannot_write(decide_connection)
+    page = adi._change_page({"mode": "changes", "outcome": "write"})
+    counts = page["facets"]["outcome"]
+    shortcuts = {
+        f"shortcut|data_map:asset:{guid}" for guid in happy_path.SALES_SHORTCUTS
+    }
+    expected = len(happy_path.SALES_SHORTCUTS) if decide_connection else 0
+    assert counts.get("write", 0) == page["rows_total"] == expected
+    assert aw.home["write"] == aw.policy["counts"]["write"] == expected
+    assert counts["needs"] == aw.policy["counts"]["left"]
+    assert all(r["becomes"]["outcome"] == "write" for r in page["rows"])
+    if decide_connection:
+        assert {r["key"] for r in page["rows"]} == shortcuts
+    else:
+        needs = adi._change_page({"mode": "changes", "outcome": "needs"})
+        assert aw.decide["worklist"]["left"] > 0
+        assert shortcuts <= {r["key"] for r in needs["rows"]}
+
+
 def test_a_view_only_workspace_can_be_picked_and_ranks_below_writable_ones():
     adi, aw, fabric = happy_path.adi_cannot_write()
     gid = next(
