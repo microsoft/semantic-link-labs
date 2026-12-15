@@ -2268,7 +2268,7 @@ function render({ model, el }) {
     // once in the background as soon as nothing else runs, so Plan opens ready.
     function prefetchWorklist() {
         const pid = plan().plan_id;
-        if (!s.kernelHeard || !pid || !(model.get("decide") || {}).stale || model.get("busy") || s.pending || s.wlPrefetched === pid) return;
+        if (!s.kernelHeard || !pid || (model.get("decide") || {}).deferred !== pid || model.get("busy") || s.pending || s.wlPrefetched === pid) return;
         s.wlPrefetched = pid;
         bgDispatch("view", { view: "groups" });
     }
@@ -11605,8 +11605,13 @@ class MigrationController(
             ):
                 # Run and Overview do not show the Worklist (the largest view to build,
                 # seen in Fabric: most of opening Run, and of a cold start); it is built
-                # right after, in the background, or when Plan opens.
-                self.widget.decide = dict(self.widget.decide or {}, stale=True)
+                # right after, in the background, or when Plan opens. ``deferred`` names
+                # the plan whose Worklist was skipped (the browser prefetches only that).
+                self.widget.decide = dict(
+                    self.widget.decide or {},
+                    stale=True,
+                    deferred=plan.get("plan_id"),
+                )
                 continue
             self._publish_view(name)
         self._publish_destinations()

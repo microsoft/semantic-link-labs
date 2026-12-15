@@ -1753,8 +1753,11 @@ def test_a_cold_start_keeps_the_saved_overview_and_builds_the_worklist_after(
     assert widget.home["plan_id"] == shown["plan_id"] == widget.policy["plan_id"]
     assert widget.home["queues"] == shown["queues"]
     assert widget.decide["stale"] and not widget.decide.get("worklist")
+    # Only the plan whose Worklist was skipped is prefetched by the browser.
+    assert widget.decide["deferred"] == widget.home["plan_id"]
     ctl.handle({"action": "view", "view": "groups"})
     assert not widget.decide.get("stale") and widget.decide["worklist"]
+    assert not widget.decide.get("deferred")
 
 
 def test_failed_plan_publication_exits_counting_with_an_error(monkeypatch):
