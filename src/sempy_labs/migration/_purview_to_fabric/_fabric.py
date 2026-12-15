@@ -819,6 +819,10 @@ class FabricAdapter:
         why = {"problem": "Microsoft Graph is not available to name it"}
         return {str(u): dict(why) for u in dict.fromkeys(upns or []) if u}
 
+    def notebook_user_name(self, upn: str) -> Optional[str]:
+        """Resolve a sender using the current notebook identity, when available."""
+        return None
+
     def search_people(self, text: str, limit: int = 8) -> Dict[str, Any]:
         """People in Microsoft Entra whose name or user principal name starts with
         ``text``: ``{"people": [{object_id, type, name, upn}], "problem": why}``."""
@@ -1465,8 +1469,6 @@ class SemanticLinkFabricAdapter(FabricAdapter):
         return found
 
     def _graph_by_credential(self, request, method="get", body=None):
-        import requests
-
         credential = self.graph_credential
         options = {}
         if hasattr(credential, "_disable_automatic_authentication"):
@@ -1488,6 +1490,12 @@ class SemanticLinkFabricAdapter(FabricAdapter):
                 f"no Microsoft Graph token ({type(exc).__name__}: "
                 f"{safe_detail(str(exc), 200)})",
             ) from exc
+        return self._send_graph(token, request, method, body)
+
+    @staticmethod
+    def _send_graph(token, request, method="get", body=None):
+        import requests
+
         url = f"https://graph.microsoft.com/v1.0/{request}"
         headers = {"Authorization": f"Bearer {token}", "ConsistencyLevel": "eventual"}
         if method.lower() == "get":
@@ -1509,6 +1517,40 @@ class SemanticLinkFabricAdapter(FabricAdapter):
     # How long a name Graph could not read is remembered before it is asked again (a
     # permission granted meanwhile is then used); names read are kept.
     _NAME_RETRY_SECONDS = 300.0
+
+    def notebook_user_name(self, upn: str) -> Optional[str]:
+        from urllib.parse import quote
+
+        from sempy_labs.migration._purview_to_fabric._timings import message, phase
+
+        cache = self.__dict__.setdefault("_notebook_user_names", {})
+        key = upn.casefold()
+        name, retry_at = cache.get(key, (None, 0))
+        if name or time.monotonic() < retry_at:
+            return name
+
+        try:
+            import notebookutils
+
+            with phase("names.entra_notebook_sender"):
+                token = notebookutils.credentials.getToken(
+                    "https://graph.microsoft.com"
+                )
+                person = self._send_graph(
+                    token,
+                    f"users/{quote(upn, safe='')}?$select=displayName",
+                )
+                name = (person or {}).get("displayName")
+                if not name:
+                    message(
+                        "Microsoft Graph notebook sender lookup returned no display name."
+                    )
+        except Exception as exc:
+            status = http_status_of(exc)
+            reason = f"HTTP {status}" if status else type(exc).__name__
+            message(f"Microsoft Graph notebook sender lookup failed: {reason}.")
+        cache[key] = (name, time.monotonic() + self._NAME_RETRY_SECONDS)
+        return name
 
     def _graph_route(self):
         """``(send, via)`` to call Microsoft Graph, or ``(None, why)`` when no

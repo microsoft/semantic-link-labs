@@ -9305,6 +9305,7 @@ class MigrationController(
             c for c in asks(session.state) if (c.get("ask") or {}).get("mode") == "run"
         ]
         open_runs = [c for c in records if not c.get("resolved_by")]
+        self._name_run_senders(records, me)
         self._name_askers(records)
         groups: Dict[str, Dict[str, Any]] = {}
         for row in self._run_blocked_rows():

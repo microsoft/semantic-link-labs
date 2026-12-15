@@ -6,7 +6,6 @@ inventory, the plan and the decisions; the only write is a deferral of a governa
 concept, which has no plan effect (it changes no operation, signature or approval).
 """
 
-import logging
 import re
 from collections import Counter
 from typing import Any, Dict, Iterable, List, Optional
@@ -28,7 +27,6 @@ _CODES = [c for c, _, _ in glance.CURATION]
 ASK_PREFIX = "worklist|"
 # Answered requests shown in the Worklist rail (what the people you asked decided).
 ANSWERED_CAP = 3
-_names_logger = logging.getLogger("sempy_labs.migration.purview_to_fabric.names")
 
 
 def _log_name_problem(what: str, count: int, why: str) -> None:
@@ -39,7 +37,6 @@ def _log_name_problem(what: str, count: int, why: str) -> None:
     from sempy_labs.migration._purview_to_fabric._timings import message
 
     line = f"{count} name(s) by {what} not read from Microsoft Entra: {safe_detail(why, 300)}"
-    _names_logger.warning("Purview to Fabric: %s", line)
     message(line)
 
 
@@ -228,6 +225,23 @@ class GlanceMixin:
         )
         return f"{name}{via}{agent}" if name else actor
 
+    def _name_run_senders(
+        self, records: List[Dict[str, Any]], me: Dict[str, Any]
+    ) -> None:
+        from sempy_labs.migration._purview_to_fabric._proposals import asked_of
+
+        if self.session is None:
+            return
+        known = self.__dict__.setdefault("_upn_names", {})
+        for author in dict.fromkeys(
+            c.get("author") for c in records if asked_of(c, me)
+        ):
+            if not author or "@" not in author or self._known_label(author) != author:
+                continue
+            name = self.session.fabric.notebook_user_name(author)
+            if name:
+                known[author.casefold()] = name
+
     def _ask_view(
         self, comment: Dict[str, Any], me: Dict[str, Any], *, lookup: bool = True
     ) -> Dict[str, Any]:
@@ -249,10 +263,12 @@ class GlanceMixin:
             # session recorded theirs when it connected), never the raw sign-in.
             to = self._entra_name_of(assignee.get("principal")) or self._known_label(to)
         by = comment.get("author")
+        known_by = self._known_label(by)
+        name_by = known_by if known_by != by else self._entra_name_of(author)
         if lookup:
-            by = self._entra_name_of(author) or self._person_label(by)
+            by = name_by or self._person_label(by)
         else:
-            by = self._entra_name_of(author) or self._known_label(by)
+            by = name_by or by
         resolution = comment.get("resolution") or {}
         return {
             "id": comment["comment_id"],

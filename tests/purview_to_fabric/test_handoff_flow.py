@@ -364,3 +364,19 @@ def test_a_notebook_token_without_upn_still_records_the_person_name():
     )
     app = identity_from_claims({"app_displayname": "p2f-sp", "appid": "abc"})
     assert user["display_name"] == "Adi Rao" and app["display_name"] is None
+
+
+def test_receiver_resolves_unrecorded_sender_with_notebook_identity(monkeypatch):
+    ren, rw, fabric = ren_cold_start()
+    looked_up = []
+
+    def notebook_name(upn):
+        looked_up.append(upn)
+        return "Adi Rao"
+
+    monkeypatch.setattr(fabric, "notebook_user_name", notebook_name)
+    ren.handle({"action": "home_summary", "seq": 1})
+    assert not looked_up
+    ren.handle({"action": "plan", "saved": True, "seq": 2})
+    assert looked_up == ["adi@contoso.com"]
+    assert rw.tasks["handoff"]["for_me"][0]["by"] == "Adi Rao"

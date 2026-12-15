@@ -16,6 +16,36 @@ GROUP = "0f0f0f0f-1111-2222-3333-444455556666"
 LOCKED = "11111111-2222-3333-4444-555555555555"
 
 
+def test_notebook_sender_name_uses_graph_scope_and_escaped_upn(monkeypatch):
+    import sys
+
+    calls = []
+
+    def token(scope):
+        calls.append(scope)
+        return "notebook-test-token"
+
+    monkeypatch.setitem(
+        sys.modules,
+        "notebookutils",
+        SimpleNamespace(credentials=SimpleNamespace(getToken=token)),
+    )
+    adapter = SemanticLinkFabricAdapter()
+    adapter.use_graph_credential(object(), "service principal")
+
+    def send(token, request):
+        calls.append((token, request))
+        return {"displayName": "Adi Rao"}
+
+    monkeypatch.setattr(adapter, "_send_graph", send)
+    assert adapter.notebook_user_name("adi+demo@contoso.com") == "Adi Rao"
+    assert adapter.notebook_user_name("ADI+DEMO@CONTOSO.COM") == "Adi Rao"
+    assert calls == [
+        "https://graph.microsoft.com",
+        ("notebook-test-token", "users/adi%2Bdemo%40contoso.com?$select=displayName"),
+    ]
+
+
 def _adapter(monkeypatch, graph):
     from sempy_labs import _authentication
 
