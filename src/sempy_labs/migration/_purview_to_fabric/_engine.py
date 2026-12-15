@@ -223,7 +223,9 @@ def undo_actor_marks(operations: List[Dict[str, Any]]) -> None:
         if (
             op["status"] == BLOCKED
             and marks.get("status") != BLOCKED
-            and not op["blockers"]
+            # A ready change still blocked by something else stays blocked; one that
+            # was waiting for a decision keeps its own blockers and is restored.
+            and (not op["blockers"] or marks.get("status") != READY)
         ):
             op["status"] = marks["status"]
 
@@ -4903,7 +4905,7 @@ class MigrationSession:
 
         usable: Dict[str, Optional[str]] = {}
         for op in operations:
-            if op["status"] != READY:
+            if op["status"] in (DONE, NOOP):
                 continue
             connection_id = next(
                 (
@@ -4934,10 +4936,11 @@ class MigrationSession:
                 None,
             )
             op["status"] = BLOCKED
-            op["blockers"].append(
+            op["blockers"].insert(
+                0,
                 f"Connection {f'{named!r}' if named else connection_id} cannot be used "
                 f"by your identity ({kind}); nothing is retried under other credentials. "
-                "Ask its owner to share it with you, or choose another."
+                "Ask its owner to share it with you, or choose another.",
             )
 
     def _annotate_workspace_writes(self, operations: List[Dict[str, Any]]) -> None:
