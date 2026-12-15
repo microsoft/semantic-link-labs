@@ -571,6 +571,72 @@ def test_the_person_handed_work_is_checked_with_their_own_role_not_the_senders()
     assert aw2.tasks["handoff"]["blocked"][0]["role"] == "Viewer"
 
 
+class _KeepsRows(MemoryStateStore):
+    """Keeps the plan rows it read and returns those same objects again, as the
+    lakehouse store does in a Fabric notebook (the memory store copies them)."""
+
+    def __init__(self):
+        super().__init__()
+        self.kept = {}
+
+    def load_plan_operations(self, migration_id, plan_ids, op_ids=None):
+        for plan_id in plan_ids:
+            if (migration_id, plan_id) not in self.kept:
+                self.kept[(migration_id, plan_id)] = super().load_plan_operations(
+                    migration_id, [plan_id]
+                )
+        wanted = None if op_ids is None else set(op_ids)
+        return [
+            r
+            for plan_id in plan_ids
+            for r in self.kept[(migration_id, plan_id)]
+            if wanted is None or r["op_id"] in wanted
+        ]
+
+
+def test_opening_a_handed_off_plan_as_the_receiver_never_alters_its_saved_rows():
+    """Demo dry run: Adi handed work off, ran what he could and checked readiness;
+    Ren's first open then failed with "Plan revision N cannot be read back exactly".
+    Ren's permission check is an overlay: the saved rows and their hashes are kept."""
+
+    from sempy_labs.migration._purview_to_fabric import _plan_storage as plan_storage
+
+    store, fabric = _KeepsRows(), _fabric()
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": "Ren (ren@contoso.com)",
+            "label": f"{group['count']} changes in Sales EMEA",
+        }
+    )
+    adi.handle({"action": "approve", "ready_digest": aw.plan["ready_digest"]})
+    for _ in range(10):
+        adi.handle({"action": "execute"})
+        if not aw.execution.get("running"):
+            break
+    adi.handle({"action": "readiness"})
+
+    ren, rw = _opens_saved(store, fabric, REN)
+    assert rw.status["kind"] != "error"
+    (request,) = rw.tasks["handoff"]["for_me"]
+    assert request["no_write"] == 0
+    session = ren.session
+    latest = session.latest_plan()
+    chain = session._chain(latest)
+    rows = session._plan_rows(chain)
+    assert all(plan_storage.op_hash(r["operation"]) == r["op_hash"] for r in rows)
+    session._saved_ops = None
+    assert len(session.saved_operations(plan=latest)) == latest["operation_count"]
+    # Opening it again (Run, after a refresh) reads the same revision: no rebuild.
+    ren.handle({"action": "plan", "saved": True})
+    assert "saved plan" in rw.status["message"]
+    assert session.latest_plan()["plan_id"] == latest["plan_id"]
+
+
 def test_a_plan_saved_before_permission_marks_is_still_checked_again():
     from sempy_labs.migration._purview_to_fabric._engine import (
         legacy_actor_marks,

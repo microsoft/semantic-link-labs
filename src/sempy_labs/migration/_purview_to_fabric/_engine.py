@@ -148,6 +148,18 @@ _GUID = re.compile(
 )
 
 
+def _overlay_copy(op: Dict[str, Any]) -> Dict[str, Any]:
+    """A copy of an operation that a per-person permission check can change (its
+    top-level fields and its blocker and warning lists) without changing the saved
+    row it was read from."""
+
+    copied = dict(op)
+    for key in ("blockers", "warnings"):
+        if isinstance(op.get(key), list):
+            copied[key] = list(op[key])
+    return copied
+
+
 def legacy_actor_marks(operations: List[Dict[str, Any]]) -> None:
     """Marks for a plan saved before permission checks were recorded: what the
     check adds is recognised by its text (a prerequisite wait only when that
@@ -1724,7 +1736,7 @@ class MigrationSession:
                     else "policy_decides_differently"
                 )
         self.saved_plan_rejected = None
-        self._recheck_for_actor(latest, operations)
+        operations = self._recheck_for_actor(latest, operations)
         if self._policy_eval is not None:
             policy_rules.annotate(
                 operations,
@@ -4753,14 +4765,19 @@ class MigrationSession:
 
     def _recheck_for_actor(
         self, plan: Dict[str, Any], operations: List[Dict[str, Any]]
-    ) -> None:
+    ) -> List[Dict[str, Any]]:
         """A saved plan evaluated for someone else is checked again for this actor
         (their own, fresh role reads): who can run what is per person. What each
-        change does, its fingerprint and approvals are unchanged."""
+        change does, its fingerprint and approvals are unchanged.
+
+        A view-time overlay: the re-check works on copies, so the saved rows (and the
+        operations read back from them, which are checked against their hashes) are
+        never changed."""
 
         me = self._permissions_key()
         if not me or plan.get("permissions_for") == me:
-            return
+            return operations
+        operations = [_overlay_copy(op) for op in operations]
         if "permissions_for" not in plan:
             legacy_actor_marks(operations)
         if self.preflight_result is None:
@@ -4770,6 +4787,7 @@ class MigrationSession:
                 pass
         self._annotate_permissions(operations)
         timings.note("plan.saved_permissions_rechecked")
+        return operations
 
     def _annotate_actor_permissions(self, operations: List[Dict[str, Any]]) -> None:
         """Work another actor completed stays recorded and is reused; remaining work
