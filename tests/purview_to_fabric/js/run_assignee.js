@@ -4,11 +4,15 @@
 const live = require("./live.js");
 (async () => {
   const t = await live();
-  const { $, $$, click, type, errors, settle } = t;
+  const { $, $$, click, type, errors, settle, step } = t;
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const text = (s) => (($(s) || {}).textContent || "");
-  for (let i = 0; i < 10 && !$('[data-testid="your-requests"]'); i++) await settle();
+  out(!t.traits.plan.plan_id, "Ren opens the same saved migration without a loaded plan");
+  const startup = await step();
+  out(startup?.action === "home_summary" && !t.traits.plan.plan_id && /changes from Adi/i.test(text('[data-testid="your-requests"]')), "the request is visible after the first startup response, before loading the plan");
+  out(!$('[data-testid="req-approve"]'), "approval is not available before the permission check");
+  await settle();
   const steps = $$("[data-rail] [data-step]").map((b) => b.dataset.step);
   out(JSON.stringify(steps) === JSON.stringify(["requests", "history"]), "run mode: the rail shows only Your requests and History: " + steps.join(", "));
   out(!!$('[data-testid="rail-run-full"]'), "with a quiet Open the full tool link");

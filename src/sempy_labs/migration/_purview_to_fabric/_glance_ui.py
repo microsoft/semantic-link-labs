@@ -181,7 +181,9 @@ class GlanceMixin:
             name = self.__dict__.get("_upn_names", {}).get(key)
         return f"{name}{via}{agent}" if name else actor
 
-    def _ask_view(self, comment: Dict[str, Any], me: Dict[str, Any]) -> Dict[str, Any]:
+    def _ask_view(
+        self, comment: Dict[str, Any], me: Dict[str, Any], *, lookup: bool = True
+    ) -> Dict[str, Any]:
         from sempy_labs.migration._purview_to_fabric import _proposals as proposals
         from sempy_labs.migration._purview_to_fabric._delegation import same_identity
 
@@ -191,7 +193,13 @@ class GlanceMixin:
         author = comment.get("author_identity") or {}
         # The person asked is named as Entra names them now (one name everywhere),
         # when they are in the migration workspace's people list.
-        to = self._entra_name_of(assignee.get("principal")) or self._person_label(to)
+        if lookup:
+            to = self._entra_name_of(assignee.get("principal")) or self._person_label(
+                to
+            )
+        by = comment.get("author")
+        if lookup:
+            by = self._entra_name_of(author) or self._person_label(by)
         resolution = comment.get("resolution") or {}
         return {
             "id": comment["comment_id"],
@@ -199,11 +207,7 @@ class GlanceMixin:
             "label": ask.get("label"),
             "mode": ask.get("mode"),
             "note": comment.get("text") if ask.get("note") else "",
-            "by": _first_name(
-                self._entra_name_of(comment.get("author_identity"))
-                or self._person_label(comment.get("author"))
-            )
-            or "Someone",
+            "by": _first_name(by) or "Someone",
             "at": comment.get("created_at"),
             "to": _first_name(to),
             "initials": _initials(to),

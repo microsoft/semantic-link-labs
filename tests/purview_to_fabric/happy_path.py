@@ -835,7 +835,7 @@ def adi_leaves_decisions():
     return adi_cannot_write(decide_connection=False)
 
 
-def ren_asked_to_run():
+def ren_asked_to_run(plan=True):
     """Adi asks Ren to approve and run the Sales shortcuts; Ren opens the migration."""
 
     adi, widget, fabric = adi_cannot_write()
@@ -850,7 +850,13 @@ def ren_asked_to_run():
             "label": f"{group['count']} operations in Sales",
         }
     )
-    return controller(store=adi.session.store, fabric=fabric, actor="ren@contoso.com")
+    return controller(
+        store=adi.session.store, fabric=fabric, actor="ren@contoso.com", plan=plan
+    )
+
+
+def ren_cold_start():
+    return ren_asked_to_run(plan=False)
 
 
 # -- The Fabric repro: Adi (Viewer on 'Finance Reporting') leaves the connection to Ren -----

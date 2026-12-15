@@ -2,11 +2,14 @@
 transition of a hand off: create, run, send back, decline, withdraw, reassign and
 close (FR-44, AC-44.12, AC-45.7, AC-46.6, AC-13.4)."""
 
+from concurrent.futures import Future
+
 import pytest
 
 from sempy_labs.migration._purview_to_fabric import _proposals as proposals
 from sempy_labs.migration._purview_to_fabric._state import MemoryStateStore
 from tests.purview_to_fabric import fakes
+from tests.purview_to_fabric.happy_path import ren_cold_start
 from tests.purview_to_fabric.test_ask import ADI, REN, _person
 from tests.purview_to_fabric.test_handoff import _fabric
 
@@ -94,6 +97,43 @@ def test_the_receiver_gets_run_mode_and_a_request_with_its_changes():
     (mine,) = aw.tasks["handoff"]["by_me"]
     assert not mine["open"] and mine["answer"]["action"] == "ran"
     assert mine["applied"] == len(ready) and aw.tasks["handoff"]["waiting"] == 0
+
+
+def test_receiver_startup_reports_a_saved_plan_read_failure_and_can_retry(monkeypatch):
+    ren, rw, _ = ren_cold_start()
+    before = ren.session.latest_plan()["plan_id"]
+    ren.handle({"action": "home_summary", "seq": 1})
+    assert rw.tasks["handoff"]["run_mode"] and rw.tasks["handoff"]["loading"]
+
+    def failed_read(**kwargs):
+        raise OSError("State storage is unavailable.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ren.session, "saved_plan", failed_read)
+        ren.handle({"action": "plan", "saved": True, "seq": 2})
+
+    handoff = rw.tasks["handoff"]
+    assert not rw.done["ok"] and not handoff["loading"]
+    assert "State storage is unavailable" in handoff["error"]
+    assert handoff["for_me"] and not rw.plan.get("plan_id")
+    assert ren.session.latest_plan()["plan_id"] == before
+
+    ren.handle({"action": "plan", "saved": True, "seq": 3})
+    assert rw.done["ok"] and rw.plan["plan_id"] == before
+    assert rw.tasks["handoff"]["for_me"][0]["changes"]
+
+
+def test_receiver_startup_reports_failed_deferred_requests_read():
+    ren, rw, _ = ren_cold_start()
+    comments = Future()
+    comments.set_exception(PermissionError("Cannot read saved requests."))
+    ren.session.state.defer("comments", comments)
+
+    ren.handle({"action": "home_summary", "seq": 1})
+
+    assert not rw.done["ok"]
+    assert "Cannot read saved requests" in rw.home["asks"]["error"]
+    assert rw.home["startup_error"] == rw.home["asks"]["error"]
 
 
 def test_the_owner_never_gets_run_mode_unless_asked_for_it():

@@ -139,7 +139,7 @@ def test_any_selection_destination_or_change_can_be_handed_off_in_the_real_widge
 def test_ren_approves_and_runs_what_was_asked_in_the_real_widget():
     _run(
         "run_assignee.js",
-        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":ren_asked_to_run",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":ren_cold_start",
     )
 
 

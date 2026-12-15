@@ -2288,6 +2288,24 @@ function render({ model, el }) {
         s.savedScheduled = true;
         setTimeout(() => { s.savedScheduled = false; if (!plan().plan_id) bgDispatch("plan", { saved: true }); }, 0);
     }
+    function requestHome() {
+        const c = model.get("connection") || {};
+        const key = `${c.migration_id}|${(model.get("snapshot") || {}).snapshot_id || ""}`;
+        if (s.homeAsked === key) return;
+        s.homeAsked = key;
+        setTimeout(() => bgDispatch("home_summary"), 0);
+    }
+    function startupMessage(key, text, error) {
+        s.startupWait = s.startupWait || {};
+        if (s.startupWait[key] == null) {
+            s.startupWait[key] = Date.now();
+            setTimeout(() => { if (root.isConnected) draw(); }, KERNEL_SILENT_MS);
+        }
+        if (error || Date.now() - s.startupWait[key] >= KERNEL_SILENT_MS) {
+            return `<div role="alert" class="slls-p2f-note bad">${esc(error || "The notebook has not answered yet. Check the kernel connection or try again.")} <button type="button" class="slls-p2f-link" data-startup-retry="${key}" ${busyAttr()}>Try again</button></div>`;
+        }
+        return `<div role="status"><p class="slls-p2f-hint">${esc(text)}</p>${K.skeleton(2)}</div>`;
+    }
     // Overview defers the Worklist on a large plan (a faster cold start); it is built
     // once in the background as soon as nothing else runs, so Plan opens ready.
     function prefetchWorklist() {
@@ -2382,15 +2400,15 @@ function render({ model, el }) {
         if (ok !== wasConnected || signIn !== s.wasSignIn) { $("[data-connect-box]").open = !ok || signIn; wasConnected = ok; s.wasSignIn = signIn; }
         const h = model.get("home") || {};
         const snapId = (model.get("snapshot") || {}).snapshot_id;
+        if (ok && !s.fullTool && (model.get("form") || {}).view_mode === "requests" && !hfData().run_mode) requestHome();
         if (h.evaluating || (h.plan_id && pol().plan_id !== h.plan_id)) {
             box.innerHTML = `<div data-testid="home-counting" role="status">${card(I.history, "Counting changes against your policy\u2026", K.skeleton(4))}</div>`;
             return;
         }
         if (ok && snapId && !h.queues && !h.partial && !plan().plan_id) {
             // A saved plan's summary loads with Home, without planning or opening Decide.
-            const key = `${(model.get("connection") || {}).migration_id}|${snapId}`;
-            if (s.homeAsked !== key) { s.homeAsked = key; setTimeout(() => bgDispatch("home_summary"), 0); }
-            box.innerHTML = `<div data-testid="home-loading">${card(I.history, "Reading your migration summary\u2026", K.skeleton(4))}</div>`;
+            requestHome();
+            box.innerHTML = `<div data-testid="home-loading">${card(I.history, "Migration summary", startupMessage("home", "Reading your migration summary\u2026", h.startup_error))}</div>`;
             return;
         }
         // Open asks addressed to me; what others answered and what I wait on is activity.
@@ -5417,6 +5435,11 @@ function render({ model, el }) {
         const list = h.for_me || [];
         const fullBy = ((list[0] || (h.done_for_me || [])[0]) || {}).by;
         const head = pageHead("Your requests", "Changes handed to you to approve and run under your own identity.", s.fullAsk ? "" : fullToolHtml(fullBy)) + (s.fullAsk ? fullToolHtml(fullBy) : "");
+        if (h.loading || h.error) {
+            if (!h.error) requestSavedPlan();
+            const queued = list.map((a) => `<p><b>${esc(num(a.total))} change${a.total === 1 ? "" : "s"} from ${esc(a.by)}</b>${a.label ? ` \u00b7 ${esc(a.label)}` : ""}</p>`).join("");
+            return `<div data-testid="your-requests">${head}${card(I.users, "Handed to you", queued + startupMessage("receiver", "Loading changes and checking your permissions\u2026", h.error))}</div>`;
+        }
         const done = (h.done_for_me || []).map((d) => `<li class="p2f-reqdone" data-testid="req-done">${ava(d.by)}<div class="tx"><b>${esc(num(d.total))} change${d.total === 1 ? "" : "s"} from ${esc(d.by)}</b><span class="slls-p2f-muted">${esc(ago((d.answer || {}).at || d.at))}${d.label ? ` \u00b7 ${esc(d.label)}` : ""}</span></div><span class="p2f-reqres" data-testid="req-results">${Object.entries(d.results || {}).map(([k, n]) => K.chip(`${num(n)} ${k === "still open" ? "still open" : label(k).toLowerCase()}`, k === "applied" ? "approved" : k === "still open" ? "" : k)).join(" ")}</span></li>`).join("");
         const doneCard = done ? card(I.history, "Finished", `<ul class="p2f-reqdones" role="list">${done}</ul><p class="p2f-fine">${esc((h.done_for_me[0] || {}).by || "They")} sees these results too. What is still open went back to them.</p>`) : "";
         if (!list.length) return `<div data-testid="your-requests">${head}${K.empty(I.check, "Nothing is waiting for you", "When someone hands you changes to run, they appear here. Your History shows what you ran.")}${doneCard}</div>`;
@@ -5540,18 +5563,23 @@ function render({ model, el }) {
         if (!connected()) { box.innerHTML = `<div class="slls-p2f-empty">Connect to a Purview account first.</div>`; return; }
         if (runMode()) { box.innerHTML = yourRequestsHtml(); return; }
         const ak = (model.get("home") || {}).asks || {};
-        const reading = !(model.get("home") || {}).asks || ak.loading;
+        const reading = (!(model.get("home") || {}).asks || ak.loading) && !ak.error;
+        if (reading && !ak.loading) requestHome();
+        const head = pageHead("Requests", "Decisions and runs people asked of you, and what you asked of them.");
+        if (reading || ak.error) {
+            box.innerHTML = `<div data-testid="requests">${head}${card(I.users, "Saved requests", startupMessage("requests", "Reading requests\u2026", ak.error))}</div>`;
+            return;
+        }
         const inbox = ak.inbox || [];
         // Hand offs to run are listed with their progress (Handed off to run).
         const outbox = (ak.outbox || []).filter((a) => a.mode !== "run" || !(hfData().by_me || []).length);
         const empty = (text) => `<div class="p2f-quiet">${I.check}<span>${esc(text)}</span></div>`;
         const list = (items, inb) => items.length ? `<ul class="p2f-reqs">${items.map((a) => askRow(a, inb)).join("")}</ul>` : "";
-        const inCard = card(I.users, `Asked of you${inbox.length ? ` \u00b7 ${num(inbox.length)}` : ""}`, list(inbox, true) || (reading ? K.skeleton(2) : empty("Nothing is waiting for you.")));
+        const inCard = card(I.users, `Asked of you${inbox.length ? ` \u00b7 ${num(inbox.length)}` : ""}`, list(inbox, true) || empty("Nothing is waiting for you."));
         const handOut = handedOutHtml();
         const backToReq = ((hfData().for_me || []).length || (hfData().done_for_me || []).length || s.runLatched) && s.fullTool ? `<p class="p2f-fine"><button class="slls-p2f-link" data-run-back data-testid="run-back">Back to your requests</button></p>` : "";
-        const outCard = handOut + card(I.users, `You asked${outbox.length ? ` \u00b7 ${num(outbox.filter((a) => a.open).length)} waiting` : ""}`, list(outbox, false) || (reading ? K.skeleton(2) : `<p class="slls-p2f-hint">Use <b>Ask someone\u2026</b> on an open decision to hand it to a colleague. Their answer is recorded under their name.</p>`));
-        const loading = reading ? `<p class="slls-p2f-hint">${I.info} Reading requests\u2026</p>` : "";
-        box.innerHTML = `<div data-testid="requests">${pageHead("Requests", "Decisions and runs people asked of you, and what you asked of them.")}${backToReq}${loading}${inCard}${outCard}<p class="p2f-fine">Assigning changes, waves and priorities are in <button class="slls-p2f-link" data-run-organize>Run \u203a Organize</button>.</p></div>`;
+        const outCard = handOut + card(I.users, `You asked${outbox.length ? ` \u00b7 ${num(outbox.filter((a) => a.open).length)} waiting` : ""}`, list(outbox, false) || `<p class="slls-p2f-hint">Use <b>Ask someone\u2026</b> on an open decision to hand it to a colleague. Their answer is recorded under their name.</p>`);
+        box.innerHTML = `<div data-testid="requests">${head}${backToReq}${inCard}${outCard}<p class="p2f-fine">Assigning changes, waves and priorities are in <button class="slls-p2f-link" data-run-organize>Run \u203a Organize</button>.</p></div>`;
     }
     // Run > Organize: assignment, waves and priorities of changes (FR-44, FR-52, FR-53).
     function drawTasks() {
@@ -6496,6 +6524,14 @@ function render({ model, el }) {
             const boxEl = $("[data-connect-box]");
             boxEl.open = true;
             if (boxEl.scrollIntoView) boxEl.scrollIntoView({ block: "start" });
+            return;
+        }
+        const startupRetry = event.target.closest("[data-startup-retry]");
+        if (startupRetry) {
+            const key = startupRetry.dataset.startupRetry;
+            delete s.startupWait[key];
+            if (key === "receiver") dispatch("plan", { saved: true });
+            else dispatch("home_summary");
             return;
         }
         const homeGo = event.target.closest("[data-home-go]");
@@ -9354,7 +9390,7 @@ class MigrationController(
                     applied=sum(1 for r in rows if r.get("outcome") == "applied"),
                     digest=selection_digest(ready),
                     titles=[r.get("title") for r in rows[:5]],
-                    **self._request_detail(c, rows),
+                    **self._request_detail(c, rows, view["by"]),
                 )
             )
         # Finished requests this person ran: their results stay on Your requests.
@@ -9435,7 +9471,7 @@ class MigrationController(
         }
 
     def _request_detail(
-        self, record: Dict[str, Any], rows: List[Dict[str, Any]]
+        self, record: Dict[str, Any], rows: List[Dict[str, Any]], sender: str
     ) -> Dict[str, Any]:
         """A hand off as the person given it sees it: by kind, the changes (read
         only), what this person cannot write, what is blocked, and the results."""
@@ -9453,6 +9489,16 @@ class MigrationController(
             if r.get("outcome"):
                 results[r["outcome"]] = results.get(r["outcome"], 0) + 1
         no_write = [r for r in rows if r.get("run_blocked")]
+
+        def decider(row: Dict[str, Any]) -> Optional[str]:
+            actor = row.get("decision_actor")
+            named = self._person_label(actor)
+            if actor and str(actor).casefold() == str(record.get("author")).casefold():
+                return self._entra_name_of(record.get("author_identity")) or (
+                    named if named != actor else sender
+                )
+            return named
+
         return {
             "due": ask.get("due"),
             "decide_by": ask.get("decide"),
@@ -9467,7 +9513,7 @@ class MigrationController(
                     "outcome": r.get("outcome"),
                     "approval": r.get("approval"),
                     "decision_source": decision_source(r),
-                    "decision_actor": self._person_label(r.get("decision_actor")),
+                    "decision_actor": decider(r),
                     "rule": r.get("rule"),
                     "blocked": r.get("status") == "blocked"
                     or (r.get("outcome") in ("failed", "blocked")),
@@ -10827,11 +10873,68 @@ class MigrationController(
         }
 
     def home_summary(self, data: Dict[str, Any]) -> None:
-        try:
-            self._home_summary_now(data)
-        finally:
-            if self._history_due and self.session is not None and self.session.state:
-                self._publish_history_views()
+        if self._ctx is not None:
+            home = getattr(self.widget, "home", None) or {}
+            ask_view = home.get("asks") or {}
+            if (
+                not home.get("queues")
+                or not ask_view
+                or ask_view.get("loading")
+                or ask_view.get("error")
+            ):
+                self._publish_home()
+            send_state = getattr(self.widget, "send_state", None)
+            if callable(send_state):
+                send_state(["home", "tasks", "plan", "policy"])
+            return
+        if self._route_receiver():
+            return
+        self._home_summary_now(data)
+        if self._history_due and self.session is not None and self.session.state:
+            self._publish_history_views()
+
+    def _route_receiver(self) -> bool:
+        """Publish the receiver's request before loading its plan or naming people."""
+        from sempy_labs.migration._purview_to_fabric import _proposals as proposals
+
+        session = self.session
+        if session is None or session.state is None:
+            return False
+        state = session.state
+        me = session._actor_identity()
+        forced = (self.widget.form or {}).get("view_mode") == "requests"
+        mine = proposals.is_owner(state, me)
+        if mine and not forced:
+            return False
+        incoming = [
+            dict(
+                self._ask_view(c, me, lookup=False),
+                total=len(c["ask"].get("op_ids") or []),
+            )
+            for c in proposals.asks(state)
+            if c["ask"].get("mode") == "run"
+            and not c.get("resolved_by")
+            and proposals.asked_of(c, me)
+        ]
+        if not (forced or incoming):
+            return False
+        if not incoming and not state.latest_snapshot():
+            self.widget.tasks = dict(
+                self.widget.tasks or {}, handoff={"run_mode": True}
+            )
+            return True
+        self.widget.tasks = dict(
+            self.widget.tasks or {},
+            handoff={
+                "run_mode": True,
+                "forced": forced,
+                "is_owner": mine,
+                "owner": proposals.migration_owner(state).get("actor"),
+                "loading": True,
+                "for_me": incoming,
+            },
+        )
+        return True
 
     def _home_summary_now(self, data: Dict[str, Any]) -> None:
         """Home on open: the funnel, requests and what changed since the last visit,
@@ -11251,6 +11354,8 @@ class MigrationController(
     def _time_limit(self, action: Optional[str]) -> Optional[float]:
         if action in self.time_limits:
             return self.time_limits[action]
+        if action == "home_summary":
+            return ACTION_TIME_LIMIT_SECONDS
         if action in UNLIMITED_ACTIONS or action in _LIGHT_ACTIONS:
             return None
         return ACTION_TIME_LIMITS.get(action, ACTION_TIME_LIMIT_SECONDS)
@@ -11319,6 +11424,24 @@ class MigrationController(
             self._stopped(limit)
         finally:
             status = getattr(self.widget, "status", None) or {}
+            if failed or (
+                status is not status_before and status.get("kind") == "error"
+            ):
+                message = (
+                    status.get("message") or "The saved migration could not be read."
+                )
+                if action == "home_summary":
+                    home = getattr(self.widget, "home", None) or {}
+                    self.widget.home = dict(
+                        home, startup_error=message, asks={"error": message}
+                    )
+                if action == "plan":
+                    tasks = self.widget.tasks or {}
+                    handoff = tasks.get("handoff") or {}
+                    if handoff.get("loading"):
+                        self.widget.tasks = dict(
+                            tasks, handoff=dict(handoff, loading=False, error=message)
+                        )
             if (
                 failed
                 or (status is not status_before and status.get("kind") == "error")
@@ -11953,6 +12076,7 @@ class MigrationController(
             ),
             "source_freshness": plan.get("source_freshness"),
         }
+        self._publish_handoff()
         for name in (
             "groups",
             "items",
@@ -11989,7 +12113,6 @@ class MigrationController(
             self._publish_history_views()
         else:
             self._publish_history()
-        self._publish_handoff()
         self._refresh_closeout(plan)
         self._publish_policy()
         self._publish_home()
@@ -12132,6 +12255,7 @@ class MigrationController(
                 actors.setdefault(row["assignee_key"], row["assigned_actor"] or "")
         people = self._people()
         self.widget.tasks = {
+            "handoff": (self.widget.tasks or {}).get("handoff", {}),
             "me": session._actor_name(),
             "actors": sorted(actors.items(), key=lambda kv: kv[1].casefold()),
             "people": [
@@ -12358,7 +12482,14 @@ class MigrationController(
 
     def plan(self, data: Dict[str, Any]) -> None:
         session = self._require_session()
+        tasks = self.widget.tasks or {}
+        handoff = tasks.get("handoff") or {}
+        receiver_startup = handoff.get("loading") or handoff.get("error")
         if data.get("saved"):
+            if receiver_startup:
+                self.widget.tasks = dict(
+                    tasks, handoff=dict(handoff, loading=True, error=None)
+                )
             # Opening a view that needs the plan: the plan held, else the saved
             # revision (no planning, no Purview read), else a plan is built.
             held = session.held_plan()
@@ -12367,6 +12498,8 @@ class MigrationController(
                 try:
                     held = session.saved_plan(hold=True)
                 except Exception:  # noqa: BLE001 - not readable: plan as usual
+                    if receiver_startup:
+                        raise  # A receiver must not rebuild a plan that failed to read.
                     held = None
             if held is not None:
                 self._publish_plan(held)
@@ -12398,6 +12531,8 @@ class MigrationController(
             try:
                 updated = session.plan_from_saved(progress=stage)
             except MigrationBlockedError as exc:
+                if receiver_startup:
+                    raise
                 self.widget.home = {
                     "partial": True,
                     "plan_state": "review",
