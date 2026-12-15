@@ -1,6 +1,7 @@
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 _WIDGET_CSS = """
 .slls-mmm {
@@ -941,6 +942,8 @@ function render({ model, el }) {
         else if (e.key === "Escape" && fsMode) setFullscreen(false);
     });
     renderFsBtn();
+    header.appendChild(sllsFontSizeButton(root, "slls-mmm-btn slls-mmm-btn-icon"));
+    header.appendChild(sllsToolInfoButton(root, SLLS_TOOL_INFO, "slls-mmm-btn slls-mmm-btn-icon"));
     header.appendChild(fsBtn);
 
     const themeBtn = document.createElement("button");
@@ -2156,10 +2159,13 @@ from sempy_labs._ui_components import (  # noqa: E402
     list_picker_workspaces as _list_picker_workspaces,
     render_attribution_html as _ui_render_attribution_html,
     scoped_attribution_css as _ui_scoped_attribution_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-mmm")
-_WIDGET_JS = _WIDGET_JS.replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
+_WIDGET_JS = _ui_tool_info_js("mini_model_manager") + _WIDGET_JS.replace(
+    "__SLLS_ATTRIBUTION__", _ui_render_attribution_html()
+)
 
 _WIDGET_JS = (
     _WIDGET_JS.replace("__SLLS_ICON_COLUMN__", _UI_ICONS["column"])
@@ -2228,6 +2234,7 @@ def _model_metadata(tom) -> dict:
 
 
 @log
+@silent_ui
 def mini_model_manager(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -2273,7 +2280,6 @@ def mini_model_manager(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._helper_functions import (
         _pure_python_notebook,
         resolve_workspace_name_and_id,
@@ -2745,4 +2751,4 @@ def mini_model_manager(
     # Keep a reference on the widget so the Python-side observer is not garbage
     # collected after this function returns. We intentionally do NOT return the
     # widget to avoid Jupyter auto-displaying it a second time after `display()`.
-    display(widget)
+    display_widget(widget)

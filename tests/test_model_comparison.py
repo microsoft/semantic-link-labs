@@ -263,4 +263,4 @@ def test_comparison_runs_through_the_backend_callback():
     assert "connect_semantic_model(" in source
     assert "readonly=True" in source
     # Displayed, never returned (returning it double-renders in Jupyter).
-    assert source.rstrip().endswith("display(widget)")
+    assert source.rstrip().endswith("display_widget(widget)")

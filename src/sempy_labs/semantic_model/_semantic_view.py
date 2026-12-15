@@ -1,9 +1,11 @@
 from uuid import UUID
 from typing import Optional
+import pandas as pd
 from sempy_labs._helper_functions import (
     resolve_lakehouse_name_and_id,
     resolve_workspace_name_and_id,
     _base_api,
+    _create_dataframe,
 )
 from sempy._utils._log import log
 import sempy_labs._icons as icons
@@ -65,3 +67,59 @@ def publish_semantic_view(
     )
 
     return result if isinstance(result, dict) else {}
+
+
+@log
+def list_semantic_views(
+    lakehouse: Optional[str | UUID] = None,
+    workspace: Optional[str | UUID] = None,
+) -> pd.DataFrame:
+    """
+    Lists the semantic views authored inside a lakehouse.
+
+    This is a wrapper function for the following API: `Semantic Views - List (beta) <https://learn.microsoft.com/rest/api/fabric/lakehouse/semantic-views/list(beta)>`_.
+
+    Service Principal Authentication is supported (see `here <https://github.com/microsoft/semantic-link-labs/blob/main/notebooks/Service%20Principal.ipynb>`_ for examples).
+
+    Parameters
+    ----------
+    lakehouse : str | uuid.UUID, default=None
+        Name or ID of the lakehouse.
+        Defaults to None which resolves to the lakehouse attached to the notebook.
+    workspace : str | uuid.UUID, default=None
+        The workspace name or ID.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A pandas dataframe showing the semantic views in the lakehouse, by
+        'Semantic View Name' (the name used by :func:`publish_semantic_view`).
+    """
+
+    workspace_id = resolve_workspace_name_and_id(workspace)[1]
+    lakehouse_id = resolve_lakehouse_name_and_id(
+        lakehouse=lakehouse, workspace=workspace_id
+    )[1]
+
+    columns = {
+        "Semantic View Name": "string",
+    }
+
+    responses = _base_api(
+        request=f"/v1/workspaces/{workspace_id}/lakehouses/{lakehouse_id}/semanticViews?beta=True",
+        uses_pagination=True,
+        client="fabric_sp",
+    )
+
+    rows = [
+        {"Semantic View Name": view.get("name")}
+        for r in responses
+        for view in r.get("value", [])
+    ]
+
+    if not rows:
+        return _create_dataframe(columns=columns)
+
+    return pd.DataFrame(rows, columns=list(columns))

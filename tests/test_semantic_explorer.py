@@ -1276,6 +1276,10 @@ class _FakeOneLake:
         # or a given one.
         self.untyped = set()
         self.head_types = {}
+        # Paths still listed (as empty files) though they don't exist, as a
+        # deleted shortcut is for a while: path -> how many more listings
+        # show it.
+        self.ghosts = {}
         self.calls = []
 
     def hidden(self, path, directory):
@@ -1321,6 +1325,11 @@ class _FakeOneLake:
                             "etag": self.etag(name),
                         }
                     )
+            for name, left in self.ghosts.items():
+                rest = sx._relative_path(name, directory)
+                if left > 0 and rest and (recursive or "/" not in rest):
+                    self.ghosts[name] = left - 1
+                    paths.append({"name": f"{item}/{name}", "contentLength": "0"})
             return _FakeResponse(body={"paths": paths})
         rel = path.split("/", 1)[1]
         if method == "HEAD":
@@ -2068,6 +2077,193 @@ def test_adding_an_existing_view_moves_or_links_its_folder(monkeypatch):
         }
     ]
     assert f"{root}/remote/remote.yaml" in lake.files  # Not moved.
+
+
+def test_adding_an_existing_view_as_a_shortcut_or_from_a_combined_view(monkeypatch):
+    import sempy_labs._helper_functions as hf
+
+    root = "Context/Semantic Views"
+    fin = _VIEW_METRICS.replace("name: sales\nmetrics", "name: finance\nmetrics")
+    lake = _FakeOneLake(
+        files={
+            f"{root}/sales/a.yaml": _VIEW_SCHEMA,
+            f"{root}/sales/b.yaml": _VIEW_METRICS,
+            f"{root}/finance/f.yaml": fin,
+            f"{root}/group/x/x.yaml": fin,
+            f"{root}/group/y/y.yaml": fin,
+        }
+    )
+    posts = []
+    monkeypatch.setattr(
+        hf, "_base_api", lambda **kw: posts.append(kw) or _FakeResponse(201)
+    )
+    widget, send = _view_explorer_widget(monkeypatch)
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+
+    def add(view, **kw):
+        return send(
+            action="add_view_folder",
+            workspace_id="ws-id",
+            lakehouse_id="lh-id",
+            view=view,
+            request_id=1,
+            **kw,
+        )
+
+    for view, error in (
+        ("sales/x", "added to itself"),
+        ("group/../x", "isn't a valid"),
+    ):
+        result = add(view)
+        assert not result["ok"] and error in result["error"], (view, result["error"])
+
+    # A view of the same lakehouse can be added as a shortcut: it stays.
+    result = add("finance", shortcut=True)
+    assert result["ok"] and result["data"]["moved"] is False
+    assert [p["payload"] for p in posts if p.get("method") == "post"] == [
+        {
+            "path": f"{root}/sales",
+            "name": "finance",
+            "target": {
+                "oneLake": {
+                    "workspaceId": "ws-id",
+                    "itemId": "lh-id",
+                    "path": f"{root}/finance",
+                }
+            },
+        }
+    ]
+    assert f"{root}/finance/f.yaml" in lake.files
+
+    # A view nested in a combined view moves into a folder named after it.
+    result = add("group/x")
+    assert result["ok"] and result["data"] == {
+        "view": "sales",
+        "folder": "x",
+        "moved": True,
+    }
+    assert f"{root}/sales/x/x.yaml" in lake.files
+    assert not any(p.startswith(f"{root}/group/x/") for p in lake.files)
+    assert f"{root}/group/y/y.yaml" in lake.files
+
+
+def test_removing_a_shortcut_yaml_file_deletes_its_shortcut(monkeypatch):
+    import sempy_labs._helper_functions as hf
+
+    root = "Context/Semantic Views"
+    fin = _VIEW_METRICS.replace("name: sales\nmetrics", "name: finance\nmetrics")
+    shortcut = f"{root}/sales/grp/fin"
+    lake = _FakeOneLake(
+        files={
+            f"{root}/sales/a.yaml": _VIEW_SCHEMA,
+            f"{shortcut}/f.yaml": fin,
+            f"{shortcut}/more/g.yaml": fin,
+        },
+        shortcuts={
+            shortcut: {
+                "type": "OneLake",
+                "workspace_id": "ws2",
+                "item_id": "lh2",
+                "path": f"{root}/finance",
+                "location": "",
+            }
+        },
+    )
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+    # A deleted shortcut OneLake still lists isn't one of the view's files.
+    lake.ghosts[f"{root}/sales/old"] = float("inf")
+    # The YAML files say which shortcut in the view they are in.
+    files = sx._semantic_view_payload("ws-id", "lh-id", "sales")["files"]
+    assert {f["path"]: f["shortcut_root"] for f in files} == {
+        "a.yaml": "",
+        "grp/fin/f.yaml": "grp/fin",
+        "grp/fin/more/g.yaml": "grp/fin",
+    }
+    lake.ghosts.clear()
+
+    deleted = []
+
+    def api(**kw):
+        # Deleting a shortcut removes it and its content (not its target);
+        # OneLake still lists it for a while.
+        if kw.get("method") == "delete":
+            deleted.append(kw["request"])
+            del lake.shortcuts[shortcut]
+            lake.files = {
+                k: v for k, v in lake.files.items() if not k.startswith(shortcut)
+            }
+            lake.folders = {f for f in lake.folders if not f.startswith(shortcut)}
+            lake.ghosts[shortcut] = 2
+        return _FakeResponse(200)
+
+    import time
+
+    sleeps = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+
+    monkeypatch.setattr(hf, "_base_api", api)
+    widget, send = _view_explorer_widget(monkeypatch)
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+
+    def remove(file, **kw):
+        return send(action="remove_view_file", file=file, request_id=1, **kw)
+
+    result = remove("a.yaml", shortcut=True)
+    assert not result["ok"] and "isn't in a shortcut" in result["error"]
+    result = remove("grp/fin/f.yaml", name="x")
+    assert not result["ok"] and "is a shortcut" in result["error"]
+    assert not deleted
+
+    result = remove("grp/fin/f.yaml", shortcut=True)
+    assert result["ok"] and result["data"] == {
+        "shortcut": "grp/fin",
+        "files": ["grp/fin/f.yaml", "grp/fin/more/g.yaml"],
+    }
+    assert deleted == [
+        "/v1/workspaces/ws-id/items/lh-id/shortcuts/Context/Semantic%20Views/sales/grp/fin"
+    ]
+    # The view is read once the deleted shortcut is no longer listed, and the
+    # folder left empty is removed; the view's own file stays.
+    assert sleeps == [1, 1] and lake.ghosts[shortcut] == 0
+    assert f"{root}/sales/grp" not in lake.folders
+    assert sorted(p for p in lake.files if p.startswith(root)) == [
+        f"{root}/sales/a.yaml"
+    ]
+
+    # A shortcut holding every YAML file of the view isn't removed.
+    lake.files = {f"{shortcut}/f.yaml": fin.encode()}
+    lake.folders |= {f"{root}/sales/grp", shortcut}
+    lake.shortcuts[shortcut] = {"type": "OneLake"}
+    result = remove("grp/fin/f.yaml", shortcut=True)
+    assert not result["ok"] and "all the view's YAML files" in result["error"]
+    assert len(deleted) == 1
+
+
+def test_a_file_not_yet_readable_through_a_new_shortcut_is_read_from_its_target(
+    monkeypatch,
+):
+    root = "Context/Semantic Views"
+    # Right after a shortcut is created, its files are listed through it but
+    # reading them returns 404 (here: only the target has the file).
+    lake = _FakeOneLake(
+        files={f"{root}/comb/sv1/sv1.yaml": "name: sv1\n"},
+        shortcuts={
+            f"{root}/all/sv1": {
+                "type": "OneLake",
+                "workspace_id": "ws",
+                "item_id": "lh",
+                "path": f"{root}/comb/sv1",
+                "location": "",
+            }
+        },
+    )
+    monkeypatch.setattr(sx, "_onelake_request", lake)
+
+    assert sx._onelake_read("ws", "lh", f"{root}/all/sv1/sv1.yaml") == "name: sv1\n"
+    # Missing files still fail, with the path which was read.
+    for path in (f"{root}/all/sv1/gone.yaml", f"{root}/other/x.yaml"):
+        with pytest.raises(ValueError, match=f"read '{path}' \\(HTTP 404\\)"):
+            sx._onelake_read("ws", "lh", path)
 
 
 def test_adding_an_existing_view_to_a_single_file_view_combines_it(monkeypatch):
@@ -2971,6 +3167,163 @@ def test_batched_actions_run_once_each_in_order(monkeypatch):
     assert calls[-1] == "x"
 
 
+def test_view_eligibility_scan_finds_direct_lake_on_lakehouse_models(monkeypatch):
+    import sempy_labs._helper_functions as hf
+
+    widget, send = _view_explorer_widget(monkeypatch)
+
+    def base_api(request, **kwargs):
+        if "ws-b" in request:
+            raise RuntimeError("403 Forbidden")
+        return [
+            {"value": [{"id": "m2", "displayName": "sales"}]},
+            {"value": [{"id": "m1", "displayName": "Finance"}]},
+        ]
+
+    monkeypatch.setattr(hf, "_base_api", base_api)
+    # Expanding a workspace in the tree lists its semantic models (by name).
+    browsed = send(action="sve_browse", workspace_id="ws-b", request_id=1)
+    assert browsed["data"] == {
+        "models": [],
+        "errors": [{"workspace_id": "ws-b", "error": "403 Forbidden"}],
+    }
+    # Chosen semantic models (from any workspaces) are deduplicated and
+    # limited to 20.
+    chosen = [{"id": "m1", "name": "A", "workspace_id": "ws-a"}] * 2
+    assert send(action="sve_models", models=chosen, request_id=10)["data"] == {
+        "models": [{"id": "m1", "name": "A", "workspace_id": "ws-a"}],
+        "errors": [],
+    }
+    twenty_one = [{"id": f"m{i}", "workspace_id": f"ws{i % 3}"} for i in range(21)]
+    too_many = send(action="sve_models", models=twenty_one, request_id=11)
+    assert not too_many["ok"] and "up to 20" in too_many["error"]
+    assert not send(action="sve_models", models=[], request_id=13)["ok"]
+    browsed = send(action="sve_browse", workspace_id="ws-a", request_id=12)
+    assert [m["id"] for m in browsed["data"]["models"]] == ["m1", "m2"]
+
+    requests = []
+
+    import pandas as pd
+    import sempy.fabric
+
+    nan = float("nan")
+    # EVALUATE INFO.VIEW.TABLES() rows: name, storage mode, calculation group
+    # precedence, expression (calculated tables).
+    tables = {
+        "Finance": [("Sales", "Direct Lake", nan, ""), ("Budget", "Import", nan, ""),
+                    ("Calc", "Import", nan, "ROW(\"x\", 1)"), ("Time intel", "Import", 1.0, "")],
+        "sales": [("Sales", "Direct Lake", nan, "")],
+        "Imported": [("Sales", "Import", nan, "")],
+    }  # fmt: skip
+    queries = []
+
+    def evaluate_dax(dataset, dax_string, workspace=None, **kwargs):
+        queries.append((dataset, dax_string, workspace))
+        columns = [
+            "[Name]",
+            "[StorageMode]",
+            "[CalculationGroupPrecedence]",
+            "[Expression]",
+        ]
+        return pd.DataFrame(tables[dataset], columns=columns)
+
+    monkeypatch.setattr(sempy.fabric, "evaluate_dax", evaluate_dax)
+    monkeypatch.setattr(
+        sempy.fabric, "create_tom_server", lambda **kw: pytest.fail("TOM was used")
+    )
+
+    def item(i, t, n):
+        return {"id": i, "type": t, "displayName": n, "workspaceId": "ws-a"}
+
+    relations = {
+        # Through its SQL analytics endpoint, which belongs to the lakehouse.
+        "m1": {"items": [item("EP", "SQLEndpoint", "Lake"), item("LH", "Lakehouse", "Lake"),
+                         item("NB", "Notebook", "Load")],
+               "relations": [{"itemId": "m1", "dependentOnItemId": "EP", "relationType": "Association"},
+                             {"itemId": "LH", "dependentOnItemId": "EP", "relationType": "CascadeDelete"},
+                             {"itemId": "NB", "dependentOnItemId": "LH", "relationType": "Association"}],
+               "workspaces": [{"id": "ws-a", "displayName": "A"}]},
+        "m2": {"items": [item("LH", "Lakehouse", "Lake")],
+               "relations": [{"itemId": "m2", "dependentOnItemId": "LH", "relationType": "Association"}],
+               "workspaces": [{"id": "ws-a", "displayName": "A"}]},
+    }  # fmt: skip
+
+    def relations_api(request, **kwargs):
+        requests.append(request)
+        model_id = request.split("/items/")[1].split("/")[0]
+        return types.SimpleNamespace(json=lambda: relations[model_id])
+
+    monkeypatch.setattr(hf, "_base_api", relations_api)
+    views = []
+    monkeypatch.setattr(
+        sx,
+        "_list_semantic_views",
+        lambda ws, lh: views.append(lh) or [{"name": "Sales"}],
+    )
+
+    def analyze(model_id, name):
+        return send(
+            action="sve_model",
+            workspace_id="ws-a",
+            workspace_name="A",
+            dataset_id=model_id,
+            name=name,
+            request_id=20,
+        )["data"]
+
+    eligible = analyze("m1", "Finance")
+    assert eligible["status"] == "eligible"
+    assert (eligible["direct_lake_tables"], eligible["other_tables"]) == (1, 1)
+    assert [(s["id"], s["type"], s["workspace_name"]) for s in eligible["sources"]] == [
+        ("LH", "Lakehouse", "A")
+    ]
+    assert eligible["notes"] == [
+        "1 table in Import mode isn't Direct Lake.",
+        "It reads the lakehouse through its SQL analytics endpoint.",
+    ]
+    # The model a semantic view publishes (its name, in the lakehouse's
+    # workspace) isn't eligible; the lakehouse's views are read once a scan.
+    assert analyze("m2", "sales")["status"] == "view_model"
+    assert views == ["LH"]
+    # An import model's upstream relations aren't read.
+    assert analyze("m3", "Imported")["status"] == "ineligible"
+    # Storage modes come from one DAX query per model, by workspace and model
+    # name (nothing to resolve); each Direct Lake model then costs one REST
+    # call, with no item, workspace or internal metadata lookups.
+    assert queries == [
+        ("Finance", "EVALUATE INFO.VIEW.TABLES()", "A"),
+        ("sales", "EVALUATE INFO.VIEW.TABLES()", "A"),
+        ("Imported", "EVALUATE INFO.VIEW.TABLES()", "A"),
+    ]
+    assert requests == [
+        "/v1/workspaces/ws-a/items/m1/relations/upstream?beta=True",
+        "/v1/workspaces/ws-a/items/m2/relations/upstream?beta=True",
+    ]
+
+
+def _src(name, kind):
+    return {"id": name, "name": name, "type": kind, "workspace_id": "", "workspace_name": "", "sql_endpoint": False}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "storage, sources, error, status, expected",
+    [
+        ({"other_tables": ["T"], "other_modes": ["Import"]}, [], "", "ineligible", "doesn't use Direct Lake (Import mode)"),
+        ({"direct_lake_tables": ["T"]}, [_src("WH", "Warehouse")], "", "ineligible", "uses the WH warehouse, not a lakehouse"),
+        ({"direct_lake_tables": ["T"]}, [_src("DB", "MirroredDatabase")], "", "ineligible", "the DB mirrored database"),
+        ({"direct_lake_tables": ["T"]}, [], "403 Forbidden", "unverified", "couldn't be read: 403 Forbidden"),
+        ({"direct_lake_tables": ["T"]}, [], "", "unverified", "No upstream item"),
+        ({"direct_lake_tables": ["T"]}, [_src("EP", "SQLEndpoint")], "", "unverified", "SQL analytics endpoint"),
+    ],
+)  # fmt: skip
+def test_view_eligibility_explains_why_a_model_isnt_eligible(
+    storage, sources, error, status, expected
+):
+    result = sx._classify_view_eligibility(storage, sources, error)
+    assert result["status"] == status
+    assert expected in result["reason"]
+
+
 def _step_states(status):
     return {s["id"]: s["state"] for s in status.get("steps") or []}
 
@@ -3187,6 +3540,144 @@ def test_refresh_manager_sidebar_runs_on_the_explorers_prefixed_traits(monkeypat
     assert view.dark_mode is True
 
 
+def _prefixed_host(prefix, traits):
+    import traitlets
+
+    host = type(
+        "Host",
+        (traitlets.HasTraits,),
+        {
+            "dark_mode": traitlets.Bool(True),
+            **{prefix + n: t for n, t in traits.items()},
+        },
+    )()
+    return host, sx._PrefixedTraits(host, prefix, ("dark_mode",))
+
+
+def test_lineage_view_loads_only_once_opened_and_follows_the_model(monkeypatch):
+    import traitlets
+    import sempy.fabric as fabric
+    import sempy_labs._helper_functions as hf
+    from sempy_labs.semantic_model import _lineage_view as lv
+
+    calls = []
+
+    def relations(item, workspace):
+        calls.append(item)
+        return {
+            "items": [{"id": "r1", "type": "Report", "displayName": "Sales report"}],
+            "relations": [{"itemId": "r1", "dependentOnItemId": item}],
+        }
+
+    monkeypatch.setattr(hf, "get_downstream_relations", relations)
+    monkeypatch.setattr(fabric, "list_reports", lambda workspace: 1 / 0)
+    host, view = _prefixed_host("lv_", lv._lineage_view_traits(traitlets))
+    on_run, follow_model = lv._lineage_view_attach(
+        view, "WS", "ws1", "Sales", "ds1", load=False
+    )
+    host.observe(on_run, names=["lv_run"])
+
+    # Embedded, nothing is fetched until the view asks for its reports.
+    assert calls == [] and host.lv_connected and not host.lv_loaded
+    follow_model("WS", "ws1", "Finance", "ds2")
+    assert calls == [] and host.lv_dataset_id == "ds2"
+
+    host.lv_pending_action = {"action": "load"}
+    host.lv_run += 1
+    assert calls == ["ds2"] and host.lv_loaded
+    assert [r["name"] for r in host.lv_reports] == ["Sales report"]
+
+    # Once used, it reloads when the explorer opens another model.
+    follow_model("WS", "ws1", "Sales", "ds1")
+    assert calls == ["ds2", "ds1"] and host.lv_loaded
+    assert (host.lv_dataset_name, host.lv_analyzed) == ("Sales", False)
+
+
+def test_find_unused_objects_follows_the_explorers_model(monkeypatch):
+    import traitlets
+    from sempy_labs.semantic_model import _find_unused_objects as fuo
+
+    detected = []
+    monkeypatch.setattr(
+        fuo,
+        "_list_downstream_reports",
+        lambda ds, ws: detected.append(ds)
+        or [{"id": "r1", "name": "R", "workspace": "WS"}],
+    )
+    host, view = _prefixed_host("fuo_", fuo._fuo_traits(traitlets))
+    on_run, follow_model = fuo._fuo_attach(view, "Sales", "ds1", "WS", "ws1")
+    host.observe(on_run, names=["fuo_run"])
+    assert (host.fuo_screen, host.fuo_connected) == ("config", True)
+
+    host.fuo_pending_action = {"action": "detect_reports"}
+    host.fuo_run += 1
+    assert detected == ["ds1"] and host.fuo_reports_checked
+    host.fuo_has_results = True
+    host.fuo_screen = "results"
+
+    # The same model (e.g. after a save) keeps the results on screen.
+    follow_model("WS", "ws1", "Sales", "ds1")
+    assert host.fuo_screen == "results" and host.fuo_has_results
+
+    # Another model starts over, with its own downstream reports.
+    follow_model("WS", "ws1", "Finance", "ds2")
+    assert (host.fuo_screen, host.fuo_has_results, host.fuo_dataset_name) == (
+        "config",
+        False,
+        "Finance",
+    )
+    assert detected == ["ds1", "ds2"] and host.fuo_reports_checked
+
+
+def test_direct_lake_migration_starts_afresh_on_the_explorers_model(monkeypatch):
+    import traitlets
+    import sempy_labs.tom
+    from sempy_labs.semantic_model import _direct_lake_migration as dlm
+
+    listed = []
+    monkeypatch.setattr(
+        dlm,
+        "_list_picker_workspaces",
+        lambda ws_id, ws_name: listed.append(ws_id) or [{"id": "ws1", "name": "WS"}],
+    )
+
+    def offline(**kwargs):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(sempy_labs.tom, "connect_semantic_model", offline)
+    host, view = _prefixed_host("dlm_", dlm._dl_migration_traits(traitlets))
+    on_run, follow_model = dlm._dl_migration_attach(
+        view, "WS", "ws1", "Sales", "ds1", load=False
+    )
+    host.observe(on_run, names=["dlm_run"])
+
+    # Embedded, nothing is fetched until the wizard is shown.
+    assert listed == [] and host.dlm_connected
+    assert host.dlm_new_model_name == "Sales (Direct Lake)"
+
+    host.dlm_new_model_name = "Edited"
+    host.dlm_screen = "preview"
+    for _ in range(2):
+        host.dlm_pending_action = {
+            "action": "analyze",
+            "reset": True,
+            "include_workspaces": True,
+        }
+        host.dlm_run += 1
+    # The workspaces are loaded once; each showing starts the wizard over.
+    assert listed == ["ws1"]
+    assert (host.dlm_screen, host.dlm_new_model_name) == (
+        "analyze",
+        "Sales (Direct Lake)",
+    )
+    assert "offline" in host.dlm_status["message"]
+
+    follow_model("WS 2", "ws2", "Finance", "ds2")
+    assert (host.dlm_dataset_id, host.dlm_target_workspace_id) == ("ds2", "ws2")
+    assert host.dlm_new_model_name == "Finance (Direct Lake)"
+    assert host.dlm_connect_done == 1
+
+
 def test_new_cultures_are_validated_and_functions_need_level_1702(
     fake_clr, monkeypatch
 ):
@@ -3353,3 +3844,730 @@ def test_backup_files_and_restore_across_workspaces(monkeypatch):
     assert calls[1][1]["file_path"] == "Sales.abf"
     assert calls[1][1]["workspace"] == "ws2"
     assert result["message"].endswith("Restored 'Sales Copy' from 'Sales.abf'.")
+
+
+def _report_part(path, node):
+    import base64
+
+    return {
+        "path": path,
+        "payload": base64.b64encode(json.dumps(node).encode("utf-8")).decode("utf-8"),
+    }
+
+
+def _visual_query():
+    src = {"SourceRef": {"Source": "s"}}
+    return {
+        "From": [{"Name": "s", "Entity": "Sales"}, {"Name": "d", "Entity": "Date"}],
+        "Select": [
+            {"Column": {"Expression": src, "Property": "Amount"}},
+            {"Measure": {"Expression": src, "Property": "Total"}},
+            {"Measure": {"Expression": src, "Property": "Report only"}},
+            {
+                "HierarchyLevel": {
+                    "Expression": {
+                        "Hierarchy": {
+                            "Expression": {"SourceRef": {"Source": "d"}},
+                            "Hierarchy": "Calendar",
+                        }
+                    },
+                    "Level": "Year",
+                }
+            },
+        ],
+    }
+
+
+def _report_parts():
+    return [
+        _report_part("definition/pages/p/visuals/v/visual.json", _visual_query()),
+        _report_part(
+            "definition/reportExtensions.json",
+            {"entities": [{"name": "Sales", "measures": [{"name": "Report only"}]}]},
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "objects, expected",
+    [
+        # A table matches every reference to an object in it.
+        (
+            [{"objectType": "Table", "name": "sales"}],
+            {"Amount", "Total", "Report only"},
+        ),
+        ([{"objectType": "Column", "table": "Sales", "name": "Amount"}], {"Amount"}),
+        # Measures are model-wide; the report's own measures never match.
+        ([{"objectType": "Measure", "table": "Other", "name": "Total"}], {"Total"}),
+        ([{"objectType": "Measure", "name": "Report only"}], set()),
+        # A hierarchy matches references to its levels.
+        ([{"objectType": "Hierarchy", "table": "Date", "name": "Calendar"}], {"Year"}),
+        ([{"objectType": "Column", "table": "Sales", "name": "Qty"}], set()),
+    ],
+)
+def test_report_impact_matches_the_references_to_changed_objects(objects, expected):
+    from sempy_labs.semantic_model._lineage_view import _report_impact_matches
+
+    matches = _report_impact_matches(_report_parts(), objects)
+
+    assert {m["name"] for m in matches} == expected
+
+
+def test_report_fixes_rewrite_the_references_to_a_renamed_object(monkeypatch):
+    import base64
+    import sempy_labs._helper_functions as hf
+    from sempy_labs.semantic_model import _lineage_view as lv
+
+    calls = []
+
+    def _api(request, **kw):
+        calls.append((request, kw))
+        if request.endswith("/getDefinition"):
+            return {"definition": {"parts": _report_parts()}}
+        return 200
+
+    monkeypatch.setattr(hf, "_base_api", _api)
+    lv._apply_fixes_to_report(
+        "r1",
+        "ws1",
+        [
+            {
+                "objectType": "Column",
+                "oldTable": "Sales",
+                "oldName": "Amount",
+                "oldHierarchy": "",
+                "newTable": "Sales",
+                "newName": "Net amount",
+                "newHierarchy": "",
+            }
+        ],
+    )
+
+    request, kw = calls[-1]
+    assert request == "/v1/workspaces/ws1/reports/r1/updateDefinition"
+    parts = kw["payload"]["definition"]["parts"]
+    visual = json.loads(base64.b64decode(parts[0]["payload"]))
+    assert visual["Select"][0]["Column"]["Property"] == "Net amount"
+    assert (
+        lv._report_impact_matches(
+            parts, [{"objectType": "Column", "table": "Sales", "name": "Amount"}]
+        )
+        == []
+    )
+
+
+def _table_creation_tom(fake_clr):
+    refreshed = []
+
+    def table():
+        t = _Obj(
+            "Table",
+            Columns=_Coll(),
+            Measures=_Coll(),
+            Hierarchies=_Coll(),
+            Partitions=_Coll(),
+            CalculationGroup=None,
+            Description="",
+            IsHidden=False,
+        )
+        t.RequestRefresh = lambda kind: refreshed.append((t.Name, kind))
+        return t
+
+    class _CalculatedColumn(_Obj):
+        ExpressionContext = None
+
+        def __init__(self):
+            super().__init__("Column", Type="Calculated", SortByColumn=None)
+
+    fake_clr.Table = table
+    fake_clr.CalculatedColumn = _CalculatedColumn
+    fake_clr.DataColumn = lambda: _Obj("Column", DataType=None, SortByColumn=None)
+    fake_clr.ExpressionContext = _EnumType(
+        "ExpressionContext", ["Standard", "UserContext"]
+    )
+    fake_clr.RefreshType = types.SimpleNamespace(Calculate="Calculate")
+    fake_clr.ModeType = types.SimpleNamespace(
+        Import="Import", DirectQuery="DirectQuery", DirectLake="DirectLake"
+    )
+    fake_clr.MPartitionSource = lambda: types.SimpleNamespace(Expression="", kind="M")
+    fake_clr.EntityPartitionSource = lambda: types.SimpleNamespace(
+        EntityName="", SchemaName="", ExpressionSource=None, kind="Entity"
+    )
+    fake_clr.NamedExpression = lambda: _Obj("Expression", Name="", Expression="")
+    fake_clr.ExpressionKind = types.SimpleNamespace(M="M")
+    return refreshed
+
+
+def test_new_calculated_table_is_calculated_on_save(fake_clr):
+    refreshed = _table_creation_tom(fake_clr)
+    model = _build_model()
+    creates = [
+        {
+            "type": "table",
+            "kind": "calculated_table",
+            "name": "Years",
+            "props": {"Expression": "VALUES(Dates[Date])", "IsHidden": True},
+        }
+    ]
+
+    sx._apply_changes(_tom(model), creates, [], [])
+
+    years = model.Tables["Years"]
+    [partition] = years.Partitions
+    assert (str(partition.SourceType), partition.Source.Expression) == (
+        "Calculated",
+        "VALUES(Dates[Date])",
+    )
+    assert years.IsHidden is True
+    assert refreshed == [("Years", "Calculate")]
+    creates[0]["props"] = {"Expression": " "}
+    creates[0]["name"] = "Empty"
+    with pytest.raises(ValueError, match="needs a DAX expression"):
+        sx._apply_changes(_tom(model), creates, [], [])
+
+
+def test_new_table_partitions_are_planned_from_the_source(fake_clr, monkeypatch):
+    import sempy_labs.directlake._generate_shared_expression as gse
+
+    monkeypatch.setattr(
+        gse,
+        "generate_shared_expression",
+        lambda item, item_type, workspace, use_sql_endpoint: f"onelake {item}",
+    )
+    model = _build_model()
+    _direct_lake_table(model)
+    model.Expressions["DatabaseQuery"].Expression = (
+        'let\n\tdatabase = Sql.Database("srv.fabric.microsoft.com", "ep1")\nin\n\tdatabase'
+    )
+    model.Expressions.Add(_Obj("Expression", Name="Lake", Expression="onelake lh9"))
+    tom = _tom(model)
+    tom.get_direct_lake_sources = lambda: [
+        {"expressionName": "DatabaseQuery", "itemType": "Lakehouse"}
+    ]
+    existing = {"kind": "existing", "expressionName": "DatabaseQuery"}
+    lake = {"kind": "new", "sourceType": "Lakehouse", "workspaceId": "ws2"}
+    tables = [{"schema": "sales", "entity": "orders"}, {"schema": "", "entity": "a"}]
+
+    assert sx._source_table_plan(tom, existing, "DirectLake", tables) == {
+        "expression_name": "DatabaseQuery"
+    }
+    assert sx._source_table_plan(
+        tom, dict(lake, itemId="lh2", itemName="My Lake!"), "DirectLake", tables
+    ) == {
+        "expression_name": "",
+        "new_expression_name": "DL_My Lake",
+        "shared_expression": "onelake lh2",
+    }
+    # An identical shared expression is reused.
+    assert sx._source_table_plan(
+        tom, dict(lake, itemId="lh9"), "DirectLake", tables
+    ) == {"expression_name": "Lake"}
+    # Import reads a SQL endpoint source through its server and database...
+    sql = sx._source_table_plan(tom, existing, "Import", tables)["expressions"]
+    assert 'Source{[Schema="sales",Item="orders"]}[Data]' in sql[0]
+    assert 'Source{[Schema="dbo",Item="a"]}[Data]' in sql[1]
+    # ... and a new lakehouse through the Lakehouse connector.
+    [m] = sx._source_table_plan(
+        tom, dict(lake, itemId="lh3"), "DirectQuery", tables[:1]
+    )["expressions"]
+    assert 'Workspace{[lakehouseId="lh3"]}' in m
+    assert 'Name="orders", ItemKind="Table", Schema="sales"' in m
+
+
+def test_new_tables_get_their_staged_m_or_entity_partitions(fake_clr):
+    _table_creation_tom(fake_clr)
+    model = _build_model()
+    tom = _tom(model)
+    creates = [
+        {"type": "expression", "name": "DL_Lake", "props": {"Expression": "onelake"}},
+        {
+            "type": "table",
+            "kind": "data",
+            "name": "Orders",
+            "source": {"mode": "DirectLake", "schema": "sales", "entity": "orders"},
+        },
+        {
+            "type": "partition",
+            "kind": "entity",
+            "name": "Orders",
+            "table": "Orders",
+            "props": {
+                "Source.EntityName": "orders",
+                "Source.SchemaName": "sales",
+                "ExpressionSource": "DL_Lake",
+            },
+        },
+        {
+            "type": "column",
+            "kind": "data",
+            "name": "Id",
+            "table": "Orders",
+            "props": {"SourceColumn": "id", "DataType": "Int64"},
+        },
+        {
+            "type": "table",
+            "kind": "data",
+            "name": "Rates",
+            "source": {"mode": "DirectQuery", "entity": "rates"},
+        },
+        {
+            "type": "partition",
+            "kind": "m",
+            "name": "Rates",
+            "table": "Rates",
+            "props": {"Mode": "DirectQuery", "Expression": "let x = 1 in x"},
+        },
+    ]
+
+    sx._apply_changes(tom, creates, [], [])
+
+    orders = model.Tables["Orders"]
+    assert orders.SourceLineageTag == "[sales].[orders]"
+    [entity] = orders.Partitions
+    assert (entity.Name, entity.Mode, str(entity.SourceType)) == (
+        "Orders",
+        "DirectLake",
+        "Entity",
+    )
+    assert (entity.Source.EntityName, entity.Source.SchemaName) == ("orders", "sales")
+    assert entity.Source.ExpressionSource is model.Expressions["DL_Lake"]
+    assert model.Expressions["DL_Lake"].Expression == "onelake"
+    id_column = orders.Columns["Id"]
+    assert (id_column.SourceColumn, str(id_column.DataType)) == ("id", "Int64")
+    [rates] = model.Tables["Rates"].Partitions
+    assert (rates.Mode, str(rates.SourceType), rates.Source.Expression) == (
+        "DirectQuery",
+        "M",
+        "let x = 1 in x",
+    )
+    creates[2]["props"]["ExpressionSource"] = "Missing"
+    creates[1]["name"] = creates[2]["table"] = "Orders 2"
+    with pytest.raises(ValueError, match="'Missing' source expression"):
+        sx._apply_changes(tom, creates[1:3], [], [])
+
+
+def test_calculated_columns_on_direct_lake_tables_use_the_user_context(fake_clr):
+    _table_creation_tom(fake_clr)
+    model = _build_model()
+    _direct_lake_table(model)
+    creates = [
+        {"type": "column", "name": "Label", "table": "Customers"},
+        {"type": "column", "name": "Double", "table": "Sales"},
+    ]
+
+    sx._apply_changes(_tom(model), creates, [], [])
+
+    label = model.Tables["Customers"].Columns["Label"]
+    assert str(label.ExpressionContext) == "UserContext"
+    # The property needs compatibility level 1705.
+    assert model.Database.CompatibilityLevel == 1705
+    assert model.Tables["Sales"].Columns["Double"].ExpressionContext is None
+
+
+def test_new_levels_build_and_reorder_hierarchies(fake_clr):
+    fake_clr.Hierarchy = lambda: _Obj("Hierarchy", Levels=_Coll())
+    fake_clr.Level = lambda: _Obj("Level", Ordinal=0)
+    model = _build_model()
+    sales = model.Tables["Sales"]
+    geo = _Obj("Hierarchy", Name="Geo", Levels=_Coll())
+    sales.Hierarchies.Add(geo)
+    for i, name in enumerate(["Region", "Amount"]):
+        geo.Levels.Add(_Obj("Level", Name=name, Ordinal=i, Column=sales.Columns[name]))
+    level = {"type": "level", "table": "Sales"}
+    creates = [
+        # A new hierarchy with its staged levels (no seeded level).
+        {"type": "hierarchy", "name": "Calc", "table": "Sales"},
+        dict(
+            level,
+            name="Calc",
+            hierarchy="Calc",
+            props={"Column": "Double Amount", "Ordinal": 0},
+        ),
+        dict(
+            level,
+            name="Region",
+            hierarchy="Calc",
+            props={"Column": "Region", "Ordinal": 1},
+        ),
+        # A new first level of a saved hierarchy, which moves the others down.
+        dict(
+            level,
+            name="Double",
+            hierarchy="Geo",
+            props={"Column": "Double Amount", "Ordinal": 0},
+        ),
+    ]
+    target = {"type": "level", "table": "Sales", "hierarchy": "Geo"}
+    edits = [
+        {"target": dict(target, name="Region"), "property": "Ordinal", "value": 2},
+        {"target": dict(target, name="Amount"), "property": "Ordinal", "value": 1},
+    ]
+
+    sx._apply_changes(_tom(model), creates, edits, [])
+
+    def order(hierarchy):
+        levels = sorted(hierarchy.Levels, key=lambda lv: lv.Ordinal)
+        return [(lv.Ordinal, lv.Name, lv.Column.Name) for lv in levels]
+
+    assert order(sales.Hierarchies["Calc"]) == [
+        (0, "Calc", "Double Amount"),
+        (1, "Region", "Region"),
+    ]
+    assert order(geo) == [
+        (0, "Double", "Double Amount"),
+        (1, "Amount", "Amount"),
+        (2, "Region", "Region"),
+    ]
+    with pytest.raises(ValueError, match="column was not found"):
+        sx._apply_changes(
+            _tom(model),
+            [dict(level, name="X", hierarchy="Geo", props={"Column": "Nope"})],
+            [],
+            [],
+        )
+
+
+def test_calculated_table_column_maps_to_the_expression_result(fake_clr):
+    model = _build_model()
+    creates = [
+        {
+            "type": "column",
+            "kind": "calculatedTable",
+            "name": "Year",
+            "table": "Dates",
+            "props": {"IsHidden": True},
+        }
+    ]
+
+    sx._apply_changes(_tom(model), creates, [], [])
+
+    year = model.Tables["Dates"].Columns["Year"]
+    assert (year.Type, year.SourceColumn, year.IsNameInferred) == (
+        "CalculatedTableColumn",
+        "[Year]",
+        False,
+    )
+    assert year.IsDataTypeInferred is True and year.IsHidden is True
+    with pytest.raises(ValueError, match="not a calculated table"):
+        sx._apply_changes(_tom(model), [dict(creates[0], table="Sales")], [], [])
+
+
+def test_tmdl_of_a_new_object_applies_the_pending_changes(fake_clr, monkeypatch):
+    import contextlib
+    import IPython.display
+    import sempy_labs.tom
+    import sempy_labs._ui_components as ui
+
+    fake_clr.Measure = lambda: _Obj("Measure", Expression="")
+    fake_clr.JsonSerializer = types.SimpleNamespace(
+        SerializeObject=lambda o: f"{o.ObjectType} {o.Name} = {o.Expression}"
+    )
+    model = _build_model()
+
+    @contextlib.contextmanager
+    def connect(**kwargs):
+        assert kwargs["readonly"] is True
+        yield _tom(model)
+
+    shown = []
+    monkeypatch.setattr(IPython.display, "display", shown.append)
+    monkeypatch.setattr(ui, "run_widget_task", lambda fn, args: fn(*args))
+    monkeypatch.setattr(sempy_labs.tom, "connect_semantic_model", connect)
+    monkeypatch.setattr(
+        sx,
+        "_collect_explorer_state",
+        lambda ds, ws: {
+            "dataset_name": "Sales Model",
+            "dataset_id": "ds",
+            "workspace_name": "WS",
+            "workspace_id": "ws",
+            "payload": {},
+        },
+    )
+    sx.semantic_explorer(dataset="ds", workspace="ws")
+    widget = shown[0]
+    pending = {
+        "creates": [{"type": "measure", "name": "Margin", "table": "Sales"}],
+        "edits": [
+            {
+                "target": {"type": "measure", "table": "Sales", "name": "Margin"},
+                "property": "Expression",
+                "value": "[Total] * 0.1",
+            }
+        ],
+        "ops": [],
+    }
+
+    widget.pending_action = {
+        "action": "tmdl",
+        "request_id": 1,
+        "target": {"type": "measure", "table": "Sales", "name": "Margin"},
+        "pending": pending,
+    }
+    widget.run += 1
+
+    assert widget.result["ok"], widget.result
+    assert widget.result["data"]["text"] == "Measure Margin = [Total] * 0.1"
+    # The read-only connection's in-memory changes are discarded.
+    assert model.undone is True
+
+
+def test_new_object_templates_list_the_properties_each_kind_lacks(fake_clr):
+    def column(column_type, **props):
+        return lambda: _Obj(
+            "Column", Name="", Type=column_type, IsHidden=False, DataType=None, **props
+        )
+
+    fake_clr.DataColumn = column("Data", SourceColumn="")
+    fake_clr.CalculatedColumn = column("Calculated")
+    ctx = {"specs": {}, "enums": {}}
+
+    templates = sx._new_object_templates(ctx)
+
+    assert "SourceColumn" in templates["column:calculated"]["x"]
+    assert "SourceColumn" not in templates["column:data"]["x"]
+    assert templates["column:data"]["v"]["Type"] == "Data"
+    # Kinds the TOM library can't create are left out.
+    assert "measure" not in templates
+
+
+def _fake_model():
+    ns = types.SimpleNamespace
+
+    def col(name, source="", kind="Data", dtype="Int64"):
+        return ns(
+            Name=name,
+            SourceColumn=source,
+            Type=kind,
+            DataType=dtype,
+            Description="",
+            IsHidden=False,
+        )
+
+    def table(
+        name,
+        mode,
+        source_type="Entity",
+        entity="",
+        schema="",
+        expr=None,
+        columns=(),
+        measures=(),
+    ):
+        src = ns(EntityName=entity, SchemaName=schema, ExpressionSource=expr)
+        return ns(
+            Name=name,
+            Description="",
+            Partitions=[ns(Mode=mode, SourceType=source_type, Source=src)],
+            Columns=list(columns),
+            Measures=list(measures),
+        )
+
+    lake = ns(
+        Name="DL",
+        Expression='let S = AzureStorage.DataLake("https://onelake.dfs.fabric.microsoft.com/'
+        '11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222") in S',
+    )
+    sales = table(
+        "Sales",
+        "Default",
+        entity="fact_sales",
+        schema="dbo",
+        expr=lake,
+        columns=[
+            col("Amount", "amount", dtype="Double"),
+            col("Customer Key", "customer_key"),
+            col("Margin", kind="Calculated"),
+        ],
+        measures=[ns(Name="Total", Expression="SUM('Sales'[Amount])", Description="d")],
+    )
+    customers = table(
+        "Customers",
+        "DirectLake",
+        entity="dim_customer",
+        schema="dbo",
+        expr=lake,
+        columns=[
+            col("Customer Key", "customer_key"),
+            col("RowNumber-x", kind="RowNumber"),
+        ],
+    )
+    budget = table("Budget", "Import", source_type="M")
+    rel = ns(
+        Type="SingleColumn",
+        FromTable=ns(Name="Customers"),
+        FromColumn=ns(Name="Customer Key"),
+        FromCardinality="One",
+        ToTable=ns(Name="Sales"),
+        ToColumn=ns(Name="Customer Key"),
+        ToCardinality="Many",
+        IsActive=True,
+    )
+    return ns(
+        DefaultMode="DirectLake",
+        Expressions=[lake],
+        Tables=[sales, customers, budget],
+        Relationships=[rel],
+    )
+    # fmt: skip
+
+
+def test_model_objects_reads_direct_lake_sources_and_orients_relationships():
+    objects = sx._model_objects(_fake_model())
+    sales, customers, budget = objects["tables"]
+    assert (sales["direct_lake"], sales["entity"], sales["schema"]) == (
+        True,
+        "fact_sales",
+        "dbo",
+    )
+    assert sales["expression_ids"] == ["22222222-2222-2222-2222-222222222222"]
+    assert [
+        (c["name"], c["source_column"], c["type"], c["data_type"])
+        for c in sales["columns"]
+    ] == [
+        ("Amount", "amount", "Data", "double"),
+        ("Customer Key", "customer_key", "Data", "bigint"),
+        ("Margin", "", "Calculated", "bigint"),
+    ]
+    # Row-number columns are left out; import tables aren't Direct Lake.
+    assert [c["name"] for c in customers["columns"]] == ["Customer Key"]
+    assert (budget["direct_lake"], budget["modes"]) == (False, ["Import"])
+    assert objects["measures"] == [
+        {
+            "name": "Total",
+            "table": "Sales",
+            "expression": "SUM('Sales'[Amount])",
+            "description": "d",
+        }
+    ]
+    # The view's relationships go from the many side to the one side.
+    assert objects["relationships"] == [
+        {"from": "Sales", "from_column": "Customer Key", "to": "Customers", "to_column": "Customer Key",
+         "active": True, "many_to_many": False}
+    ]  # fmt: skip
+
+
+def test_add_from_model_plans_shortcuts_without_replacing_anything(monkeypatch):
+    import sempy.fabric
+    import sempy_labs._helper_functions as hf
+
+    model = _fake_model()
+    database = types.SimpleNamespace(Model=model)
+    server = types.SimpleNamespace(
+        Databases=types.SimpleNamespace(
+            Find=lambda i: database, FindByName=lambda n: None
+        ),
+        Dispose=lambda: None,
+    )
+    monkeypatch.setattr(sempy.fabric, "create_tom_server", lambda **kw: server)
+    lh = "22222222-2222-2222-2222-222222222222"
+    relations = {
+        "items": [
+            {
+                "id": lh,
+                "type": "Lakehouse",
+                "displayName": "Source LH",
+                "workspaceId": "ws-src",
+            }
+        ],
+        "relations": [
+            {"itemId": "m1", "dependentOnItemId": lh, "relationType": "Association"}
+        ],
+        "workspaces": [{"id": "ws-src", "displayName": "Src"}],
+    }
+    monkeypatch.setattr(hf, "_get_upstream_relations", lambda ws, item: relations)
+    monkeypatch.setattr(sx, "_list_semantic_views", lambda ws, lh: [])
+    monkeypatch.setattr(sx, "_lakehouse_has_schemas", lambda ws, lh: True)
+    # The view's lakehouse has a table named fact_sales, and a shortcut to the
+    # very dim_customer table.
+    monkeypatch.setattr(
+        sx,
+        "_onelake_shortcut_details",
+        lambda ws, item: {
+            "Tables/dbo/Customers": {"type": "OneLake", "workspace_id": "ws-src", "item_id": lh,
+                                     "path": "/Tables/dbo/dim_customer", "location": ""},
+        },
+    )  # fmt: skip
+    monkeypatch.setattr(
+        sx,
+        "_lakehouse_table_items",
+        lambda *a, **k: [{"name": "dbo.fact_sales", "shortcut": False}, {"name": "dbo.Customers", "shortcut": True}],
+    )  # fmt: skip
+
+    result = sx._add_from_model_objects(
+        ("ws-view", "lh-view", "v"), "ws-src", "m1", "Model", {}
+    )
+    assert result["eligibility"]["status"] == "eligible"
+    sales, customers, budget = result["tables"]
+    # fact_sales is taken by a table of the view's lakehouse: a free name.
+    assert sales["source"] == "dbo.fact_sales_2"
+    assert sales["shortcut"]["exists"] is False
+    assert (sales["shortcut"]["source_path"], sales["shortcut"]["folder"]) == (
+        "Tables/dbo",
+        "Tables/dbo",
+    )
+    # The existing shortcut to the same table is reused.
+    assert customers["source"] == "dbo.Customers"
+    assert customers["shortcut"]["exists"] is True
+    assert budget["lakehouse"] is None and "expression_ids" not in budget
+
+
+def test_add_from_model_objects_are_read_for_the_open_views_lakehouse(monkeypatch):
+    widget, send = _view_explorer_widget(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        sx, "_add_from_model_objects", lambda view, *a: calls.append(view) or {}
+    )
+
+    request = dict(action="sva_objects", workspace_id="ws-src", dataset_id="m1")
+    result = send(**request, view_workspace_id="WS-ID", view_lakehouse_id="lh-id")
+    assert result["ok"] and calls == [("ws-id", "lh-id", "sales")]
+
+    # Requested for another view's lakehouse: stale, so nothing is read.
+    result = send(**request, view_workspace_id="ws-id", view_lakehouse_id="lh-other")
+    assert not result["ok"] and "semantic view changed" in result["error"]
+    assert len(calls) == 1
+
+
+def test_view_shortcuts_are_created_only_where_nothing_exists(monkeypatch):
+    from sempy_labs.lakehouse import _shortcuts
+
+    created = []
+    monkeypatch.setattr(
+        _shortcuts,
+        "create_shortcut_onelake",
+        lambda **kw: created.append(kw["shortcut_name"]),
+    )
+    monkeypatch.setattr(
+        sx,
+        "_onelake_shortcut_details",
+        lambda ws, lh: {
+            "Tables/dbo/same": {
+                "workspace_id": "ws-src",
+                "item_id": "lh-src",
+                "path": "Tables/dbo/t1",
+            },
+            "Tables/dbo/other": {
+                "workspace_id": "ws-src",
+                "item_id": "lh-src",
+                "path": "Tables/dbo/zzz",
+            },
+        },
+    )
+    monkeypatch.setattr(
+        sx,
+        "_onelake_request",
+        lambda method, ws, path: types.SimpleNamespace(status_code=200 if path.endswith("/table") else 404),
+    )  # fmt: skip
+
+    def shortcut(name, table):
+        return {"name": name, "folder": "Tables/dbo", "source_workspace_id": "ws-src", "source_lakehouse_id": "lh-src",
+                "source_path": "Tables/dbo", "source_table": table}  # fmt: skip
+
+    done, errors = sx._create_view_shortcuts(
+        "ws", "lh",
+        [shortcut("same", "t1"), shortcut("other", "t2"), shortcut("table", "t3"), shortcut("new", "t4")],
+    )  # fmt: skip
+    assert done == ["same", "new"]
+    assert created == ["new"]
+    assert [e.split(":")[0] for e in errors] == ["other", "table"]

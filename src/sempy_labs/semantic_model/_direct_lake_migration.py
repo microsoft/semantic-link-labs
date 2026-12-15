@@ -2,6 +2,7 @@ import re
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 # Source types offered by the migration wizard (mirrors the reference tool).
 _MIGRATION_SOURCE_TYPES = ["Lakehouse", "Warehouse"]
@@ -677,6 +678,12 @@ function render({ model, el }) {
     const root = document.createElement("div");
     root.className = "slls-mdl";
     el.appendChild(root);
+    // Embedded in a host tool (the Semantic Explorer): the host shows the title,
+    // owns the model, theme and full screen, and is handed "open_model" (open
+    // the new model) and "converted" (the model was converted in place).
+    const EMBEDDED = model.get("embedded") === true;
+    if (EMBEDDED) root.classList.add("slls-mdl-embedded");
+    const hook = (name) => (EMBEDDED && typeof model.get(name) === "function" ? model.get(name) : null);
 
     const IC = {
         database: `__IC_DATABASE__`,
@@ -829,12 +836,17 @@ function render({ model, el }) {
         return `<button class="slls-mdl-btn slls-mdl-btn-icon" data-r="theme" title="Toggle theme" aria-label="Toggle theme">${dark ? IC.sun : IC.moon}</button>`;
     }
 
+    function infoBtn() {
+        return sllsFontSizeButtonHtml("slls-mdl-btn slls-mdl-btn-icon") + `<button class="slls-mdl-btn slls-mdl-btn-icon" data-r="info" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>`;
+    }
+
     function fsBtn() {
         const label = fsMode ? "Exit full screen" : "Toggle full screen";
         return `<button class="slls-mdl-btn slls-mdl-btn-icon" data-r="fullscreen" title="${label}" aria-label="${label}">${fsMode ? IC.fullscreen_exit : IC.fullscreen}</button>`;
     }
 
     function headerHtml() {
+        if (EMBEDDED) return "";
         const picking = showPicker();
         const ds = model.get("dataset_name") || "Semantic model";
         const ws = model.get("workspace_name") || "";
@@ -852,7 +864,7 @@ function render({ model, el }) {
             </div>
             ${changeBtn}
             <div class="slls-mdl-head-spacer"></div>
-            <div class="slls-mdl-hdr-ctrls">${fsBtn()}${themeBtn()}</div>
+            <div class="slls-mdl-hdr-ctrls">${infoBtn()}${fsBtn()}${themeBtn()}</div>
         </div>`;
     }
 
@@ -1306,6 +1318,9 @@ function render({ model, el }) {
         if (r.datasetId && r.targetWorkspaceId) {
             const modelUrl = `https://app.powerbi.com/groups/${encodeURIComponent(r.targetWorkspaceId)}/modeling/${encodeURIComponent(r.datasetId)}/modelView`;
             out += `<div><a class="slls-mdl-link" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer">${IC.ext}Open the semantic model in Power BI</a></div>`;
+            if (!r.inPlace && hook("open_model")) {
+                out += `<div><button class="slls-mdl-btn" data-r="open-new-model" type="button" title="Open the new Direct Lake model in the Semantic Explorer">${IC.database_zap} Open the new model in the explorer</button></div>`;
+            }
         }
 
         if (r.pqt && r.targetWorkspaceId) {
@@ -1522,12 +1537,19 @@ function render({ model, el }) {
     }
 
     function wire() {
+        on('[data-r="open-new-model"]', "click", () => {
+            const r = model.get("result") || {};
+            const open = hook("open_model");
+            if (open) open(r.targetWorkspaceId, r.datasetId, r.createdModel || "");
+        });
         on('[data-r="theme"]', "click", () => {
             model.set("dark_mode", !model.get("dark_mode"));
             model.save_changes();
             route();
         });
         on('[data-r="fullscreen"]', "click", () => setFullscreen(!fsMode));
+        on('[data-r="info"]', "click", () => sllsShowToolInfo(root, SLLS_TOOL_INFO));
+        sllsApplyFontSize(root);
         on('[data-r="analyze"]', "click", () => runAction("analyze"));
 
         // Model / workspace picker ("connect" screen).
@@ -1796,89 +1818,107 @@ function render({ model, el }) {
     // Only auto-analyze once a model is connected; when launched without a
     // dataset the picker is shown first and analysis waits for a connect.
     const a0 = model.get("analysis") || {};
-    if (connected() && !a0.ready) runAction("analyze");
+    if (EMBEDDED) {
+        // Shown afresh each time, on the model as currently saved.
+        if (connected()) runAction("analyze", { reset: true, include_workspaces: true });
+    } else if (connected() && !a0.ready) {
+        runAction("analyze");
+    }
+
+    // An in-place conversion changed the host's model, which reloads it.
+    if (EMBEDDED) {
+        let converted = null;
+        model.on("change:result", () => {
+            const r = model.get("result") || {};
+            if (!r.inPlace || !r.datasetId || converted === r.datasetId + "|" + (r.backupPath || "")) return;
+            converted = r.datasetId + "|" + (r.backupPath || "");
+            const fn = hook("converted");
+            if (fn) fn();
+        });
+    }
 }
 export default { render };
 """
 
 
-@log
-def migrate_to_direct_lake(
-    dataset: Optional[str | UUID] = None,
-    workspace: Optional[str | UUID] = None,
-    dark_mode: bool = False,
+def _dl_migration_traits(traitlets) -> dict:
+    """
+    The migration wizard's synced traits, except ``dark_mode`` (which a host
+    widget may share with it).
+    """
+
+    return {
+        "screen": traitlets.Unicode("analyze").tag(sync=True),
+        "connected": traitlets.Bool(False).tag(sync=True),
+        "connect_done": traitlets.Int(0).tag(sync=True),
+        "dataset_id": traitlets.Unicode("").tag(sync=True),
+        "dataset_name": traitlets.Unicode("").tag(sync=True),
+        "workspace_id": traitlets.Unicode("").tag(sync=True),
+        "workspace_name": traitlets.Unicode("").tag(sync=True),
+        "new_model_name": traitlets.Unicode("").tag(sync=True),
+        "target_workspace_id": traitlets.Unicode("").tag(sync=True),
+        "conversion_mode": traitlets.Unicode("new").tag(sync=True),
+        "backup_workspace_id": traitlets.Unicode("").tag(sync=True),
+        "backup_lakehouse_id": traitlets.Unicode("").tag(sync=True),
+        "backup_file_path": traitlets.Unicode("").tag(sync=True),
+        "source_type": traitlets.Unicode("Lakehouse").tag(sync=True),
+        "source_types": traitlets.List().tag(sync=True),
+        "source_workspace_id": traitlets.Unicode("").tag(sync=True),
+        "source_item_id": traitlets.Unicode("").tag(sync=True),
+        "schema": traitlets.Unicode("").tag(sync=True),
+        "lakehouse_schema_enabled": traitlets.Bool(True).tag(sync=True),
+        "table_mappings": traitlets.Dict().tag(sync=True),
+        "data_movement": traitlets.Unicode("manual").tag(sync=True),
+        "template_name": traitlets.Unicode("").tag(sync=True),
+        "workspaces": traitlets.List().tag(sync=True),
+        "source_items": traitlets.Dict().tag(sync=True),
+        "datasets": traitlets.Dict().tag(sync=True),
+        "analysis": traitlets.Dict().tag(sync=True),
+        "preview": traitlets.Dict().tag(sync=True),
+        "result": traitlets.Dict().tag(sync=True),
+        "selected_reports": traitlets.List().tag(sync=True),
+        "rebind_result": traitlets.Dict().tag(sync=True),
+        "status": traitlets.Dict().tag(sync=True),
+        "busy": traitlets.Bool(False).tag(sync=True),
+        "pending_action": traitlets.Dict().tag(sync=True),
+        "run": traitlets.Int(0).tag(sync=True),
+    }
+
+
+def _dl_migration_attach(
+    widget,
+    workspace_name: Optional[str],
+    workspace_id: str,
+    dataset_name: str = "",
+    dataset_id: str = "",
+    load: bool = True,
 ):
     """
-    Generates an interactive wizard to migrate an import/DirectQuery semantic model to Direct Lake.
+    Runs the migration wizard's kernel side against ``widget``: its own widget,
+    or a host widget's prefixed copies of its traits (see
+    :func:`_dl_migration_traits`). Sets the initial state, which must happen
+    before the widget is displayed. With ``load`` False the workspace list is
+    not fetched until the wizard asks for it.
 
-    The wizard follows a guided, four-step flow: it analyzes the source model
-    (showing which tables migrate and which are dropped), lets you configure the
-    new model name, target workspace and Direct Lake source (Lakehouse or
-    Warehouse), previews the plan, and then creates the new Direct Lake semantic
-    model. It orchestrates the Semantic Link Labs migration functions
-    (:func:`sempy_labs.migration.create_pqt_file`,
-    :func:`sempy_labs.create_blank_semantic_model`,
-    :func:`sempy_labs.migration.migrate_tables_columns_to_semantic_model` and the
-    related ``migrate_*`` helpers) under the hood.
-
-    Calculated columns within regular (data) tables are migrated as
-    `Direct Lake on OneLake calculated columns <https://learn.microsoft.com/power-bi/transform-model/desktop-calculated-columns#materialization-and-performance>`_ (preview)
-    with their `expression context <https://learn.microsoft.com/dotnet/api/microsoft.analysisservices.tabular.calculatedcolumn.expressioncontext>`_
-    set to 'UserContext' — the only expression context supported for calculated columns in Direct Lake. These columns are evaluated
-    at query time (not materialized), so relationships which use calculated columns are not migrated. Migrating calculated columns requires
-    a version of the Tabular Object Model which supports the ExpressionContext property (Microsoft.AnalysisServices v19.117.0 or later);
-    otherwise they are reported as not migrated.
-
-    `Calculated tables <https://learn.microsoft.com/fabric/fundamentals/direct-lake-overview#considerations-and-limitations>`_ (including those which
-    reference Direct Lake tables) are supported in Direct Lake on OneLake (preview) and are migrated as calculated tables (Import storage mode),
-    including their calculated columns (as is). Calculated tables which reference objects that are not migrated, as well as auto date/time tables,
-    are not migrated. The new model must be refreshed for the calculated tables to be calculated.
-
-    Parameters
-    ----------
-    dataset : str | uuid.UUID, default=None
-        Name or ID of the import/DirectQuery semantic model to migrate.
-        Defaults to None which opens the wizard on a workspace / semantic model
-        picker so the model to migrate can be chosen interactively.
-    workspace : str | uuid.UUID, default=None
-        The Fabric workspace name or ID in which the source semantic model
-        exists. Defaults to None which resolves to the workspace of the attached
-        lakehouse or, if no lakehouse is attached, the workspace of the notebook.
-    dark_mode : bool, default=False
-        If True, renders the wizard with a dark color theme. If False, renders
-        with a light color theme.
+    Returns
+    -------
+    tuple
+        The ``run`` trait observer which handles the frontend's actions, and a
+        function pointing the wizard at another semantic model.
     """
 
-    try:
-        import anywidget
-        import traitlets
-    except ImportError as e:
-        raise ImportError(
-            "The 'migrate_to_direct_lake' function requires the 'anywidget' package. "
-            "Install it with: pip install anywidget"
-        ) from e
-
     import sempy.fabric as fabric
-    from IPython.display import display
-    from sempy_labs._helper_functions import (
-        resolve_workspace_name_and_id,
-        resolve_dataset_name_and_id,
-    )
     from sempy_labs.tom import connect_semantic_model
     from sempy_labs.directlake._generate_shared_expression import (
         generate_shared_expression,
     )
 
-    workspace_name, workspace_id = resolve_workspace_name_and_id(workspace)
-    workspace_id = str(workspace_id)
+    workspace_id = str(workspace_id or "")
+    dataset_id = str(dataset_id or "")
+    dataset_name = dataset_name or ""
     # When no dataset is supplied the wizard opens on the model/workspace picker
     # and stays disconnected until the user chooses a model to migrate.
-    connected = dataset is not None
-    if connected:
-        dataset_name, dataset_id = resolve_dataset_name_and_id(dataset, workspace_id)
-        dataset_id = str(dataset_id)
-    else:
-        dataset_name, dataset_id = "", ""
+    connected = bool(dataset_id)
 
     # ---------------- Catalog helpers ----------------
     def _pick_columns(df, preferred_id, preferred_name):
@@ -3104,91 +3144,56 @@ def migrate_to_direct_lake(
         }
 
     # ---------------- Initial widget state ----------------
-    workspaces_payload = _list_workspaces_payload()
-    default_new_name = f"{dataset_name} (Direct Lake)"
+    lists_loaded = {"on": bool(load)}
+    workspaces_payload = (
+        _list_workspaces_payload()
+        if load
+        else [{"id": workspace_id, "name": str(workspace_name or "")}]
+    )
     # When starting on the picker, prefetch the current workspace's semantic
     # models so the model dropdown populates at once.
     initial_datasets = (
-        {} if connected else {workspace_id: _list_datasets_payload(workspace_id)}
+        {}
+        if connected or not load
+        else {workspace_id: _list_datasets_payload(workspace_id)}
     )
+    widget.screen = "analyze"
+    widget.connected = connected
+    widget.dataset_id = dataset_id
+    widget.dataset_name = dataset_name
+    widget.workspace_id = workspace_id
+    widget.workspace_name = workspace_name or ""
+    widget.source_type = "Lakehouse"
+    widget.source_types = list(_MIGRATION_SOURCE_TYPES)
+    widget.schema = ""
+    widget.lakehouse_schema_enabled = True
+    widget.data_movement = "manual"
+    widget.backup_lakehouse_id = ""
+    widget.workspaces = workspaces_payload
+    widget.source_items = {}
+    widget.datasets = initial_datasets
 
-    class MigrateDirectLakeWidget(anywidget.AnyWidget):
-        _esm = _WIDGET_JS
-        _css = _WIDGET_CSS
+    def _reset_wizard():
+        """Starts the wizard over for the current model, with its defaults."""
 
-        screen = traitlets.Unicode("analyze").tag(sync=True)
-        connected = traitlets.Bool(False).tag(sync=True)
-        connect_done = traitlets.Int(0).tag(sync=True)
-        dataset_id = traitlets.Unicode("").tag(sync=True)
-        dataset_name = traitlets.Unicode("").tag(sync=True)
-        workspace_id = traitlets.Unicode("").tag(sync=True)
-        workspace_name = traitlets.Unicode("").tag(sync=True)
-        new_model_name = traitlets.Unicode("").tag(sync=True)
-        target_workspace_id = traitlets.Unicode("").tag(sync=True)
-        conversion_mode = traitlets.Unicode("new").tag(sync=True)
-        backup_workspace_id = traitlets.Unicode("").tag(sync=True)
-        backup_lakehouse_id = traitlets.Unicode("").tag(sync=True)
-        backup_file_path = traitlets.Unicode("").tag(sync=True)
-        source_type = traitlets.Unicode("Lakehouse").tag(sync=True)
-        source_types = traitlets.List().tag(sync=True)
-        source_workspace_id = traitlets.Unicode("").tag(sync=True)
-        source_item_id = traitlets.Unicode("").tag(sync=True)
-        schema = traitlets.Unicode("").tag(sync=True)
-        lakehouse_schema_enabled = traitlets.Bool(True).tag(sync=True)
-        table_mappings = traitlets.Dict().tag(sync=True)
-        data_movement = traitlets.Unicode("manual").tag(sync=True)
-        template_name = traitlets.Unicode("").tag(sync=True)
-        workspaces = traitlets.List().tag(sync=True)
-        source_items = traitlets.Dict().tag(sync=True)
-        datasets = traitlets.Dict().tag(sync=True)
-        analysis = traitlets.Dict().tag(sync=True)
-        preview = traitlets.Dict().tag(sync=True)
-        result = traitlets.Dict().tag(sync=True)
-        selected_reports = traitlets.List().tag(sync=True)
-        rebind_result = traitlets.Dict().tag(sync=True)
-        status = traitlets.Dict().tag(sync=True)
-        busy = traitlets.Bool(False).tag(sync=True)
-        dark_mode = traitlets.Bool(False).tag(sync=True)
-        pending_action = traitlets.Dict().tag(sync=True)
-        run = traitlets.Int(0).tag(sync=True)
+        widget.new_model_name = f"{dataset_name} (Direct Lake)"
+        widget.template_name = f"{dataset_name} data load"
+        widget.backup_file_path = f"{dataset_name}.bim"
+        widget.target_workspace_id = workspace_id
+        widget.source_workspace_id = workspace_id
+        widget.backup_workspace_id = workspace_id
+        widget.source_item_id = ""
+        widget.table_mappings = {}
+        widget.conversion_mode = "new"
+        widget.analysis = {}
+        widget.preview = {}
+        widget.result = {}
+        widget.selected_reports = []
+        widget.rebind_result = {}
+        widget.status = {}
+        widget.screen = "analyze"
 
-    widget = MigrateDirectLakeWidget(
-        screen="analyze",
-        connected=connected,
-        connect_done=0,
-        dataset_id=dataset_id,
-        dataset_name=dataset_name,
-        workspace_id=workspace_id,
-        workspace_name=workspace_name or "",
-        new_model_name=default_new_name,
-        target_workspace_id=workspace_id,
-        conversion_mode="new",
-        backup_workspace_id=workspace_id,
-        backup_lakehouse_id="",
-        backup_file_path=f"{dataset_name}.bim",
-        source_type="Lakehouse",
-        source_types=list(_MIGRATION_SOURCE_TYPES),
-        source_workspace_id=workspace_id,
-        source_item_id="",
-        schema="",
-        lakehouse_schema_enabled=True,
-        table_mappings={},
-        data_movement="manual",
-        template_name=f"{dataset_name} data load",
-        workspaces=workspaces_payload,
-        source_items={},
-        datasets=initial_datasets,
-        analysis={},
-        preview={},
-        result={},
-        selected_reports=[],
-        rebind_result={},
-        status={},
-        busy=False,
-        dark_mode=bool(dark_mode),
-        pending_action={},
-        run=0,
-    )
+    _reset_wizard()
 
     # ---------------- Action dispatcher ----------------
     def _on_run(_change):
@@ -3201,6 +3206,14 @@ def migrate_to_direct_lake(
         try:
             if action == "analyze":
                 widget.status = {}
+                # A host embedding the wizard starts it afresh each time it is
+                # shown, and asks for the workspace list along with it (two
+                # actions sent at once can be merged into one).
+                if data.get("reset"):
+                    _reset_wizard()
+                if data.get("include_workspaces") and not lists_loaded["on"]:
+                    widget.workspaces = _list_workspaces_payload()
+                    lists_loaded["on"] = True
                 widget.analysis = _analyze_model()
 
             elif action == "list_workspaces":
@@ -3242,26 +3255,12 @@ def migrate_to_direct_lake(
                 dataset_id = str(target_ds)
                 workspace_name = data.get("workspace_name") or workspace_name
                 dataset_name = data.get("dataset_name") or dataset_name
-                widget.status = {}
                 widget.workspace_id = workspace_id
                 widget.workspace_name = workspace_name
                 widget.dataset_id = dataset_id
                 widget.dataset_name = dataset_name
                 # Reset the wizard for the new model and seed sensible defaults.
-                widget.new_model_name = f"{dataset_name} (Direct Lake)"
-                widget.template_name = f"{dataset_name} data load"
-                widget.backup_file_path = f"{dataset_name}.bim"
-                widget.target_workspace_id = workspace_id
-                widget.source_workspace_id = workspace_id
-                widget.backup_workspace_id = workspace_id
-                widget.source_item_id = ""
-                widget.table_mappings = {}
-                widget.conversion_mode = "new"
-                widget.preview = {}
-                widget.result = {}
-                widget.selected_reports = []
-                widget.rebind_result = {}
-                widget.screen = "analyze"
+                _reset_wizard()
                 widget.analysis = _analyze_model()
                 widget.connected = True
                 widget.connect_done = widget.connect_done + 1
@@ -3342,9 +3341,117 @@ def migrate_to_direct_lake(
         finally:
             widget.busy = False
 
-    widget.observe(_on_run, names=["run"])
+    def follow_model(
+        target_workspace_name, target_workspace_id, target_name, target_id
+    ):
+        """Points the wizard at another semantic model; it is analyzed when shown."""
 
-    display(widget)
+        nonlocal dataset_id, dataset_name, workspace_id, workspace_name
+        target_workspace_id = str(target_workspace_id or "")
+        target_id = str(target_id or "")
+        if (target_workspace_id, target_id) == (workspace_id, dataset_id):
+            return
+        workspace_id, dataset_id = target_workspace_id, target_id
+        workspace_name = str(target_workspace_name or "")
+        dataset_name = str(target_name or "")
+        widget.workspace_id = workspace_id
+        widget.workspace_name = workspace_name
+        widget.dataset_id = dataset_id
+        widget.dataset_name = dataset_name
+        _reset_wizard()
+        widget.connected = bool(dataset_id)
+        widget.connect_done = widget.connect_done + 1
+
+    return _on_run, follow_model
+
+
+@log
+@silent_ui
+def migrate_to_direct_lake(
+    dataset: Optional[str | UUID] = None,
+    workspace: Optional[str | UUID] = None,
+    dark_mode: bool = False,
+):
+    """
+    Generates an interactive wizard to migrate an import/DirectQuery semantic model to Direct Lake.
+
+    The wizard follows a guided, four-step flow: it analyzes the source model
+    (showing which tables migrate and which are dropped), lets you configure the
+    new model name, target workspace and Direct Lake source (Lakehouse or
+    Warehouse), previews the plan, and then creates the new Direct Lake semantic
+    model. It orchestrates the Semantic Link Labs migration functions
+    (:func:`sempy_labs.migration.create_pqt_file`,
+    :func:`sempy_labs.create_blank_semantic_model`,
+    :func:`sempy_labs.migration.migrate_tables_columns_to_semantic_model` and the
+    related ``migrate_*`` helpers) under the hood.
+
+    Calculated columns within regular (data) tables are migrated as
+    `Direct Lake on OneLake calculated columns <https://learn.microsoft.com/power-bi/transform-model/desktop-calculated-columns#materialization-and-performance>`_ (preview)
+    with their `expression context <https://learn.microsoft.com/dotnet/api/microsoft.analysisservices.tabular.calculatedcolumn.expressioncontext>`_
+    set to 'UserContext' — the only expression context supported for calculated columns in Direct Lake. These columns are evaluated
+    at query time (not materialized), so relationships which use calculated columns are not migrated. Migrating calculated columns requires
+    a version of the Tabular Object Model which supports the ExpressionContext property (Microsoft.AnalysisServices v19.117.0 or later);
+    otherwise they are reported as not migrated.
+
+    `Calculated tables <https://learn.microsoft.com/fabric/fundamentals/direct-lake-overview#considerations-and-limitations>`_ (including those which
+    reference Direct Lake tables) are supported in Direct Lake on OneLake (preview) and are migrated as calculated tables (Import storage mode),
+    including their calculated columns (as is). Calculated tables which reference objects that are not migrated, as well as auto date/time tables,
+    are not migrated. The new model must be refreshed for the calculated tables to be calculated.
+
+    Parameters
+    ----------
+    dataset : str | uuid.UUID, default=None
+        Name or ID of the import/DirectQuery semantic model to migrate.
+        Defaults to None which opens the wizard on a workspace / semantic model
+        picker so the model to migrate can be chosen interactively.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID in which the source semantic model
+        exists. Defaults to None which resolves to the workspace of the attached
+        lakehouse or, if no lakehouse is attached, the workspace of the notebook.
+    dark_mode : bool, default=False
+        If True, renders the wizard with a dark color theme. If False, renders
+        with a light color theme.
+    """
+
+    try:
+        import anywidget
+        import traitlets
+    except ImportError as e:
+        raise ImportError(
+            "The 'migrate_to_direct_lake' function requires the 'anywidget' package. "
+            "Install it with: pip install anywidget"
+        ) from e
+
+    from sempy_labs._helper_functions import (
+        resolve_workspace_name_and_id,
+        resolve_dataset_name_and_id,
+    )
+
+    workspace_name, workspace_id = resolve_workspace_name_and_id(workspace)
+    workspace_id = str(workspace_id)
+    if dataset is not None:
+        dataset_name, dataset_id = resolve_dataset_name_and_id(dataset, workspace_id)
+        dataset_id = str(dataset_id)
+    else:
+        dataset_name, dataset_id = "", ""
+
+    MigrateDirectLakeWidget = type(
+        "MigrateDirectLakeWidget",
+        (anywidget.AnyWidget,),
+        {
+            "_esm": _WIDGET_JS,
+            "_css": _WIDGET_CSS,
+            "dark_mode": traitlets.Bool(False).tag(sync=True),
+            **_dl_migration_traits(traitlets),
+        },
+    )
+    widget = MigrateDirectLakeWidget(dark_mode=bool(dark_mode))
+    on_run, _ = _dl_migration_attach(
+        widget, workspace_name, workspace_id, dataset_name, dataset_id
+    )
+    widget.observe(on_run, names=["run"])
+
+    display_widget(widget)
 
 
 from sempy_labs._ui_components import (  # noqa: E402
@@ -3354,12 +3461,55 @@ from sempy_labs._ui_components import (  # noqa: E402
     list_picker_datasets as _list_picker_datasets,
     list_picker_workspaces as _list_picker_workspaces,
     scoped_button_press_css as _ui_scoped_button_press_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
+_WIDGET_CSS += """
+/* Embedded in a host tool's window (see the "embedded" model key). */
+.slls-mdl.slls-mdl-embedded { max-width: none; border: none; border-radius: 0; box-shadow: none; padding: 14px 18px 0; }
+/* The window scrolls; the step's buttons stay in view at its bottom edge. */
+.slls-mdl-embedded .slls-mdl-footer {
+    position: sticky; bottom: 0; z-index: 5; margin: 14px -18px 0; padding: 10px 18px;
+    background: var(--slls-bg-solid); border-top: 1px solid var(--slls-border);
+}
+.slls-mdl-embedded .slls-mdl-body { min-height: 160px; }
+.slls-mdl-embedded .slls-mdl-header { margin-bottom: 12px; }
+.slls-mdl-embedded .slls-mdl-steps { margin-bottom: 12px; }
+/* Compact analysis: smaller stat cards and result panels show more at once. */
+.slls-mdl-embedded .slls-mdl-stats { gap: 8px; margin-bottom: 10px; }
+.slls-mdl-embedded .slls-mdl-stat { padding: 7px 12px; gap: 1px; }
+.slls-mdl-embedded .slls-mdl-stat-label { font-size: 10px; }
+.slls-mdl-embedded .slls-mdl-stat-value { font-size: 18px; line-height: 1.2; }
+.slls-mdl-embedded .slls-mdl-link { font-size: 12.5px; margin-bottom: 8px; }
+.slls-mdl-embedded .slls-mdl-lead { font-size: 12.5px; margin: 12px 0 6px; }
+.slls-mdl-embedded .slls-mdl-change { padding: 7px 12px; margin-bottom: 6px; }
+.slls-mdl-embedded .slls-mdl-change-head { gap: 8px; margin-bottom: 2px; }
+.slls-mdl-embedded .slls-mdl-change-title { font-size: 13px; }
+.slls-mdl-embedded .slls-mdl-change-detail { font-size: 12px; line-height: 1.4; }
+.slls-mdl-embedded .slls-mdl-chip { padding: 1px 8px; font-size: 10.5px; }
+.slls-mdl-embedded .slls-mdl-removed { font-size: 12px; margin-top: 4px; gap: 4px; }
+.slls-mdl-embedded .slls-mdl-details { margin-top: 4px; }
+.slls-mdl-embedded .slls-mdl-details > summary { font-size: 12px; }
+.slls-mdl-embedded .slls-mdl-details .slls-mdl-code { margin-top: 6px; }
+.slls-mdl-embedded .slls-mdl-code { padding: 8px 12px; font-size: 11.5px; max-height: 220px; margin-bottom: 8px; }
+.slls-mdl-embedded .slls-mdl-cat { margin-bottom: 6px; }
+.slls-mdl-embedded .slls-mdl-cat > summary { padding: 6px 12px; font-size: 12.5px; }
+.slls-mdl-embedded .slls-mdl-group-item { padding: 5px 12px; gap: 0; }
+.slls-mdl-embedded .slls-mdl-group-item .slls-mdl-obj { font-size: 12.5px; }
+.slls-mdl-embedded .slls-mdl-group-item .slls-mdl-reason { font-size: 11px; }
+.slls-mdl-embedded .slls-mdl-note { padding: 8px 12px; margin-bottom: 8px; font-size: 12px; }
+.slls-mdl-embedded .slls-mdl-note a { color: var(--slls-accent); }
+.slls-mdl-embedded .slls-mdl-group { margin-bottom: 8px; }
+.slls-mdl-embedded .slls-mdl-group-head { padding: 6px 12px; }
+.slls-mdl-embedded .slls-mdl-radio { padding: 8px 12px; margin-bottom: 6px; }
+.slls-mdl-embedded .slls-mdl-field { margin-bottom: 10px; }
+.slls-mdl-embedded .slls-mdl-map { padding: 8px 12px; }
+"""
 _WIDGET_CSS += _UI_SEARCH_SELECT_CSS + _ui_scoped_button_press_css(".slls-mdl")
 
 _WIDGET_JS = (
-    _UI_SEARCH_SELECT_JS
+    _ui_tool_info_js("migrate_to_direct_lake")
+    + _UI_SEARCH_SELECT_JS
     + "\n"
     + _WIDGET_JS.replace("__IC_DATABASE__", _UI_ICONS["database"])
     .replace("__IC_CHECK__", _UI_ICONS["check_circle"])

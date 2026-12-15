@@ -89,9 +89,9 @@ def test_tools_seed_pickers_before_display(path):
     """
 
     source = path.read_text(encoding="utf-8")
-    if "display(widget)" not in source:
+    if "display_widget(widget)" not in source:
         pytest.skip("does not display an anywidget")
-    display_index = source.index("display(widget)")
+    display_index = source.index("display_widget(widget)")
     after_display = source[display_index:]
 
     assert "widget.workspaces =" not in after_display
@@ -105,7 +105,7 @@ def test_refresh_manager_seeds_the_full_workspace_list():
     )
 
     seed_index = source.index("initial_workspaces = (")
-    display_index = source.index("display(widget)")
+    display_index = source.index("display_widget(widget)")
     assert seed_index < display_index
     assert "else list_workspaces()" in source
     assert "load_initial_workspaces" not in source
