@@ -126,6 +126,56 @@ def test_receiver_approves_and_runs_only_ready_changes_without_replanning(monkey
     assert set(ren.session.execute()["applied"]) == ready
 
 
+@pytest.mark.parametrize(
+    "change,label,reason",
+    [
+        ({"included": False}, "Excluded", "not included"),
+        ({"status": "noop"}, "No change", "nothing to run"),
+        ({"review": {"status": "deferred"}}, "Later", "deferred"),
+        ({"handed": "Kai"}, "Handed off", "assigned to Kai"),
+    ],
+)
+def test_receiver_counts_and_explains_each_ineligible_change(change, label, reason):
+    store, fabric, adi, aw = _setup()
+    chosen = [r["op_id"] for r in adi.rows if r["status"] == "ready"][:3]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": REN,
+            "selection": {"op_ids": chosen},
+        }
+    )
+    assert aw.status["kind"] == "success"
+    ren, rw = _person(store, fabric, REN)
+    row = next(r for r in ren.rows if r["op_id"] == chosen[2])
+    row.update(change)
+    ren._publish_handoff()
+    (request,) = rw.tasks["handoff"]["for_me"]
+    assert request["total"] == 3 and request["ready"] == 2
+    by_id = {c["op"]: c for c in request["changes"]}
+    assert sum(c["ready"] for c in by_id.values()) == request["ready"]
+    assert by_id[chosen[2]]["readiness_label"] == label
+    assert reason in by_id[chosen[2]]["why"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": request["id"], "digest": request["digest"]}
+    )
+    assert rw.status["kind"] == "success"
+    assert set(ren.session.approved_operations()) == set(chosen[:2])
+
+
+def test_receiver_does_not_count_an_ineligible_approval_as_ready():
+    ren, rw, _ = ren_asked_to_run()
+    (request,) = rw.tasks["handoff"]["for_me"]
+    row = next(r for r in ren.rows if r["op_id"] == request["changes"][0]["op"])
+    row.update(status="noop", approval="approved")
+    ren._publish_handoff()
+    (request,) = rw.tasks["handoff"]["for_me"]
+    assert request["approved"] == sum(
+        c["ready"] and c["approval"] == "approved" for c in request["changes"]
+    )
+
+
 def test_slow_receiver_approval_releases_busy_state_with_an_error(monkeypatch):
     ren, rw, _ = ren_asked_to_run(decide="me")
     (asked,) = rw.tasks["handoff"]["for_me"]

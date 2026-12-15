@@ -1730,6 +1730,7 @@ _WIDGET_CSS += r"""
 .slls-p2f .p2f-reqchg.has-tick { grid-template-columns:24px 150px minmax(0,1.4fr) minmax(0,1fr) 124px 132px; }
 .slls-p2f .p2f-reqchg > .gl-kind { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .slls-p2f .p2f-reqchg > .ui-chip, .slls-p2f .p2f-reqchg > .gl-by { justify-self:end; }
+.slls-p2f .p2f-reqchg > .p2f-reqwhy { grid-column:1 / -1; }
 @container p2f (max-width: 1099px) { .slls-p2f .p2f-reqchg { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 118px 124px; } .slls-p2f .p2f-reqchg.has-tick { grid-template-columns:24px minmax(0,1.4fr) minmax(0,1fr) 118px 124px; } .slls-p2f .p2f-reqchg > .gl-kind { display:none; } }
 .slls-p2f .p2f-reqchg:not(:has(.p2f-xchk)) { grid-template-columns:auto minmax(0,1.4fr) minmax(0,1fr) minmax(0,auto) auto; }
 .slls-p2f .p2f-reqchg:last-child { border-bottom:0; }
@@ -5411,12 +5412,12 @@ function render({ model, el }) {
     function reqChangeRow(a, c) {
         const open = s.reqOp === c.op;
         const by = c.decision_source === "you" || c.decision_actor ? `Decided by ${c.decision_actor || "someone"}` : c.decision_source === "rules" || c.rule ? `Rule: ${c.rule || "a rule"}` : c.decision_source === "recommendation" ? "Recommended" : c.status === "needs_decision" ? "Nobody yet" : "Decided";
-        const st = c.outcome ? K.chip(label(c.outcome), c.outcome) : c.status === "needs_decision" ? K.chip("Needs a decision", "needs") : c.blocked ? K.chip("Blocked", "bad") : c.approval === "approved" ? K.chip("Approved", "approved") : K.chip("Ready", "automatic");
+        const st = K.chip(c.readiness_label, c.readiness_tone);
         const tick = s.reqBack ? `<label class="p2f-xchk"><input type="checkbox" data-req-tick="${esc(c.op)}" ${(s.reqTicks || {})[c.op] ? "checked" : ""} aria-label="Send back ${esc(c.title || kindText(c.kind))}"></label>` : "";
         const who = c.decision_actor || (c.decision_source === "rules" || c.rule ? `Rule: ${c.rule || "a rule"}` : by);
         const short = c.decision_actor ? String(c.decision_actor).split("@")[0].replace(/^./, (x) => x.toUpperCase()) : by;
         const insp = open ? `<div class="p2f-reqinsp" data-testid="req-insp"><div><span class="k">Who decided</span> ${esc(who)}</div>${c.why ? `<div><span class="k">Why it is not ready</span> ${esc(c.why)}</div>` : ""}${c.dest ? `<div><span class="k">Where it lands</span> ${esc(c.dest)}</div>` : ""}<div class="slls-p2f-muted">Read only here. To change it, send it back or open the full tool.</div></div>` : "";
-        return `<li class="p2f-reqchg${open ? " on" : ""}${tick ? " has-tick" : ""}" data-testid="req-change">${tick}<span class="gl-tag gl-kind">${esc(kindText(c.kind))}</span><button type="button" class="slls-p2f-link nm" data-req-op="${esc(c.op)}" aria-expanded="${open}" title="${esc(c.title || "")}">${esc(c.title || kindText(c.kind))}</button><span class="slls-p2f-muted p2f-xdest">${c.dest ? `${ARROW} ${esc(c.dest)}` : ""}</span><span class="gl-by"><span class="ui-chip" title="${esc(by)}">${esc(short)}</span></span>${st}${insp}</li>`;
+        return `<li class="p2f-reqchg${open ? " on" : ""}${tick ? " has-tick" : ""}" data-testid="req-change">${tick}<span class="gl-tag gl-kind">${esc(kindText(c.kind))}</span><button type="button" class="slls-p2f-link nm" data-req-op="${esc(c.op)}" aria-expanded="${open}" title="${esc(c.title || "")}">${esc(c.title || kindText(c.kind))}</button><span class="slls-p2f-muted p2f-xdest">${c.dest ? `${ARROW} ${esc(c.dest)}` : ""}</span><span class="gl-by"><span class="ui-chip" title="${esc(by)}">${esc(short)}</span></span>${st}${c.why && !c.ready ? `<small class="slls-p2f-muted p2f-reqwhy" data-testid="req-not-ready">${esc(c.why)}</small>` : ""}${insp}</li>`;
     }
     function yourRequestsHtml() {
         const h = hfData();
@@ -5443,7 +5444,7 @@ function render({ model, el }) {
             ? `<li class="p2f-reqstep" data-testid="req-step-decide"><b>1</b><div class="tx"><b>Waiting for ${esc(a.by)} to decide ${esc(num(a.decide))}</b><span class="slls-p2f-muted">${esc(a.by)} decides these first; then they are ready for you.</span></div></li>`
             : `<li class="p2f-reqstep" data-testid="req-step-decide"><b>1</b><div class="tx"><b>Decide first</b><span class="slls-p2f-muted">${esc(num(a.decide))} still need${a.decide === 1 ? "s" : ""} a decision (${esc((a.open || []).map((k) => OPEN_TEXT[k] || label(k).toLowerCase()).join(", "))}).</span></div><button class="slls-p2f-btn primary" data-req-decide data-testid="req-decide">Decide first (${esc(num(a.decide))})</button></li>`) : "";
         const stepN = a.decide ? 2 : 1;
-        const approveStep = `<li class="p2f-reqstep"><b>${stepN}</b><div class="tx"><b>Approve</b><span class="slls-p2f-muted">${esc(num(a.ready))} ready for you${a.approved ? ` \u00b7 ${esc(num(a.approved))} approved` : ""}. Your approval is your own.</span></div><button class="slls-p2f-btn ${toApprove ? "primary" : ""}" data-ask-approve="${esc(a.id)}" data-digest="${esc(a.digest)}" data-testid="req-approve" ${toApprove && !running ? busyAttr() : "disabled"}>${I.check}<span>${toApprove ? `Approve ${esc(num(toApprove))}` : a.approved ? `${esc(num(a.approved))} approved` : "Nothing ready yet"}</span></button></li>`;
+        const approveStep = `<li class="p2f-reqstep"><b>${stepN}</b><div class="tx"><b>Approve</b><span class="slls-p2f-muted">${esc(num(toApprove))} ready for you${a.approved ? ` \u00b7 ${esc(num(a.approved))} approved` : ""}. Your approval is your own.</span></div><button class="slls-p2f-btn ${toApprove ? "primary" : ""}" data-ask-approve="${esc(a.id)}" data-digest="${esc(a.digest)}" data-testid="req-approve" ${toApprove && !running ? busyAttr() : "disabled"}>${I.check}<span>${toApprove ? `Approve ${esc(num(toApprove))}` : a.approved ? `${esc(num(a.approved))} approved` : "Nothing ready yet"}</span></button></li>`;
         const runStep = `<li class="p2f-reqstep"><b>${stepN + 1}</b><div class="tx"><b>Run</b><span class="slls-p2f-muted" data-testid="req-run-state">${running ? `Running\u2026 ${esc(ex.text || "")}` : a.approved ? `${esc(num(a.approved))} approved and waiting to run.` : "Approve first."}</span></div><button class="slls-p2f-btn ${a.approved && !running ? "primary" : ""}" data-execute data-testid="req-run" ${a.approved && !running ? busyAttr() : "disabled"}>${I.play}<span>Run ${a.approved ? `${esc(num(a.approved))} approved` : "approved"}</span></button></li>`;
         const res = Object.entries(a.results || {});
         const results = res.length ? `<div class="p2f-reqres" data-testid="req-results"><span class="k">Results</span> ${res.map(([k, n]) => K.chip(`${num(n)} ${label(k)}`, k === "applied" ? "approved" : k)).join(" ")}<span class="slls-p2f-muted"> \u00b7 ${esc(a.by)} sees them too.</span></div>` : "";
@@ -5465,11 +5466,11 @@ function render({ model, el }) {
         const hf = (model.get("tasks") || {}).handoff || {};
         const mine = (hf.for_me || []).map((a) => {
             const todo = a.ready - a.approved;
-            const approveBtn = a.ready ? `<button class="slls-p2f-btn primary" data-ask-approve="${esc(a.id)}" data-digest="${esc(a.digest)}" ${todo > 0 ? busyAttr() : "disabled"}>${I.check}<span>${todo > 0 ? `Approve these ${esc(num(a.ready))}` : `${esc(num(a.approved))} approved`}</span></button>` : "";
+            const approveBtn = a.ready ? `<button class="slls-p2f-btn primary" data-ask-approve="${esc(a.id)}" data-digest="${esc(a.digest)}" ${todo > 0 ? busyAttr() : "disabled"}>${I.check}<span>${todo > 0 ? `Approve these ${esc(num(todo))}` : `${esc(num(a.approved))} approved`}</span></button>` : "";
             const note = a.note ? `<blockquote class="gl-asknote">${esc(a.note)}</blockquote>` : "";
             const notReady = a.total - a.ready - a.applied - (a.decide || 0);
             const decideBtn = a.decide ? `<button class="slls-p2f-btn" data-home-go="decide" data-ask-open data-testid="run-asked-decide">${I.users}<span>Answer ${esc(num(a.decide))}</span></button>` : "";
-            return `<div class="gl-askband mine" data-testid="run-asked">${ava(a.by)}<div class="tx"><div><b>${esc(a.by)} asked you to ${a.decide ? "decide what is left, then approve and run" : "approve and run"} ${a.label ? esc(a.label) : `${esc(num(a.total))} operation${a.total === 1 ? "" : "s"}`}</b> <span class="slls-p2f-muted">\u00b7 ${esc(ago(a.at))}</span></div>${note}<div class="slls-p2f-muted">${esc(num(a.ready))} ready for you${a.approved ? `, ${esc(num(a.approved))} approved` : ""}${a.applied ? `, ${esc(num(a.applied))} applied` : ""}${a.decide ? `, ${esc(num(a.decide))} still need${a.decide === 1 ? "s" : ""} your decision (${esc((a.open || []).map((k) => OPEN_TEXT[k] || label(k).toLowerCase()).join(", "))}; under Asked of you in Open decisions)` : ""}${a.held ? `. Also held back: ${esc(a.held)}` : ""}${notReady > 0 ? `, ${esc(num(notReady))} not ready for you yet (see their details)` : ""}. Your approval is your own; Execute approved runs them.</div></div>${decideBtn}${approveBtn}</div>`;
+            return `<div class="gl-askband mine" data-testid="run-asked">${ava(a.by)}<div class="tx"><div><b>${esc(a.by)} asked you to ${a.decide ? "decide what is left, then approve and run" : "approve and run"} ${a.label ? esc(a.label) : `${esc(num(a.total))} operation${a.total === 1 ? "" : "s"}`}</b> <span class="slls-p2f-muted">\u00b7 ${esc(ago(a.at))}</span></div>${note}<div class="slls-p2f-muted">${esc(num(todo))} ready for you${a.approved ? `, ${esc(num(a.approved))} approved` : ""}${a.applied ? `, ${esc(num(a.applied))} applied` : ""}${a.decide ? `, ${esc(num(a.decide))} still need${a.decide === 1 ? "s" : ""} your decision (${esc((a.open || []).map((k) => OPEN_TEXT[k] || label(k).toLowerCase()).join(", "))}; under Asked of you in Open decisions)` : ""}${a.held ? `. Also held back: ${esc(a.held)}` : ""}${notReady > 0 ? `, ${esc(num(notReady))} not ready for you yet (see their details)` : ""}. Your approval is your own; Execute approved runs them.</div></div>${decideBtn}${approveBtn}</div>`;
         }).join("");
         const groups = (hf.blocked || []).map((g) => {
             const kinds = Object.entries(g.kinds || {}).map(([k, n]) => `${num(n)} ${(KIND_LABEL[k] || label(k)).toLowerCase()}`).join(", ");
@@ -9386,7 +9387,7 @@ class MigrationController(
                     decide=len(to_decide),
                     open=sorted({a for r in to_decide for a in open_decisions(r)}),
                     held=held,
-                    approved=sum(1 for r in rows if r.get("approval") == "approved"),
+                    approved=sum(1 for r in ready if r.get("approval") == "approved"),
                     applied=sum(1 for r in rows if r.get("outcome") == "applied"),
                     digest=selection_digest(ready),
                     titles=[r.get("title") for r in rows[:5]],
@@ -9499,6 +9500,79 @@ class MigrationController(
                 )
             return named
 
+        def readiness(row: Dict[str, Any]) -> Dict[str, Any]:
+            ready = is_ready(row)
+            status = row.get("status")
+            outcome = row.get("outcome")
+            review = row.get("review") or row.get("review_hidden") or {}
+            if outcome == contract.APPLIED:
+                return {
+                    "ready": False,
+                    "readiness_label": "Applied",
+                    "readiness_tone": "approved",
+                    "why": None,
+                }
+            if ready:
+                approved = row.get("approval") == "approved"
+                return {
+                    "ready": True,
+                    "readiness_label": "Approved" if approved else "Ready",
+                    "readiness_tone": "approved" if approved else "automatic",
+                    "why": None,
+                }
+            if status == "needs_decision":
+                label, tone, why = (
+                    "Needs a decision",
+                    "needs",
+                    "A decision is still open.",
+                )
+                why = queues.decision_reason(row) or why
+            elif status == "blocked":
+                label, tone, why = (
+                    "Blocked",
+                    "bad",
+                    "A prerequisite or permission is blocking this change.",
+                )
+                why = (row.get("blockers") or [None])[0] or why
+            elif row.get("handed"):
+                label, tone, why = (
+                    "Handed off",
+                    "needs",
+                    f"This change is assigned to {row['handed']}.",
+                )
+            elif status == "noop":
+                label, tone, why = "No change", "automatic", "There is nothing to run."
+            elif status == "deferred":
+                label, tone, why = "Later", "needs", "This change was deferred."
+            elif review.get("status") == "deferred":
+                label, tone, why = "Later", "needs", "This change was deferred."
+            elif review.get("status") == "excluded":
+                label, tone, why = "Excluded", "needs", "This change was excluded."
+            elif status == "excluded" or not row.get("included"):
+                label, tone, why = (
+                    "Excluded",
+                    "needs",
+                    "This change is not included in the plan.",
+                )
+            elif status == "guided":
+                label, tone, why = (
+                    "Manual",
+                    "needs",
+                    "This change must be completed manually.",
+                )
+            else:
+                label, tone, why = (
+                    "Not ready",
+                    "needs",
+                    "Review this change in the full tool.",
+                )
+            return {
+                "ready": False,
+                "readiness_label": label,
+                "readiness_tone": tone,
+                "why": why,
+            }
+
         return {
             "due": ask.get("due"),
             "decide_by": ask.get("decide"),
@@ -9517,7 +9591,7 @@ class MigrationController(
                     "rule": r.get("rule"),
                     "blocked": r.get("status") == "blocked"
                     or (r.get("outcome") in ("failed", "blocked")),
-                    "why": (r.get("blockers") or [None])[0],
+                    **readiness(r),
                 }
                 for r in rows[:200]
             ],
