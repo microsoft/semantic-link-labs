@@ -29,6 +29,7 @@ Check out the video below for an introduction to Semantic Link, Semantic Link La
 
 ## Featured Scenarios
 * Semantic Models
+    * [Load test a semantic model with DAX](#dax-load-testing)
     * [Migrating an import/DirectQuery semantic model to Direct Lake](https://github.com/microsoft/semantic-link-labs?tab=readme-ov-file#direct-lake-migration)
     * [Model Best Practice Analyzer (BPA)](https://github.com/microsoft/semantic-link-labs/wiki/Code-Examples#model-best-practice-analyzer)
     * [Vertipaq Analyzer](https://github.com/microsoft/semantic-link-labs/wiki/Code-Examples#vertipaq-analyzer)
@@ -198,6 +199,24 @@ An even better way to ensure the semantic-link-labs library is available in your
 * [0.4.2](https://github.com/microsoft/semantic-link-labs/releases/tag/0.4.2) (June 18, 2024)
 
 ---
+## DAX load testing
+
+In a Fabric PySpark notebook, install the [FabricDaxLoadTest](https://github.com/dbrownems/FabricDaxLoadTest) release wheel in its own cell. It bundles LoadGen and ADOMD.NET and requires the .NET 8 runtime. If GitHub downloads are blocked, install the same wheel from your Fabric environment instead.
+
+```python
+%pip install https://github.com/dbrownems/FabricDaxLoadTest/releases/download/v0.12.11/fdlt_runtime-0.12.11-py3-none-any.whl#sha256=9401354c49ec43756c846af97f88ea8effe0899b85a3ee1616e2bf066f4d7937
+```
+
+```python
+from sempy_labs.semantic_model import load_test
+
+load_test()  # Or pass dataset="Sales", workspace="Analytics", dark_mode=True
+```
+
+Select a model with XMLA access and Build permission. Start with **Quick check** on an authorized test capacity. Enter DAX, upload a Performance Analyzer JSON or Profiler JSONL export, or select a file from notebook Resources or OneLake. **Preview queries** checks the workload without issuing DAX. For RLS, check the effective user and roles before running. Disable XMLA tracing if you lack trace permission.
+
+**Start test** runs real queries as the notebook user or configured identities. Keep the widget open through completion so it can collect results and write any selected Delta tables. **Stop test** requests a graceful drain. The run summary and charts use driver-local files, which disappear at session end unless you choose persistent storage. Saved setups can contain DAX and user identities; share them and trace files only with authorized recipients.
+
 ## Direct Lake migration
 
 The following process automates the migration of an import/DirectQuery model to a new [Direct Lake](https://learn.microsoft.com/power-bi/enterprise/directlake-overview) model. The first step is specifically applicable to models which use Power Query to perform data transformations. If your model does not use Power Query, you must migrate the base tables used in your semantic model to a Fabric lakehouse.
