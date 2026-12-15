@@ -95,6 +95,16 @@ for file_name, file_url in notebook_files.items():
     labs.import_notebook_from_web(notebook_name=file_name, url=file_url, workspace=workspace_name)
 ```
 
+## Walkthrough Videos
+
+Check out the [walkthrough videos](https://github.com/microsoft/semantic-link-labs/tree/main/videos) to see the interactive UIs in action:
+* [Refresh Manager](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Refresh%20Manager.mp4) ([refresh_manager](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.semantic_model.html#sempy_labs.semantic_model.refresh_manager))
+* [Migrate to Direct Lake](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Migrate%20to%20Direct%20Lake.mp4) ([migrate_to_direct_lake](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.semantic_model.html#sempy_labs.semantic_model.migrate_to_direct_lake))
+* [Lineage View](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Lineage%20View.mp4) ([lineage_view](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.semantic_model.html#sempy_labs.semantic_model.lineage_view))
+* [Find Unused Objects](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Find%20Unused%20Objects.mp4) ([find_unused_objects](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.semantic_model.html#sempy_labs.semantic_model.find_unused_objects))
+* [Vertipaq Analyzer](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Vertipaq%20Analyzer.mp4) ([vertipaq_analyzer](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.html#sempy_labs.vertipaq_analyzer))
+* [Delta Analyzer](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Delta%20Analyzer.mp4) ([delta_analyzer](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.html#sempy_labs.delta_analyzer))
+
 ## Install the library in a Fabric notebook
 ```python
 %pip install semantic-link-labs

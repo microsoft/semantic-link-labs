@@ -520,7 +520,7 @@ _WIDGET_CSS = """
 
 .slls-mdl-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
 .slls-mdl-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--slls-text-tertiary); }
-.slls-mdl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.slls-mdl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
 .slls-mdl-grid > .slls-mdl-field { margin-bottom: 0; min-width: 0; }
 
 .slls-mdl-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
