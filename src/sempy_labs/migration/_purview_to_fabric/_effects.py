@@ -5,7 +5,7 @@ uncertain writes (FR-17), drift detection on reassessment (AC-31.3) and undo
 safety checks (FR-32..FR-34, FR-50). Everything here only reads.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from sempy_labs.migration._purview_to_fabric import _contract as contract
 from sempy_labs.migration._purview_to_fabric._fabric import (
@@ -268,3 +268,85 @@ def effect_present(fabric: FabricAdapter, task: Dict[str, Any]) -> Optional[bool
         fabric, target["kind"], target["destination"], target["after"]
     )
     return None if observed is None else bool(observed)
+
+
+def _applied_at(task: Dict[str, Any]) -> str:
+    return next(
+        (
+            str(o.get("at") or "")
+            for o in reversed(task.get("outcomes") or [])
+            if o.get("status") == contract.APPLIED
+        ),
+        "",
+    )
+
+
+def replaced_by_own_change(
+    fabric: FabricAdapter, task: Dict[str, Any], tasks: Iterable[Dict[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    """For an applied domain role Fabric no longer shows: the tool's own later applied
+    change that gave each missing person another role on that domain, which Fabric
+    shows now. Not a change made in Fabric (demo dry run: one group planned as both
+    admin and contributor of a domain read back as "changed in Fabric")."""
+
+    from sempy_labs.migration._purview_to_fabric._access import role_keys
+
+    target = applied_target(task)
+    at = _applied_at(task)
+    if target is None or target["kind"] != "assign_domain_role" or not at:
+        return None
+    dest = target["destination"]
+    domain = str(dest.get("domain") or "").casefold()
+    role = str(dest.get("role") or "").casefold().rstrip("s")
+    try:
+        present = role_keys(fabric.list_domain_role_assignments(dest["domain"]))
+    except Exception:
+        return None
+    missing = [
+        str(p.get("id") or "").casefold()
+        for p in dest.get("principals") or []
+        if f"{role}|{str(p.get('id') or '').casefold()}" not in present
+    ]
+    later = []
+    for other in tasks:
+        if other is task or other.get("status") != contract.APPLIED:
+            continue
+        written = applied_target(other)
+        if written is None or written["kind"] != "assign_domain_role":
+            continue
+        d = written["destination"]
+        other_role = str(d.get("role") or "").casefold().rstrip("s")
+        if (
+            str(d.get("domain") or "").casefold() != domain
+            or other_role == role
+            or _applied_at(other) <= at
+        ):
+            continue
+        later.append(
+            (
+                other,
+                {
+                    str(p.get("id") or "").casefold()
+                    for p in d.get("principals") or []
+                    if f"{other_role}|{str(p.get('id') or '').casefold()}" in present
+                },
+            )
+        )
+    found = None
+    for person in missing:
+        found = next((o for o, people in later if person in people), None)
+        if found is None:
+            return None
+    return found
+
+
+def effect_kept(
+    fabric: FabricAdapter, task: Dict[str, Any], tasks: Iterable[Dict[str, Any]]
+) -> Optional[bool]:
+    """Whether an applied change is as the tool left it: still present, or replaced
+    only by the tool's own later change (see :func:`replaced_by_own_change`)."""
+
+    present = effect_present(fabric, task)
+    if present is False and replaced_by_own_change(fabric, task, tasks) is not None:
+        return True
+    return present

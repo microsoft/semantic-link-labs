@@ -10,7 +10,6 @@ from sempy_labs.migration._purview_to_fabric._timings import phase
 from sempy_labs.migration._purview_to_fabric._timings import timed as _timed
 import concurrent.futures
 import contextlib
-import datetime
 import json
 import re
 import time
@@ -36,7 +35,9 @@ from sempy_labs.migration._purview_to_fabric._delegation import (
 )
 from sempy_labs.migration._purview_to_fabric._effects import (
     applied_target,
+    effect_kept,
     effect_present,
+    replaced_by_own_change,
 )
 from sempy_labs.migration._purview_to_fabric._execution import (
     ExecutionControl,
@@ -233,40 +234,8 @@ def _ids_in(values: Any) -> set:
     return {m.lower() for m in _GUID.findall(json.dumps(values, default=str))}
 
 
-# Changes verified through Fabric admin reads, which can lag a write by minutes.
-_ADMIN_VERIFIED_KINDS = (
-    "create_domain",
-    "reuse_domain",
-    "set_domain_description",
-    "assign_domain_role",
-    "set_domain_certifiers",
-    "assign_workspace_domain",
-)
-# How long after the tool applied such a change it is not reported as changed in
-# Fabric when a plan's read does not show it yet.
-DRIFT_SETTLE_SECONDS = 15 * 60
-
-
-def _admin_read_may_lag(op: Dict[str, Any], task: Dict[str, Any]) -> bool:
-    """Whether ``task`` was applied so recently that Fabric's admin reads may not show
-    it yet."""
-
-    if op.get("kind") not in _ADMIN_VERIFIED_KINDS:
-        return False
-    applied = [
-        o.get("at")
-        for o in task.get("outcomes") or []
-        if o.get("status") == contract.APPLIED and o.get("at")
-    ]
-    if not applied:
-        return False
-    try:
-        at = datetime.datetime.fromisoformat(
-            str(applied[-1]).replace("Z", "+00:00")
-        ).timestamp()
-    except ValueError:
-        return False
-    return 0 <= time.time() - at < DRIFT_SETTLE_SECONDS
+# A drift check's result when only the tool's own later change explains it.
+_REPLACED_BY_TOOL = "replaced_by_tool"
 
 
 class MigrationBlockedError(Exception):
@@ -3550,15 +3519,22 @@ class MigrationSession:
             else:
                 try:
                     present = effect_present(self._planning_fabric, task)
+                    if present is False and replaced_by_own_change(
+                        self._planning_fabric, task, applied.values()
+                    ):
+                        present = _REPLACED_BY_TOOL
                 except Exception:
                     present = None
                 if record is not None:
                     record[op["op_id"]] = present
-            if present is False and _admin_read_may_lag(op, task):
-                # Fabric's admin reads can show a change the tool just made only
-                # minutes later (seen after a clean run: workspace domains read back
-                # unchanged). Not reported as changed in Fabric yet; Reassess checks.
-                timings.note("plan.drift_settling")
+            if present == _REPLACED_BY_TOOL:
+                # Compared with what the tool itself wrote: its own later change, not
+                # one made in Fabric, is what Fabric shows now.
+                op["warnings"].append(
+                    "A later change by this migration gave the same people another role "
+                    "on this domain, which Fabric shows instead; nothing was changed "
+                    "outside the migration."
+                )
                 continue
             if present is False:
                 op["drifted"] = True
@@ -4123,7 +4099,9 @@ class MigrationSession:
             if task is None or task.get("status") != contract.APPLIED:
                 continue
             try:
-                presence[op["op_id"]] = effect_present(self._planning_fabric, task)
+                presence[op["op_id"]] = effect_kept(
+                    self._planning_fabric, task, tasks.values()
+                )
             except Exception:
                 presence[op["op_id"]] = None
             if presence[op["op_id"]] is None and op.get("status") != NOOP:
@@ -5118,7 +5096,7 @@ class MigrationSession:
             base = split_generation(task["task_id"])[0]
             if base not in bases:
                 removed.append(task["task_id"])
-            if effect_present(self.fabric, task) is False:
+            if effect_kept(self.fabric, task, applied) is False:
                 drifted.append(task["task_id"])
         tasks = plan["tasks"]
         new_work = sorted(

@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sempy_labs.migration._purview_to_fabric import _contract as contract
 from sempy_labs.migration._purview_to_fabric._effects import (
     dispatch_record,
-    effect_present,
+    effect_kept,
 )
 from sempy_labs.migration._purview_to_fabric._fabric import (
     DESCRIPTION_LIMIT,
@@ -444,6 +444,11 @@ class Planner:
         self.definition_ids: set = set()
         self._reads: Dict[str, Any] = {}
         self.load_tasks(state)
+
+    def _effect_kept(self, task: Dict[str, Any]) -> Optional[bool]:
+        """Whether an applied change is as this migration left it (see effect_kept)."""
+
+        return effect_kept(self.fabric, task, self.state.records("tasks"))
 
     def load_tasks(self, state: contract.MigrationState) -> None:
         """Read the task records and each operation's generations from ``state``."""
@@ -2044,7 +2049,7 @@ class Planner:
                 op["warnings"].append(
                     "Replaces an earlier applied change, whose record is kept; it needs its own approval."
                 )
-                if effect_present(self.fabric, latest) is False:
+                if self._effect_kept(latest) is False:
                     op["warnings"].append(
                         "The earlier change was altered in Fabric after the migration; approving "
                         "this would replace that later change."
@@ -2053,7 +2058,7 @@ class Planner:
             if (
                 status == contract.APPLIED
                 and op["status"] == READY
-                and effect_present(self.fabric, latest) is False
+                and self._effect_kept(latest) is False
             ):
                 # Someone changed it in Fabric after the migration: never overwrite that
                 # change without an explicit decision (FR-31, AC-12.x).

@@ -28,7 +28,7 @@ const live = require("./live.js");
   await click($("[data-closeout-accept]"));
   const sent = t.sent.filter((m) => m.action === "closeout_accept").pop() || {};
   out(!!sent.fingerprint, "Accept sends the closeout's fingerprint");
-  out(t.traits.closeout.checks.some(c => c.key === "kept_accepted" && c.ok) && /Kept fields accepted by adi@contoso.com/.test(text('[data-testid="closeout-card"]')), "the acceptance is recorded and shown with the person's identity");
+  out(t.traits.closeout.checks.some(c => c.key === "kept_accepted" && c.ok) && /Kept fields accepted by Adi\b(?!@)/.test(text('[data-testid="closeout-card"]')), "the acceptance is recorded and shown with the person's identity");
   out(!$("[data-closeout-accept]"), "and cannot be given twice");
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);

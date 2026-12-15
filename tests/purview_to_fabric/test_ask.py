@@ -129,7 +129,8 @@ def test_adi_asks_ren_ren_confirms_and_adi_sees_who_answered():
     adi.handle({"action": "poll_reviews"})
     answered = aw.decide["worklist"]["asks"]["answered"][0]
     assert (
-        answered["answer"]["by"] == "Ren" and answered["answer"]["action"] == "confirmed"
+        answered["answer"]["by"] == "Ren"
+        and answered["answer"]["action"] == "confirmed"
     )
     assert answered["answer"]["value_label"] == rec["text"]
     card = next(r for r in _rows(aw) if r["id"] == row["id"])

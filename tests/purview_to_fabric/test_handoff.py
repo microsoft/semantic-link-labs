@@ -717,6 +717,10 @@ def test_people_are_named_where_their_work_is_shown_not_by_their_sign_in():
     adi._publish_history()
     who = {r["actor"] for r in adi._lists["activity"]}
     assert {"Adi Rao", "Ren Tanaka"} <= who and not [w for w in who if "@" in w]
+    # Verify > Report: who generated each past closeout.
+    adi.handle({"action": "closeout"})
+    assert [r["by"] for r in aw.closeout["reports"]] == ["Adi Rao"]
+    assert aw.closeout["generated_by"] == "Adi Rao"
     # A sign-in nobody recorded a name for is left as it is.
     assert adi._person_label("someone@contoso.com") == "someone@contoso.com"
 

@@ -12179,8 +12179,12 @@ class MigrationController(
         readiness = session.retirement_readiness(session.held_plan())
         for row in readiness["outstanding"]:
             row["scope_name"] = self._scope_name(row["scope"])
-        self.widget.readiness_md = render_readiness(readiness, session.purview_account)
         readiness = dict(readiness)
+        readiness["continuity"] = [
+            dict(c, by=self._person_label(c.get("by")))
+            for c in readiness.get("continuity") or []
+        ]
+        self.widget.readiness_md = render_readiness(readiness, session.purview_account)
         readiness["outstanding_total"] = len(readiness["outstanding"])
         readiness["outstanding"] = readiness["outstanding"][:LIST_CAP]
         self.widget.readiness = readiness
@@ -12795,6 +12799,17 @@ class MigrationController(
 
         session = self._require_session()
         gate = session.closeout_gate(plan)
+        # People by name, not sign-in (demo dry run: Verify > Report showed the UPN).
+        gate = dict(gate, generated_by=self._person_label(gate.get("generated_by")))
+        if gate.get("accepted"):
+            gate["accepted"] = dict(
+                gate["accepted"],
+                actor=self._person_label(gate["accepted"].get("actor")),
+            )
+        reports = [
+            dict(r, by=self._person_label(r.get("by")))
+            for r in closeout_reports(session)
+        ]
         previous = getattr(self.widget, "closeout", None) or {}
         unread = (
             view.get("unread_scopes") if view is not None else previous.get("unread")
@@ -12815,7 +12830,7 @@ class MigrationController(
                 else previous.get("by_source")
             ),
             # Verify > Report: closeouts generated before, with what each showed.
-            reports=closeout_reports(session),
+            reports=reports,
         )
 
     def closeout(self, data: Dict[str, Any]) -> None:

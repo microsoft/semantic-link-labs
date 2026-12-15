@@ -269,24 +269,18 @@ def test_a_domain_already_in_fabric_at_run_time_is_reused_never_created_or_undon
     assert kept["kind"] == "keep" and "never deletes it" in kept["note"]
 
 
-def test_a_clean_run_is_not_reported_as_changed_in_fabric_while_admin_reads_lag(
-    monkeypatch,
-):
-    """Demo dry run: right after a clean 14/14 run, Results and Verify said "2 need
-    attention: changed in Fabric". The workspace domains (Contoso Sales adopted) read
-    back unchanged from Fabric's admin API for a while after the writes."""
-
-    from sempy_labs.migration._purview_to_fabric import _engine
+def test_a_clean_run_with_an_adopted_domain_is_not_reported_as_changed_in_fabric():
+    """Demo dry run: after a clean run that adopted an existing domain, drift is
+    compared with what the tool wrote or adopted: nothing is "changed in Fabric"."""
 
     session, fabric, _ = _session()
     op = _domain_op(session.plan(), "Sales")
     session.approve()
     planned = [dict(d) for d in fabric.domains]
     session._planning_fabric.list_domains = lambda: [dict(d) for d in planned]
-    adopted = "fb5cce31-0000-0000-0000-000000000001"
     fabric.domains.append(
         {
-            "id": adopted,
+            "id": "fb5cce31-0000-0000-0000-000000000001",
             "displayName": "Sales",
             "description": "",
             "parentDomainId": None,
@@ -297,14 +291,73 @@ def test_a_clean_run_is_not_reported_as_changed_in_fabric_while_admin_reads_lag(
     assigned = f"workspace_domain|{fakes.WS_SALES}"
     assert {op["op_id"], assigned} <= set(summary["applied"])
     assert session.state.get("tasks", op["op_id"])["result"]["existing"] is True
-    # The admin read still shows the workspace's domain from before the run.
-    monkeypatch.setattr(fabric, "get_workspace_domain", lambda workspace_id: None)
+    session.refresh_fabric_reads()
+    ops = session.plan()["operations"]
+    assert not [o for o in ops if o.get("drifted")]
+    # A change really made in Fabric afterwards is still reported.
+    fabric.workspace_domain[fakes.WS_SALES] = None
+    session.refresh_fabric_reads()
     ops = {o["op_id"]: o for o in session.plan()["operations"]}
-    assert not [o for o in ops.values() if o.get("drifted")]
-    # Long after the run, a change still missing in Fabric is reported.
-    monkeypatch.setattr(_engine, "DRIFT_SETTLE_SECONDS", 0)
-    ops = {o["op_id"]: o for o in session.plan()["operations"]}
-    assert [o for o in ops.values() if o.get("drifted")] == [ops[assigned]]
+    assert [o["op_id"] for o in ops.values() if o.get("drifted")] == [assigned]
+
+
+class _Roles:
+    """Domain role assignments as Fabric lists them."""
+
+    def __init__(self, keys):
+        self.keys = keys
+
+    def list_domain_role_assignments(self, domain_id):
+        return list(self.keys)
+
+
+def _role_task(task_id, role, principal, at):
+    return {
+        "task_id": task_id,
+        "status": "applied",
+        "result": {"id": "dom-1"},
+        "outcomes": [
+            {
+                "status": "applied",
+                "at": at,
+                "dispatched": {
+                    "kind": "assign_domain_role",
+                    "destination": {
+                        "domain": "dom-1",
+                        "role": role,
+                        "principals": [{"id": principal, "type": "Group"}],
+                    },
+                    "after": None,
+                },
+            }
+        ],
+    }
+
+
+def test_a_domain_role_replaced_by_the_tools_own_later_change_is_not_drift():
+    """Demo dry run: one group planned as both admin and contributor of a domain; the
+    later write is what Fabric shows, which is not a change made in Fabric."""
+
+    from sempy_labs.migration._purview_to_fabric._effects import (
+        effect_kept,
+        effect_present,
+        replaced_by_own_change,
+    )
+
+    admins = _role_task("role|a", "Admins", "GRP-1", "2026-12-15T02:29:01+00:00")
+    contributors = _role_task(
+        "role|c", "Contributors", "grp-1", "2026-12-15T02:29:05+00:00"
+    )
+    tasks = [admins, contributors]
+    fabric = _Roles(["Contributors|grp-1"])
+    assert effect_present(fabric, admins) is False
+    assert replaced_by_own_change(fabric, admins, tasks) is contributors
+    assert effect_kept(fabric, admins, tasks) is True
+    assert effect_kept(fabric, contributors, tasks) is True
+    # Not explained by the tool: an earlier write, someone else's role, or nothing.
+    assert effect_kept(_Roles(["Admins|grp-1"]), contributors, tasks) is False
+    assert effect_kept(_Roles([]), admins, tasks) is False
+    assert effect_kept(_Roles(["Contributors|grp-2"]), admins, tasks) is False
 
 
 def test_unsupported_hierarchy_depth_needs_a_flattening_decision():

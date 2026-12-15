@@ -1,5 +1,6 @@
 """Domain settings recommendations (FR-88, TS-69)."""
 
+from sempy_labs.migration._purview_to_fabric._effects import dispatch_record
 from sempy_labs.migration._purview_to_fabric._state import MemoryStateStore
 from tests.purview_to_fabric import fakes
 
@@ -72,6 +73,46 @@ def test_an_approved_administrator_setting_runs_and_can_be_undone():
     undo = session.plan_undo([ADMINS])
     kinds = {o["kind"] for o in undo["operations"]}
     assert "remove_domain_role" in kinds
+
+
+def test_a_role_the_tools_own_later_change_replaced_is_not_changed_in_fabric():
+    """Demo dry run: "2 need attention: changed in Fabric" after a clean run, where one
+    group was planned as both admin and contributor of a domain."""
+
+    session, fabric = _session()
+    value = _ops(session)[ADMINS]["recommendation"]["value"]
+    session.decide(ADMINS, "grant", value)
+    session.decide(f"domain|{SALES}", "include", True)
+    session.approve()
+    session.execute()
+    task = session.state.get("tasks", ADMINS)
+    dispatched = dict(dispatch_record(task))
+    domain = dispatched["destination"]["domain"]
+    later = dict(dispatched, destination=dict(dispatched["destination"]))
+    later["destination"]["role"] = "Contributors"
+    session.state.put(
+        "tasks",
+        {
+            "record_id": "domain_contributors|later",
+            "task_id": "domain_contributors|later",
+            "status": "applied",
+            "result": {"id": domain},
+            "outcomes": [
+                {"status": "applied", "at": "2999-01-01T00:00:00+00:00"}
+                | {"dispatched": later}
+            ],
+        },
+    )
+    # Fabric shows the later role for that group, as the tool left it.
+    fabric.domain_roles = {(domain, "Contributors"): {"oid-ana"}}
+    session.refresh_fabric_reads()
+    op = _ops(session)[ADMINS]
+    assert not op.get("drifted")
+    assert any("A later change by this migration" in w for w in op["warnings"])
+    # Removed in Fabric by someone else: reported.
+    fabric.domain_roles = {}
+    session.refresh_fabric_reads()
+    assert _ops(session)[ADMINS].get("drifted")
 
 
 def test_approved_certifiers_are_guided_portal_work_never_written():

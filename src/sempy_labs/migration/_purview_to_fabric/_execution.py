@@ -22,8 +22,9 @@ from typing import Any, Callable, Dict, List, Optional
 
 from sempy_labs.migration._purview_to_fabric import _contract as contract
 from sempy_labs.migration._purview_to_fabric._effects import (
-    effect_present,
+    effect_kept,
     observe_effect,
+    replaced_by_own_change,
 )
 from sempy_labs.migration._purview_to_fabric._fabric import (
     LABEL_BATCH_LIMIT,
@@ -767,7 +768,9 @@ class Executor:
             superseded = self.task(op.get("supersedes") or "")
             if superseded and superseded.get("status") == contract.APPLIED:
                 # The earlier applied change is still verified and reported (AC-31.3).
-                present = effect_present(self.fabric, superseded)
+                present = effect_kept(
+                    self.fabric, superseded, self.state.records("tasks")
+                )
                 summary[
                     {True: "verified", False: "drifted", None: "unverifiable"}[present]
                 ].append(superseded["task_id"])
@@ -781,6 +784,11 @@ class Executor:
                     summary["verified"].append(op_id)
                 elif observed is None:
                     summary["unverifiable"].append(op_id)
+                elif replaced_by_own_change(
+                    self.fabric, task, self.state.records("tasks")
+                ):
+                    # Fabric shows this migration's own later change, not an edit.
+                    summary["verified"].append(op_id)
                 else:
                     # Changed in Fabric after the migration: reported, never rewritten.
                     summary["drifted"].append(op_id)
