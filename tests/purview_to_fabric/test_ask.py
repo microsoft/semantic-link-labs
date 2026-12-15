@@ -13,7 +13,7 @@ ADI, REN = "adi@contoso.com", "ren@contoso.com"
 NOTE = "Please confirm with Finance."
 
 
-def _person(store, fabric, name, inventory=False):
+def _person(store, fabric, name, inventory=False, *, plan=True):
     fabric._actor = name
     widget = _stand_in()
 
@@ -36,7 +36,8 @@ def _person(store, fabric, name, inventory=False):
     )
     if inventory:
         ctl.handle({"action": "inventory"})
-    ctl.handle({"action": "plan"})
+    if plan:
+        ctl.handle({"action": "plan"})
     return ctl, widget
 
 

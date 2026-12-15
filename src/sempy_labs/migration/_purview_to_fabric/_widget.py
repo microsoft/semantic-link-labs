@@ -1882,6 +1882,7 @@ function render({ model, el }) {
     };
     const PENDING_STALL_MS = 20000;
     const KERNEL_SILENT_MS = 180000;
+    const HOME_SUMMARY_TIMEOUT_MS = 45000;
     const clock = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 
     const root = document.createElement("div");
@@ -2296,12 +2297,13 @@ function render({ model, el }) {
         setTimeout(() => bgDispatch("home_summary"), 0);
     }
     function startupMessage(key, text, error) {
+        const timeout = key === "home" ? HOME_SUMMARY_TIMEOUT_MS : KERNEL_SILENT_MS;
         s.startupWait = s.startupWait || {};
         if (s.startupWait[key] == null) {
             s.startupWait[key] = Date.now();
-            setTimeout(() => { if (root.isConnected) draw(); }, KERNEL_SILENT_MS);
+            setTimeout(() => { if (root.isConnected) draw(); }, timeout);
         }
-        if (error || Date.now() - s.startupWait[key] >= KERNEL_SILENT_MS) {
+        if (error || Date.now() - s.startupWait[key] >= timeout) {
             return `<div role="alert" class="slls-p2f-note bad">${esc(error || "The notebook has not answered yet. Check the kernel connection or try again.")} <button type="button" class="slls-p2f-link" data-startup-retry="${key}" ${busyAttr()}>Try again</button></div>`;
         }
         return `<div role="status"><p class="slls-p2f-hint">${esc(text)}</p>${K.skeleton(2)}</div>`;
@@ -2399,16 +2401,17 @@ function render({ model, el }) {
         const signIn = needsPurview();
         if (ok !== wasConnected || signIn !== s.wasSignIn) { $("[data-connect-box]").open = !ok || signIn; wasConnected = ok; s.wasSignIn = signIn; }
         const h = model.get("home") || {};
+        const savedCounts = h.saved_overview ? `<p class="slls-p2f-hint" data-testid="home-saved-summary">${esc(savedOverviewText(h.saved_overview))}</p>` : "";
         const snapId = (model.get("snapshot") || {}).snapshot_id;
         if (ok && !s.fullTool && (model.get("form") || {}).view_mode === "requests" && !hfData().run_mode) requestHome();
         if (h.evaluating || (h.plan_id && pol().plan_id !== h.plan_id)) {
-            box.innerHTML = `<div data-testid="home-counting" role="status">${card(I.history, "Counting changes against your policy\u2026", K.skeleton(4))}</div>`;
+            box.innerHTML = `<div data-testid="home-counting" role="status">${card(I.history, "Counting changes against your policy\u2026", savedCounts || K.skeleton(4))}</div>`;
             return;
         }
-        if (ok && snapId && !h.queues && !h.partial && !plan().plan_id) {
+        if (ok && snapId && (h.loading || (!h.queues && !h.partial && !plan().plan_id))) {
             // A saved plan's summary loads with Home, without planning or opening Decide.
             requestHome();
-            box.innerHTML = `<div data-testid="home-loading">${card(I.history, "Migration summary", startupMessage("home", "Reading your migration summary\u2026", h.startup_error))}</div>`;
+            box.innerHTML = `<div data-testid="home-loading">${card(I.history, "Migration summary", savedCounts + startupMessage("home", "Reading your migration summary\u2026", h.startup_error))}</div>`;
             return;
         }
         // Open asks addressed to me; what others answered and what I wait on is activity.
@@ -2417,27 +2420,32 @@ function render({ model, el }) {
         const askActivityLines = (ak) => (hfData().waiting ? `<div class="gl-homeask" data-testid="home-handed">${I.play}<span><b>${esc(num(hfData().waiting))} handed-off change${hfData().waiting === 1 ? "" : "s"} waiting</b> on ${esc((hfData().waiting_people || []).join(", ") || "someone")} to run.</span><button class="slls-p2f-btn" data-step="requests">See progress</button></div>` : "") + (ak.answered || []).map((a) => `<div class="gl-homeask" data-testid="home-answered">${ava(a.answer.by, "sm")}<span>${esc(answerText(a))} <span class="slls-p2f-muted">\u00b7 ${esc(ago(a.answer.at))}</span></span></div>`).join("")
             + (ak.waiting || []).map((a) => `<div class="gl-homeask">${ava(a.to, "sm")}<span>Waiting on ${esc(a.to)}: \u201c${esc(a.label || "a decision")}\u201d <span class="slls-p2f-muted">\u00b7 asked ${esc(ago(a.at))}</span></span></div>`).join("");
         if (ok && h.partial) {
-            if (s.kernelHeard && h.plan_state === "stale") requestSavedPlan();
+            if (s.kernelHeard && h.plan_state === "stale" && !h.startup_error) requestSavedPlan();
             // No current saved plan: requests still show; the plan is built on request.
             const what = h.problem || (h.plan_state === "stale" ? "Decisions or outcomes changed since the plan was saved, so its summary is built with the plan." : "No plan has been built for this inventory yet.");
             const opening = s.lastAction === "plan" && (model.get("busy") || s.pending);
             if (opening) {
                 const pg = model.get("progress") || {};
                 const n = h.changes ? ` (${num(h.changes)} changes)` : "";
-                box.innerHTML = `<div data-testid="home-plan-opening">${card(I.history, `${h.plan_state === "stale" ? "Opening the saved plan" : "Building the plan"}${n}\u2026`, `<p class="slls-p2f-hint">${esc(pg.phase ? `${pg.phase}${pg.of ? ` \u00b7 ${num(pg.done || 0)} of ${num(pg.of)}` : ""}` : "Decisions changed since it was saved, so its outcomes are worked out again. Nothing is written to Fabric.")}</p>` + K.skeleton(4))}</div>`;
+                box.innerHTML = `<div data-testid="home-plan-opening">${card(I.history, `${h.plan_state === "stale" ? "Opening the saved plan" : "Building the plan"}${n}\u2026`, `<p class="slls-p2f-hint">${esc(pg.phase ? `${pg.phase}${pg.of ? ` \u00b7 ${num(pg.done || 0)} of ${num(pg.of)}` : ""}` : "Decisions changed since it was saved, so its outcomes are worked out again. Nothing is written to Fabric.")}</p>` + (savedCounts || K.skeleton(4)))}</div>`;
                 return;
             }
-            box.innerHTML = card(I.history, "Since your last visit", askLinesOf(h.asks || {}) + `<p class="slls-p2f-hint" data-testid="home-plan-pending">${esc(what)}</p>`, `<button class="slls-p2f-btn primary" data-plan ${busyAttr()}>${I.refresh}<span>${h.plan_state === "review" ? "Refresh plan" : h.plan_state === "stale" ? "Load the plan" : "Build the plan"}</span></button>`);
+            const problem = h.startup_error ? startupMessage("home", "", h.startup_error) : "";
+            box.innerHTML = card(I.history, "Since your last visit", savedCounts + problem + askLinesOf(h.asks || {}) + `<p class="slls-p2f-hint" data-testid="home-plan-pending">${esc(what)}</p>`, `<button class="slls-p2f-btn primary" data-plan ${busyAttr()}>${I.refresh}<span>${h.plan_state === "review" ? "Refresh plan" : h.plan_state === "stale" ? "Load the plan" : "Build the plan"}</span></button>`);
             homeTour(h);
             return;
         }
         if (!ok || !h.queues) { box.innerHTML = ""; return; }
-        box.innerHTML = automaticPlanNotice(h) + overviewHtml(h, askOpenLines(h.asks || {}), askActivityLines(h.asks || {}));
+        box.innerHTML = (h.startup_error ? startupMessage("home", "", h.startup_error) : "") + automaticPlanNotice(h) + overviewHtml(h, askOpenLines(h.asks || {}), askActivityLines(h.asks || {}));
         homeTour(h);
         // Go through the same ordered request queue as clicks; never start work in
         // a restored output whose kernel has not spoken to this widget.
-        if (s.kernelHeard && h.saved) requestSavedPlan();
+        if (s.kernelHeard && h.saved && !h.startup_error) requestSavedPlan();
         else setTimeout(prefetchWorklist, 0);
+    }
+    function savedOverviewText(saved) {
+        const inventory = `${num(saved.assets)} assets in the saved inventory`;
+        return saved.revision == null ? inventory : `${inventory} \u00b7 ${num(saved.changes)} changes in saved plan revision ${num(saved.revision)}`;
     }
     function automaticPlanNotice(h) {
         const u = h.plan_update;
@@ -5885,6 +5893,10 @@ function render({ model, el }) {
         s.histTab = s.histTab || "activity";
         const h = model.get("history") || {};
         const reading = h.operations_total == null;
+        if (reading && connected() && !s.historyAsked) {
+            s.historyAsked = true;
+            setTimeout(() => bgDispatch("view", { view: "activity" }), 0);
+        }
         const ra = model.get("reassessment") || {};
         const u = model.get("undo") || {};
         const list = (title, items) => (items || []).length ? `<div class="slls-p2f-note">${esc(title)}: ${esc(items.slice(0, 12).join(", "))}${items.length > 12 ? ` and ${items.length - 12} more` : ""}</div>` : "";
@@ -8030,7 +8042,6 @@ _LIGHT_ACTIONS = frozenset(
         "wl_card",
         "objects",
         "estate",
-        "home_summary",
         "policy_view",
         "policy_simulate",
         "policy_byrule",
@@ -8047,7 +8058,7 @@ _LIGHT_ACTIONS = frozenset(
 # Seconds an action may run before it is stopped with an error (see _watchdog.py).
 # Steps that legitimately take long (connecting, inventory, execution) have no limit.
 ACTION_TIME_LIMIT_SECONDS = 600.0
-ACTION_TIME_LIMITS = {"plan": 1800.0}
+ACTION_TIME_LIMITS = {"plan": 1800.0, "home_summary": 30.0}
 UNLIMITED_ACTIONS = frozenset(
     {
         "connect",
@@ -10810,7 +10821,12 @@ class MigrationController(
 
     @_timed("publish.home")
     def _publish_home(
-        self, rows: Any = None, ctx: Any = None, saved: Optional[Dict[str, Any]] = None
+        self,
+        rows: Any = None,
+        ctx: Any = None,
+        saved: Optional[Dict[str, Any]] = None,
+        *,
+        lookup_names: bool = True,
     ) -> None:
         session = self.session
         if session is None or session.state is None:
@@ -10868,12 +10884,13 @@ class MigrationController(
             )[:15],
             "since": self._since_last_visit(ctx, rows) if ctx is not None else {},
             "suggestions": len(self._lists.get("suggestions") or []),
-            "asks": self._home_asks(),
+            "asks": self._home_asks(lookup_names=lookup_names),
             # Shown from the saved plan revision before the plan is loaded (light).
             "saved": saved,
         }
 
     def home_summary(self, data: Dict[str, Any]) -> None:
+        self._report_stage("Reading your migration summary")
         if self._ctx is not None:
             home = getattr(self.widget, "home", None) or {}
             ask_view = home.get("asks") or {}
@@ -10883,16 +10900,14 @@ class MigrationController(
                 or ask_view.get("loading")
                 or ask_view.get("error")
             ):
-                self._publish_home()
+                self._publish_home(lookup_names=False)
             send_state = getattr(self.widget, "send_state", None)
             if callable(send_state):
                 send_state(["home", "tasks", "plan", "policy"])
             return
         if self._route_receiver():
             return
-        self._home_summary_now(data)
-        if self._history_due and self.session is not None and self.session.state:
-            self._publish_history_views()
+        self._home_summary_now()
 
     def _route_receiver(self) -> bool:
         """Publish the receiver's request before loading its plan or naming people."""
@@ -10937,40 +10952,42 @@ class MigrationController(
         )
         return True
 
-    def _home_summary_now(self, data: Dict[str, Any]) -> None:
-        """Home on open: the funnel, requests and what changed since the last visit,
-        read from the saved plan revision. Light: nothing is planned and Fabric is not
-        read; when no current saved plan exists, only requests are shown."""
+    def _home_summary_now(self) -> None:
+        """Publish saved counts before checking whether the exact summary is current."""
 
         session = self.session
         if session is None or session.state is None or self._ctx is not None:
             return
-        from sempy_labs.migration._purview_to_fabric._proposals import (
-            PlanContext,
-            refresh_reviews,
-        )
+        from sempy_labs.migration._purview_to_fabric._proposals import PlanContext
 
-        try:
-            refresh_reviews(session)
-        except Exception:
-            pass
-        try:
+        latest = session.latest_plan() or {}
+        snapshot = session.state.latest_snapshot() or {}
+        saved_overview = {
+            "revision": latest.get("revision"),
+            "changes": latest.get("operation_count", _plan_size(latest)),
+            "assets": (snapshot.get("counts") or {}).get("asset", 0),
+        }
+        home = getattr(self.widget, "home", None) or {}
+        if not home.get("queues"):
+            self.widget.home = {"loading": True, "saved_overview": saved_overview}
+        self._report_stage("Checking the saved plan revision")
+        with timings.phase("home.saved_plan"):
             plan = session.saved_plan(hold=True)
-        except Exception:
-            plan = None
-        latest = session.latest_plan()
         if plan is None:
             self._publish_policy()
+            self._report_stage("Reading saved requests")
+            with timings.phase("home.saved_requests"):
+                asks = self._home_asks(lookup_names=False)
             self.widget.home = {
                 "partial": True,
                 "plan_state": "stale" if latest else "none",
-                "changes": _plan_size(latest),
-                "asks": self._home_asks(),
-                "snapshot_status": (session.state.latest_snapshot() or {}).get(
-                    "status"
-                ),
+                "changes": saved_overview["changes"],
+                "saved_overview": saved_overview,
+                "snapshot_status": snapshot.get("status"),
+                "asks": asks,
             }
             return
+        self._report_stage("Counting saved changes against your policy")
         operations = _operation_rows(
             plan["operations"],
             plan.get("tasks") or {},
@@ -10984,16 +11001,9 @@ class MigrationController(
         # the first Overview shows the same outcomes and questions as Questions later
         # (never the saved rows' statuses without the policy's decisions).
         self._publish_policy()
-        self._asks_quick, self._asks_later = True, False
-        try:
-            self._publish_home(rows=operations, ctx=ctx, saved=saved)
-        finally:
-            self._asks_quick = False
-        if self._asks_later:
-            # The requests arrived (waited for here): Home again, with them.
-            self._publish_home(rows=operations, ctx=ctx, saved=saved)
+        self._publish_home(rows=operations, ctx=ctx, saved=saved, lookup_names=False)
 
-    def _home_asks(self) -> Dict[str, Any]:
+    def _home_asks(self, *, lookup_names: bool = True) -> Dict[str, Any]:
         """Decisions others asked of this person, and answers to their own requests."""
 
         from sempy_labs.migration._purview_to_fabric import _proposals as proposals
@@ -11001,20 +11011,14 @@ class MigrationController(
         session = self.session
         if session is None or session.state is None:
             return {}
-        if getattr(self, "_asks_quick", False) and set(
-            proposals.REVIEW_COLLECTIONS
-        ) & set(session.state.pending_collections()):
-            # Requests are still being read in the background: Home is shown first
-            # and its requests right after (see home_summary).
-            self._asks_later = True
-            return {"loading": True}
         me = session._actor_identity()
         listed = proposals.asks(session.state)
-        self._name_askers(listed)
-        views = [self._ask_view(c, me) for c in listed]
+        if lookup_names:
+            self._name_askers(listed)
+        views = [self._ask_view(c, me, lookup=lookup_names) for c in listed]
         runs = [v for v in views if v["open"] and v["mine"] and v["mode"] == "run"]
         for_me = [v for v in views if v["open"] and v["mine"] and v["mode"] != "run"]
-        answered = self._answered_asks(me)
+        answered = self._answered_asks(me, lookup_names=lookup_names)
         return {
             "run_for_me": sum(v["ops"] for v in runs),
             "run_from": sorted({v["by"] for v in runs})[:3],
@@ -11248,6 +11252,8 @@ class MigrationController(
         name = data.get("view")
         if name not in VIEWS:
             return
+        if name == "activity" and self._history_due:
+            self._publish_history_views()
         params = dict(self._view_params[name])
         if name == "groups" and "queue" in data:
             # Another queue starts without the previous queue's facets.
@@ -11330,7 +11336,7 @@ class MigrationController(
         self.widget.report_md = render_markdown(report)
         if set(state.pending_collections()) & {"events", "comments", "proposals"}:
             # The history, requests and diagnostics need what is still being read
-            # in the background: published with Home (opening does not wait).
+            # in the background: published with the plan or when History opens.
             self._history_due = True
             return
         self._publish_history_views()
@@ -11355,8 +11361,6 @@ class MigrationController(
     def _time_limit(self, action: Optional[str]) -> Optional[float]:
         if action in self.time_limits:
             return self.time_limits[action]
-        if action == "home_summary":
-            return ACTION_TIME_LIMIT_SECONDS
         if action in UNLIMITED_ACTIONS or action in _LIGHT_ACTIONS:
             return None
         return ACTION_TIME_LIMITS.get(action, ACTION_TIME_LIMIT_SECONDS)
@@ -11422,7 +11426,14 @@ class MigrationController(
                     failed = self._handle(data) is False
         except ActionTimedOut:
             failed = True
-            self._stopped(limit)
+            if action == "home_summary":
+                self._status(
+                    f"The migration summary did not finish within {limit:g} seconds. "
+                    "Saved information is shown where available.",
+                    "error",
+                )
+            else:
+                self._stopped(limit)
         finally:
             status = getattr(self.widget, "status", None) or {}
             if failed or (
@@ -11434,7 +11445,13 @@ class MigrationController(
                 if action == "home_summary":
                     home = getattr(self.widget, "home", None) or {}
                     self.widget.home = dict(
-                        home, startup_error=message, asks={"error": message}
+                        home,
+                        loading=False,
+                        partial=bool(
+                            home.get("saved_overview") and not home.get("queues")
+                        ),
+                        startup_error=message,
+                        asks=dict(home.get("asks") or {}, error=message),
                     )
                 if action == "plan":
                     tasks = self.widget.tasks or {}
@@ -11448,6 +11465,8 @@ class MigrationController(
                 or (status is not status_before and status.get("kind") == "error")
             ) and (getattr(self.widget, "home", None) or {}).get("evaluating"):
                 self.widget.home = {
+                    **(self.widget.home or {}),
+                    "evaluating": False,
                     "partial": True,
                     "plan_state": "review",
                     "problem": (self.widget.status or {}).get("message")
@@ -11539,6 +11558,7 @@ class MigrationController(
             "load_lakehouses": self.load_lakehouses,
             "reload_workspaces": self.reload_workspaces,
             "plan": self.plan,
+            "home_summary": self.home_summary,
             "decide": self.decide,
             "approve": self.approve,
             "execute": self.execute,
@@ -11626,7 +11646,6 @@ class MigrationController(
                     "wl_card": self.wl_card,
                     "objects": self.objects_view,
                     "estate": self.estate_view,
-                    "home_summary": self.home_summary,
                     "policy_view": self.policy_view,
                     "policy_simulate": self.policy_simulate,
                     "policy_byrule": self.policy_byrule,
@@ -12109,14 +12128,14 @@ class MigrationController(
         from sempy_labs.migration._purview_to_fabric._report import operation_summary
 
         self.widget.operations = operation_summary(session.state)
+        self._refresh_closeout(plan)
+        self._publish_policy()
+        self._publish_home()
         self.widget.events = _event_rows(session.state)
         if self._history_due:
             self._publish_history_views()
         else:
             self._publish_history()
-        self._refresh_closeout(plan)
-        self._publish_policy()
-        self._publish_home()
 
     def _publish_approvals(self) -> None:
         """After approving: only the approval of each shown operation, the counts and

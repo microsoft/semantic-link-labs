@@ -308,7 +308,11 @@ class GlanceMixin:
         }
 
     def _answered_asks(
-        self, me: Dict[str, Any], records: Optional[List[Dict[str, Any]]] = None
+        self,
+        me: Dict[str, Any],
+        records: Optional[List[Dict[str, Any]]] = None,
+        *,
+        lookup_names: bool = True,
     ) -> List[Dict[str, Any]]:
         """The latest answers (since this person's last visit) to requests they made
         or received."""
@@ -337,7 +341,7 @@ class GlanceMixin:
         ):
             if (c.get("resolved_at") or "") <= (since or ""):
                 break
-            view = self._ask_view(c, me)
+            view = self._ask_view(c, me, lookup=lookup_names)
             if view["by_me"] or view["mine"]:
                 answered.append(view)
             if len(answered) >= ANSWERED_CAP:

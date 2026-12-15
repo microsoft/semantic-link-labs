@@ -3,6 +3,7 @@ transition of a hand off: create, run, send back, decline, withdraw, reassign an
 close (FR-44, AC-44.12, AC-45.7, AC-46.6, AC-13.4)."""
 
 from concurrent.futures import Future
+import time
 
 import pytest
 
@@ -121,6 +122,61 @@ def test_receiver_startup_reports_a_saved_plan_read_failure_and_can_retry(monkey
     ren.handle({"action": "plan", "saved": True, "seq": 3})
     assert rw.done["ok"] and rw.plan["plan_id"] == before
     assert rw.tasks["handoff"]["for_me"][0]["changes"]
+
+
+@pytest.mark.parametrize("slow", [False, True])
+def test_owner_overview_after_receiver_applies_a_handoff(monkeypatch, slow):
+    store, fabric, adi, aw = _setup()
+    ready = _hand_ready(adi, aw)
+    ren, rw = _person(store, fabric, REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    (applied,) = ren.session.execute(max_ops=1)["applied"]
+    returned = [op_id for op_id in ready if op_id != applied]
+    assert returned
+    ren.handle(
+        {
+            "action": "handoff_send_back",
+            "ask_id": asked["id"],
+            "note": "The remaining changes need review.",
+            "op_ids": returned,
+        }
+    )
+    assert rw.status["kind"] == "success"
+    owner, widget = _person(store, fabric, ADI, plan=False)
+    read = owner.session.saved_plan
+
+    def history():
+        pytest.fail("Overview startup must not wait for History")
+
+    def saved_plan(**kwargs):
+        assert widget.busy
+        assert widget.home["saved_overview"]["changes"] > 0
+        assert "Checking the saved plan" in widget.status["message"]
+        if slow:
+            time.sleep(0.25)
+        return read(**kwargs)
+
+    monkeypatch.setattr(owner.session, "saved_plan", saved_plan)
+    owner._history_due = True
+    monkeypatch.setattr(owner, "_publish_history_views", history)
+    owner.time_limits = {"home_summary": 0.1 if slow else 2}
+    started = time.monotonic()
+    owner.handle({"action": "home_summary", "seq": 1})
+    assert time.monotonic() - started < 2
+    assert not widget.busy and not widget.home.get("loading")
+    assert not widget.tasks.get("handoff", {}).get("run_mode")
+    if slow:
+        assert not widget.done["ok"]
+        assert "did not finish" in widget.home["startup_error"]
+        assert widget.home["saved_overview"]["revision"]
+    else:
+        assert widget.done["ok"]
+        assert widget.home.get("queues") or widget.home["saved_overview"]["revision"]
+        assert widget.home["asks"]["for_me"] == 1
+        assert not widget.home.get("startup_error")
 
 
 def test_receiver_startup_reports_failed_deferred_requests_read():
