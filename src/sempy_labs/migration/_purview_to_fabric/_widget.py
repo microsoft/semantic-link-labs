@@ -4444,7 +4444,8 @@ function render({ model, el }) {
         const kind = qLater(row) ? "later" : qManual(row) ? "manual" : "q";
         const openIds = new Set(qs.map((r) => r.id));
         const doneN = s.wlAnswered ? [...s.wlAnswered].filter((id) => !openIds.has(id)).length : 0;
-        const position = `Decision ${esc(num(doneN + qi + 1))} of ${esc(num(doneN + qs.length))}`;
+        // Counted against what is open now, as the Open decisions tab counts (demo: "Decision 2 of 5" beside "Open decisions 4").
+        const position = `Decision ${esc(num(qi + 1))} of ${esc(num(qs.length))}${doneN ? ` \u00b7 ${esc(num(doneN))} answered` : ""}`;
         const just = s.wlJust && s.wlJust.id !== row.id && Date.now() - s.wlJust.at < 10000 ? `<p class="p2f-qjust" role="status" data-testid="q-just">${I.check}<span><b>Answered:</b> ${esc(s.wlJust.title)}</span><span class="slls-p2f-muted">\u00b7 next decision below</span></p>` : "";
         const confirm = s.confirm ? banner("", I.alert, `${esc(s.confirm.text)} <button class="slls-p2f-btn primary" data-confirm ${busyAttr()}>Confirm</button> <button class="slls-p2f-btn" data-confirm-cancel>Cancel</button>`) : "";
         const where = kind === "later" ? `${outcomeChip("later")}<span>Not a decision now: it can wait</span>` : kind === "manual" ? `${outcomeChip("manual")}<span>Not a decision: a manual task, listed in Run</span>` : `<span class="p2f-qcount">${row.done ? "Answered" : position}</span>`;
@@ -7026,6 +7027,9 @@ function render({ model, el }) {
             const cur = wlCurrent().row;
             if (cur && cur.rec && cur.rec.workspace) {
                 const gid = cur.gid;
+                const once = JSON.stringify(["dest", gid, recToValue(cur.rec)]);
+                if (s.lastApply && s.lastApply.k === once && Date.now() - s.lastApply.at < 5000) return;
+                s.lastApply = { k: once, at: Date.now() };
                 dispatch("dest_set", { gid, value: recToValue(cur.rec) });
                 destAnswered(gid, cur.label, cur.family, `${cur.label} will land in ${cur.rec.workspace.name}.`);
                 wlAdvance();
@@ -7042,6 +7046,10 @@ function render({ model, el }) {
             const value = wlApply.dataset.rec !== undefined && !(wlApply.dataset.aspect === "connection" && (typed || "").trim()) ? wlApply.dataset.rec : (typed || "").trim();
             if (!value) { K.toast("Choose or type an answer first."); return; }
             const extra = { intent: wlApply.dataset.intent, aspect: wlApply.dataset.aspect, value };
+            // One answer is recorded once, however often Confirm is clicked or Enter pressed.
+            const once = JSON.stringify([wlApply.dataset.scope, extra.aspect, value]);
+            if (s.lastApply && s.lastApply.k === once && Date.now() - s.lastApply.at < 5000) return;
+            s.lastApply = { k: once, at: Date.now() };
             const payload = bulkPayload("set", allSel(Object.assign({ wl: true }, scope)), extra);
             dispatch("bulk", payload);
             K.toast(`Applied to ${num(scope.count)} change(s).`, { undo: () => dispatch("bulk", bulkPayload("unset", { undo_key: payload.undo_key }, { intent: extra.intent, aspect: extra.aspect })), hold: () => !!model.get("busy") || !!s.pending });

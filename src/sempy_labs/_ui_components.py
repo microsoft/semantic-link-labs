@@ -3306,8 +3306,13 @@ function sllsKit(root, opt) {
     o = o || {};
     let h = root.querySelector(".ui-toasts");
     if (!h) { h = document.createElement("div"); h.className = "ui-toasts"; h.setAttribute("role", "status"); h.setAttribute("aria-live", "polite"); root.appendChild(h); }
+    // The same message again within moments is one toast, not a stack of copies.
+    const twin = [...h.children].find((x) => x.dataset.msg === String(msg) && Date.now() - (x.bornAt || 0) < 2000);
+    if (twin) return twin;
     const el = document.createElement("div");
     el.className = "ui-toast";
+    el.dataset.msg = String(msg);
+    el.bornAt = Date.now();
     el.innerHTML = `<span class="ui-toast-ic" aria-hidden="true">\u2713</span><span>${esc(msg)}</span>` +
         `${o.action ? `<button type="button" class="ui-toast-action">${esc(o.action.label || "View")}</button>` : ""}` +
         `${o.undo ? '<button type="button" class="ui-toast-undo">Undo</button>' : ""}<button ` +

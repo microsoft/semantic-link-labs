@@ -323,3 +323,10 @@ def test_history_activity_and_applied_changes_in_the_real_widget():
         "history.js",
         P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
     )
+
+
+def test_one_confirm_records_once_and_focus_mode_counts_what_is_open():
+    _run(
+        "wl_confirm_once.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
