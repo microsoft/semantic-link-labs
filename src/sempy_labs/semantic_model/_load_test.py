@@ -3,6 +3,7 @@
 import base64
 from collections import deque
 from contextlib import redirect_stderr, redirect_stdout
+import csv
 from dataclasses import asdict
 from datetime import datetime, timezone
 import importlib
@@ -12,11 +13,13 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
+import threading
 from time import monotonic
 from types import ModuleType
 from typing import Any, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sempy._utils._log import log
 
@@ -184,10 +187,12 @@ class _Run:
         self.trace = self.csv.with_suffix(".trace.csv")
         self.started = datetime.now(timezone.utc)
         self.run_id = None
+        self.unique_run_id = f"run-{uuid4().hex}"
         self.result = None
         self.error = None
         self.metrics = {}
         self.stop_requested: Optional[float] = None
+        self.closing = False
         self.offset = 0
         # Keep query text and identities private. Read progress locally, even
         # when a lakehouse mount won't expose new file contents until close.
@@ -239,8 +244,38 @@ class _Run:
 
     def stop(self) -> None:
         if self.process.poll() is None and self.stop_requested is None:
-            self.process.send_signal(signal.SIGINT)
             self.stop_requested = monotonic()
+            try:
+                self.process.send_signal(signal.SIGINT)
+            except ProcessLookupError:
+                pass
+
+    def close(self) -> None:
+        if self.closing:
+            return
+        self.closing = True
+        self.stop()
+
+        def reap() -> None:
+            try:
+                remaining = (
+                    max(0, 30 - (monotonic() - self.stop_requested))
+                    if self.stop_requested is not None
+                    else 0
+                )
+                try:
+                    self.process.wait(timeout=remaining)
+                except subprocess.TimeoutExpired:
+                    self.process.terminate()
+                    try:
+                        self.process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.process.kill()
+                        self.process.wait()
+            finally:
+                self.inputs.cleanup()
+
+        threading.Thread(target=reap, daemon=True).start()
 
     def poll(self) -> Optional[Any]:
         code = self.process.poll()
@@ -266,7 +301,7 @@ class _Run:
                     continue
                 kind = event.get("type")
                 if kind == "started" and event.get("runId"):
-                    self.run_id = event["runId"]
+                    self.run_id = self.unique_run_id
                 elif kind == "progress":
                     self.metrics = event
                 elif kind == "result":
@@ -343,6 +378,41 @@ class _Run:
         )
         return asdict(summary)
 
+    def _identify_artifacts(self) -> None:
+        for path in (self.csv, self.trace):
+            if not path.exists():
+                continue
+            limit = csv.field_size_limit()
+            try:
+                csv.field_size_limit(sys.maxsize)
+                with path.open(newline="", encoding="utf-8-sig") as source:
+                    reader = csv.reader(source)
+                    header = next(reader, None)
+                    if header is None:
+                        continue
+                    index = header.index("RunId")
+                    temporary = None
+                    try:
+                        with tempfile.NamedTemporaryFile(
+                            mode="w",
+                            newline="",
+                            encoding="utf-8",
+                            dir=path.parent,
+                            delete=False,
+                        ) as target:
+                            temporary = Path(target.name)
+                            writer = csv.writer(target)
+                            writer.writerow(header)
+                            for row in reader:
+                                row[index] = self.run_id
+                                writer.writerow(row)
+                        temporary.replace(path)
+                    finally:
+                        if temporary is not None:
+                            temporary.unlink(missing_ok=True)
+            finally:
+                csv.field_size_limit(limit)
+
     def archive(self) -> str:
         import notebookutils
 
@@ -384,7 +454,14 @@ class _Run:
         # Failures in optional post-processing must not obscure the run or
         # prevent access to the other artifacts.
         lakehouse = self.boot.lakehouse
-        if self.run_id and lakehouse:
+        artifacts_identified = True
+        if self.run_id:
+            try:
+                self._identify_artifacts()
+            except Exception as exc:
+                artifacts_identified = False
+                report["warnings"].append(f"Run ID update failed: {exc}")
+        if self.run_id and lakehouse and artifacts_identified:
             try:
                 report["delta"] = self.persist(result)
             except Exception as exc:
@@ -575,7 +652,7 @@ def load_test(
 
         def close(self) -> None:
             if active is not None:
-                active.stop()
+                active.close()
             super().close()
 
     widget = _LoadTest(

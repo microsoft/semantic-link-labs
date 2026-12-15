@@ -1,7 +1,11 @@
 import base64
+import csv
 import json
 from pathlib import Path
 import signal
+import subprocess
+import sys
+import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -114,6 +118,7 @@ def widget(monkeypatch, tmp_path, setup):
         view.run += 1
         return view.reply
 
+    send.view = view
     return send, runtime, launch
 
 
@@ -135,7 +140,7 @@ def test_widget_runs_cli_once_streams_progress_and_downloads_results(
     directory = Path(cmd[cmd.index("--log-dir") + 1])
     events = Path(launch.call_args.kwargs["stdout"].name)
     events.write_text('{"type":"started","runId":"run1"}\n{"type":"progress","qps":')
-    assert send("poll")["runId"] == "run1"
+    assert send("poll")["runId"].startswith("run-")
     with events.open("a") as stream:
         stream.write("12}\n")
     assert send("poll")["metrics"]["qps"] == 12
@@ -195,3 +200,109 @@ def test_uploaded_visual_metadata_reaches_delta_and_errors_remain_visible(
     assert report["phase"] == "Failed"
     assert report["error"] == "DAX error"
     assert "Write denied" in report["warnings"][0]
+
+
+def test_colliding_engine_ids_are_replaced_in_both_csv_artifacts(
+    widget, setup, monkeypatch
+):
+    send, runtime, launch = widget
+    setup.update(save=True, destination="ws", lakehouse="History", schema="")
+    runtime.notebook.bootstrap.return_value.lakehouse = SimpleNamespace(
+        sql_endpoint_id=None
+    )
+    saved = []
+
+    def persist(run, result):
+        limit = csv.field_size_limit(sys.maxsize)
+        try:
+            with run.csv.open(newline="") as executions, run.trace.open(
+                newline=""
+            ) as trace:
+                saved.append(
+                    (
+                        result.run_id,
+                        list(csv.DictReader(executions)),
+                        list(csv.DictReader(trace)),
+                    )
+                )
+        finally:
+            csv.field_size_limit(limit)
+        return {}
+
+    monkeypatch.setattr(lt._Run, "persist", persist)
+    for _ in range(2):
+        launch.return_value.poll.return_value = None
+        send("start", setup)
+        cmd = launch.call_args.args[0]
+        directory = Path(cmd[cmd.index("--log-dir") + 1])
+        (directory / "test.csv").write_text(
+            'RunId,ErrorMessage\nrun-same,"multi\nline"\n'
+        )
+        (directory / "test.trace.csv").write_text(
+            'RunId,TextData\nrun-same,"' + "x" * 140000 + '"\n'
+        )
+        Path(launch.call_args.kwargs["stdout"].name).write_text(
+            '{"type":"started","runId":"run-same"}\n'
+            '{"type":"result","summary":{}}\n'
+        )
+        launch.return_value.poll.return_value = 0
+        report = send("poll")["report"]
+        assert report["runId"] == saved[-1][0]
+    assert saved[0][0] != saved[1][0]
+    for run_id, executions, traces in saved:
+        assert executions == [{"RunId": run_id, "ErrorMessage": "multi\nline"}]
+        assert traces == [{"RunId": run_id, "TextData": "x" * 140000}]
+
+
+def test_widget_close_escalates_and_reaps_without_polling(widget, setup, monkeypatch):
+    send, _, launch = widget
+    threads = []
+    real_thread = threading.Thread
+
+    def thread(*args, **kwargs):
+        result = real_thread(*args, **kwargs)
+        threads.append(result)
+        return result
+
+    monkeypatch.setattr(lt.threading, "Thread", thread)
+    process = launch.return_value
+    process.wait.side_effect = [
+        subprocess.TimeoutExpired("loadgen", 30),
+        subprocess.TimeoutExpired("loadgen", 5),
+        0,
+    ]
+    send("start", setup)
+    cmd = launch.call_args.args[0]
+    inputs = Path(cmd[cmd.index("--queries-file") + 1])
+    send.view.close()
+    threads[0].join(timeout=5)
+    assert not threads[0].is_alive()
+    process.send_signal.assert_called_once_with(signal.SIGINT)
+    process.terminate.assert_called_once()
+    process.kill.assert_called_once()
+    assert process.wait.call_count == 3
+    assert not inputs.exists()
+
+
+def test_invalid_artifact_blocks_delta_persistence(widget, setup, monkeypatch):
+    send, runtime, launch = widget
+    setup.update(save=True, destination="ws", lakehouse="History", schema="")
+    runtime.notebook.bootstrap.return_value.lakehouse = SimpleNamespace(
+        sql_endpoint_id=None
+    )
+    persist = Mock()
+    monkeypatch.setattr(lt._Run, "persist", persist)
+    send("start", setup)
+    cmd = launch.call_args.args[0]
+    directory = Path(cmd[cmd.index("--log-dir") + 1])
+    csv_path = directory / "test.csv"
+    csv_path.write_text("WrongColumn\nvalue\n")
+    Path(launch.call_args.kwargs["stdout"].name).write_text(
+        '{"type":"started","runId":"run-same"}\n'
+        '{"type":"result","summary":{}}\n'
+    )
+    launch.return_value.poll.return_value = 0
+    report = send("poll")["report"]
+    persist.assert_not_called()
+    assert any("Run ID update failed" in warning for warning in report["warnings"])
+    assert csv_path.read_text() == "WrongColumn\nvalue\n"
