@@ -12747,11 +12747,13 @@ class MigrationController(
                 "error",
             )
         elif summary.get("stopped") == "auth":
+            refused = summary.get("auth_diagnosis")
             self._status(
                 "Fabric refused the notebook's sign-in (the session's token expired or "
                 "was revoked), so the run stopped and nothing more was changed. The "
                 "changes stay approved and pending: restart the session, sign in "
-                "again, and run again.",
+                "again, and run again."
+                + (f" What was refused: {refused}." if refused else ""),
                 "error",
             )
         elif summary.get("stopped") == "throttled":

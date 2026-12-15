@@ -255,6 +255,25 @@ class PurviewClient:
             last_status = status
             if status == 401 and not refreshed:
                 refreshed = True
+                from sempy_labs.migration._purview_to_fabric._fabric import (
+                    AUTH_EVENTS,
+                    _auth_logger,
+                )
+
+                AUTH_EVENTS.append(
+                    {
+                        "audience": "Microsoft Purview",
+                        "status": 401,
+                        "code": "refreshed with force_refresh",
+                        "attempt": 1,
+                        "outcome": "retrying",
+                        "at": time.time(),
+                    }
+                )
+                _auth_logger.warning(
+                    "Purview to Fabric: Microsoft Purview refused the token (HTTP 401); "
+                    "asking the credential for a new one"
+                )
                 self.token_provider(force_refresh=True)
                 continue
             if status == 429 or status >= 500:

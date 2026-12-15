@@ -7,13 +7,18 @@ safeguard needs (a created ID, a tag's scope, per-item label results), the
 same documented endpoint is called through ``_base_api``.
 """
 
+import collections
 import contextlib
+import hashlib
 import json
+import logging
 import re
+import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from sempy_labs.migration._purview_to_fabric._auth import (
+    forget_cached_tokens,
     identity_from_claims,
     jwt_claims,
 )
@@ -81,43 +86,205 @@ _AUTH_FAILURE = re.compile(
 
 def is_auth_failure(exc: BaseException) -> bool:
     """Whether a call failed because the identity's sign-in was refused or expired
-    (not a missing permission): no request reached Fabric's data."""
+    (not a missing permission): no request reached Fabric's data. A 403 or a 429 is
+    never one, whatever its text says."""
 
     status = http_status_of(exc)
     if status is not None and status not in (400, 401):
         return False
-    return bool(_AUTH_FAILURE.search(f"{type(exc).__name__}: {exc}"))
+    text = f"{type(exc).__name__}: {exc}"
+    if status == 400 and not _CREDENTIAL_ERROR.search(type(exc).__name__):
+        # A 400 from the service itself (for example a connection's own credential
+        # rejected with AADSTS...) is about the request, not this session's sign-in.
+        return False
+    return bool(_AUTH_FAILURE.search(text))
 
 
-# Pause before asking for a fresh token once a token was refused (seen in the demo:
-# a 3.5-minute run stopped on an expired notebook token; running again finished it).
-AUTH_RETRY_DELAY_SECONDS = 1.0
+_CREDENTIAL_ERROR = re.compile(
+    r"ClientAuthenticationError|CredentialUnavailableError|AuthenticationRequiredError",
+    re.I,
+)
+
+# Pauses before asking for a fresh token again once a token was refused (seen in the
+# demo: a 3.5-minute run stopped on a refused notebook token, and running again a few
+# times finished it; with a Temporary Access Pass the token service also answers
+# AADSTS130507 for a few seconds). A refusal changes nothing, so retrying is safe.
+AUTH_RETRY_DELAYS: Tuple[float, ...] = (1.0, 5.0, 15.0)
+FABRIC_AUDIENCE = "Fabric REST API"
+GRAPH_AUDIENCE = "Microsoft Graph"
+# The latest refusals and refreshes in this process (audience, HTTP status, error
+# code, the next token's remaining lifetime), for the run summary and diagnostics.
+AUTH_EVENTS: "collections.deque[Dict[str, Any]]" = collections.deque(maxlen=200)
+_auth_logger = logging.getLogger("sempy_labs.migration.purview_to_fabric.auth")
+_RETRYING = threading.local()
+_AUTH_CODE = re.compile(
+    r"AADSTS\d+|TokenExpired|ExpiredAuthenticationToken|InvalidAuthenticationToken|"
+    r"AuthenticationRequiredError|CredentialUnavailableError|ClientAuthenticationError|"
+    r"access pass could not be found",
+    re.I,
+)
 
 
-def retry_on_expired_token(fn: Callable[[], Any], sleep=None) -> Any:
-    """Call ``fn``; when the sign-in is refused (an expired or revoked token, or HTTP
-    401) call it once more. Each call asks the credential for its token again (the
-    notebook credential, a service principal or the Purview sign-in), so the second
-    try uses a fresh one. A 401 is refused before anything is changed, so repeating a
-    write is safe. A second refusal is raised to the caller."""
+def _notebook_fabric_token() -> Optional[str]:
+    """The token the next Fabric request will use: the service principal's, or the
+    notebook identity's from ``notebookutils``."""
 
+    from sempy_labs._authentication import token_provider
+
+    service_principal = token_provider.get()
+    if service_principal is not None:
+        return service_principal.get_token("pbi").token
+    import notebookutils
+
+    return notebookutils.credentials.getToken("pbi")
+
+
+def _tag(exc: BaseException, audience: str, token: Optional[Callable[[], Any]]):
+    # The innermost call names the audience (a Graph request inside a Fabric call).
+    if getattr(exc, "p2f_audience", None) is None:
+        try:
+            exc.p2f_audience = audience  # type: ignore[attr-defined]
+            exc.p2f_token = token  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+
+def _token_facts(token: Optional[Callable[[], Any]]) -> Dict[str, Any]:
+    if token is None:
+        return {}
     try:
-        return fn()
+        value = token()
     except Exception as exc:
-        if not (is_auth_failure(exc) or http_status_of(exc) == 401):
+        return {"token_error": safe_detail(f"{type(exc).__name__}: {exc}", 200)}
+    if not value:
+        return {"token_error": "no token was returned"}
+    exp = jwt_claims(value).get("exp")
+    return {
+        "fingerprint": hashlib.sha256(value.encode("utf-8")).hexdigest()[:12],
+        "expires_in": int(float(exp) - time.time()) if exp else None,
+    }
+
+
+def describe_auth_event(event: Dict[str, Any]) -> str:
+    """One line: which service refused which sign-in, and what the next token was."""
+
+    parts = [event.get("audience") or FABRIC_AUDIENCE]
+    status = event.get("status")
+    parts.append(f"HTTP {status}" if status else "no HTTP response (token request)")
+    if event.get("code"):
+        parts.append(str(event["code"]))
+    text = ", ".join(parts)
+    left = event.get("expires_in")
+    if event.get("token_error"):
+        text += f"; the next token could not be read ({event['token_error']})"
+    elif left is not None:
+        text += (
+            f"; the next token had already expired {-left} s ago"
+            if left <= 0
+            else f"; the next token is valid for {left} s"
+        )
+    if event.get("same_token"):
+        text += "; the credential handed out the same token again"
+    return text
+
+
+def _record_auth_event(event: Dict[str, Any]) -> None:
+    from sempy_labs.migration._purview_to_fabric._timings import message
+
+    event["at"] = time.time()
+    AUTH_EVENTS.append(event)
+    line = f"sign-in {event['outcome']} (try {event['attempt']}): {describe_auth_event(event)}"
+    _auth_logger.warning("Purview to Fabric: %s", line)
+    message(line)
+
+
+def retry_on_expired_token(
+    fn: Callable[[], Any],
+    sleep=None,
+    audience: str = FABRIC_AUDIENCE,
+    token: Optional[Callable[[], Any]] = None,
+) -> Any:
+    """Call ``fn``; when the sign-in is refused (an expired or revoked token, or HTTP
+    401) forget every token kept in this process and call it again, after the pauses
+    in ``AUTH_RETRY_DELAYS``. Each call asks the credential for its token again (the
+    notebook credential, a service principal or the Purview sign-in). A refusal is
+    answered before anything is changed, so repeating a write is safe. Each refusal is
+    recorded (audience, HTTP status, code, the next token's lifetime, and whether the
+    credential handed out the same token again); the last refusal is raised with that
+    diagnosis in ``p2f_auth_diagnosis``. A retry inside another retry (a Graph request
+    inside a Fabric call) only names its audience and leaves retrying to the outer one.
+    """
+
+    if getattr(_RETRYING, "active", False):
+        try:
+            return fn()
+        except Exception as exc:
+            _tag(exc, audience, token)
             raise
-    from sempy_labs.migration._purview_to_fabric._timings import note
+    _RETRYING.active = True
+    try:
+        previous = None
+        refusals: List[Dict[str, Any]] = []
+        for attempt in range(1, len(AUTH_RETRY_DELAYS) + 2):
+            try:
+                result = fn()
+            except Exception as exc:
+                _tag(exc, audience, token)
+                if not (is_auth_failure(exc) or http_status_of(exc) == 401):
+                    raise
+                text = f"{type(exc).__name__}: {exc}"
+                code = _AUTH_CODE.search(text)
+                facts = _token_facts(getattr(exc, "p2f_token", token))
+                last = attempt > len(AUTH_RETRY_DELAYS)
+                event = {
+                    "audience": getattr(exc, "p2f_audience", None) or audience,
+                    "status": http_status_of(exc),
+                    "code": code.group(0) if code else type(exc).__name__,
+                    "attempt": attempt,
+                    "outcome": "refused" if last else "retrying",
+                    "expires_in": facts.get("expires_in"),
+                    "token_error": facts.get("token_error"),
+                    "same_token": bool(
+                        previous and previous == facts.get("fingerprint")
+                    ),
+                }
+                previous = facts.get("fingerprint")
+                refusals.append(event)
+                _record_auth_event(event)
+                if last:
+                    try:
+                        exc.p2f_auth_diagnosis = "; then ".join(  # type: ignore[attr-defined]
+                            dict.fromkeys(describe_auth_event(e) for e in refusals)
+                        )
+                    except Exception:
+                        pass
+                    raise
+                from sempy_labs.migration._purview_to_fabric._timings import note
 
-    note("auth.token_refreshed")
-    (sleep or time.sleep)(AUTH_RETRY_DELAY_SECONDS)
-    return fn()
+                note("auth.token_refreshed")
+                forget_cached_tokens()
+                (sleep or time.sleep)(AUTH_RETRY_DELAYS[attempt - 1])
+                continue
+            if refusals:
+                _record_auth_event(
+                    dict(refusals[-1], outcome="refreshed", attempt=attempt)
+                )
+            return result
+    finally:
+        _RETRYING.active = False
 
 
-def _fresh_token_retry(send: Callable[..., Any]) -> Callable[..., Any]:
-    """``send`` repeated once with a fresh token when its token was refused."""
+def _fresh_token_retry(
+    send: Callable[..., Any],
+    audience: str = FABRIC_AUDIENCE,
+    token: Optional[Callable[[], Any]] = None,
+) -> Callable[..., Any]:
+    """``send`` repeated with a fresh token when its token was refused."""
 
     def sending(*args, **kwargs):
-        return retry_on_expired_token(lambda: send(*args, **kwargs))
+        return retry_on_expired_token(
+            lambda: send(*args, **kwargs), audience=audience, token=token
+        )
 
     return sending
 
@@ -126,8 +293,22 @@ def classify_fabric_error(exc: BaseException, write: bool) -> FabricOperationErr
     if isinstance(exc, FabricOperationError):
         return exc
     if is_auth_failure(exc):
-        error = FabricOperationError("auth", AUTH_FAILURE_TEXT, http_status_of(exc))
-        error.technical = safe_detail(f"{type(exc).__name__}: {exc}", 2000)
+        diagnosis = getattr(exc, "p2f_auth_diagnosis", None)
+        audience = getattr(exc, "p2f_audience", None) or FABRIC_AUDIENCE
+        text = AUTH_FAILURE_TEXT
+        if audience != FABRIC_AUDIENCE:
+            text = text.replace(
+                "Fabric refused the notebook's sign-in",
+                f"{audience} refused the sign-in",
+                1,
+            )
+        error = FabricOperationError("auth", text, http_status_of(exc))
+        error.technical = safe_detail(
+            (f"Refused: {diagnosis}. " if diagnosis else f"Refused: {audience}. ")
+            + f"{type(exc).__name__}: {exc}",
+            2000,
+        )
+        error.diagnosis = diagnosis or audience
         return error
     status = http_status_of(exc)
     service = service_message(exc)
@@ -1048,7 +1229,7 @@ class SemanticLinkFabricAdapter(FabricAdapter):
     def _call(fn, write: bool = False):
         try:
             with quiet_output():
-                return retry_on_expired_token(fn)
+                return retry_on_expired_token(fn, token=_notebook_fabric_token)
         except FabricOperationError:
             raise
         except Exception as exc:
@@ -1350,7 +1531,13 @@ class SemanticLinkFabricAdapter(FabricAdapter):
                 ).json()
 
             return (
-                _fresh_token_retry(send),
+                _fresh_token_retry(
+                    send,
+                    GRAPH_AUDIENCE,
+                    lambda: token_provider.get()
+                    .get_token("https://graph.microsoft.com/.default")
+                    .token,
+                ),
                 "the service principal of service_principal_authentication",
             )
         if self.graph_credential is not None:
@@ -1358,8 +1545,25 @@ class SemanticLinkFabricAdapter(FabricAdapter):
             def send(method, request, body=None):
                 return self._graph_by_credential(request, method=method, body=body)
 
+            def graph_token():
+                options = (
+                    {"_allow_prompt": False}
+                    if hasattr(
+                        self.graph_credential, "_disable_automatic_authentication"
+                    )
+                    else {}
+                )
+                return self.graph_credential.get_token(
+                    "https://graph.microsoft.com/.default", **options
+                ).token
+
             kind = self.graph_credential_kind or "sign-in"
-            return _fresh_token_retry(send), f"the Purview {kind}"
+            return (
+                _fresh_token_retry(
+                    send, f"{GRAPH_AUDIENCE} (Purview {kind})", graph_token
+                ),
+                f"the Purview {kind}",
+            )
         return None, (
             "no Microsoft Graph token here: the notebook identity gets none; sign in "
             "to Purview with a device code or a service principal (with "

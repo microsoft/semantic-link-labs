@@ -23,6 +23,7 @@ import json
 import re
 import threading
 import time
+import weakref
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from sempy_labs.migration._purview_to_fabric._contract import identity_key
@@ -31,6 +32,29 @@ PURVIEW_RESOURCE = "https://purview.azure.net"
 PURVIEW_SCOPE = PURVIEW_RESOURCE + "/.default"
 REFRESH_MARGIN_SECONDS = 300
 FALLBACK_LIFETIME_SECONDS = 900
+
+# Every token this process keeps between requests (a ``forget_token()`` method). When
+# a service refuses a token, all of them are forgotten before the retry, so the retry
+# really asks the credential again instead of offering the refused token a second time.
+_TOKEN_CACHES: "weakref.WeakSet[Any]" = weakref.WeakSet()
+
+
+def register_token_cache(cache: Any) -> Any:
+    _TOKEN_CACHES.add(cache)
+    return cache
+
+
+def forget_cached_tokens() -> int:
+    """Drop every token kept in this process; the next request fetches a new one."""
+
+    forgotten = 0
+    for cache in list(_TOKEN_CACHES):
+        try:
+            cache.forget_token()
+            forgotten += 1
+        except Exception:
+            pass
+    return forgotten
 
 
 def jwt_claims(token: str) -> Dict[str, Any]:
@@ -99,8 +123,20 @@ class CachedTokenProvider:
         self.interactive_user = False
         # True for the notebook identity (see notebook_identity_known_to_fail).
         self.notebook_identity = False
+        register_token_cache(self)
+
+    def forget_token(self) -> None:
+        with self._lock:
+            self._token = None
+            self._expires_on = 0.0
 
     def __call__(self, force_refresh: bool = False) -> str:
+        if force_refresh:
+            # A credential that keeps its own tokens (see _agent._ReusedTokens) would
+            # otherwise hand the refused token back.
+            forget = getattr(getattr(self, "credential", None), "forget_token", None)
+            if callable(forget):
+                forget()
         with self._lock:
             if (
                 force_refresh

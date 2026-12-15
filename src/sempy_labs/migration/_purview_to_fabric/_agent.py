@@ -1893,6 +1893,8 @@ _without_log_tracebacks(PurviewToFabricSession)
 def _azure_credential_token(credential: Any, scope: str) -> Callable[[], str]:
     import time
 
+    from sempy_labs.migration._purview_to_fabric._auth import register_token_cache
+
     cache: Dict[str, Any] = {}
 
     def token() -> str:
@@ -1902,7 +1904,8 @@ def _azure_credential_token(credential: Any, scope: str) -> Callable[[], str]:
             cache.update(token=access.token, expires_on=access.expires_on)
         return cache["token"]
 
-    return token
+    token.forget_token = cache.clear  # type: ignore[attr-defined]
+    return register_token_cache(token)
 
 
 class _ReusedTokens:
@@ -1915,9 +1918,18 @@ class _ReusedTokens:
     def __init__(self, credential: Any):
         import threading
 
+        from sempy_labs.migration._purview_to_fabric._auth import (
+            register_token_cache,
+        )
+
         self._credential = credential
         self._tokens: Dict[Any, Any] = {}
         self._lock = threading.Lock()
+        register_token_cache(self)
+
+    def forget_token(self) -> None:
+        with self._lock:
+            self._tokens.clear()
 
     def get_token(self, *scopes: str, **kwargs: Any) -> Any:
         import time

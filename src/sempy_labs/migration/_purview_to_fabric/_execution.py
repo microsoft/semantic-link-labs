@@ -744,6 +744,28 @@ class Executor:
         approved: Dict[str, str],
         max_ops: Optional[int] = None,
     ) -> Dict[str, Any]:
+        from sempy_labs.migration._purview_to_fabric._fabric import (
+            AUTH_EVENTS,
+            describe_auth_event,
+        )
+
+        started = time.time()
+        summary = self._run(ops, approved, max_ops)
+        # Every refused sign-in of this run (refreshed or not): which service refused
+        # it, the HTTP status, the code and the next token's lifetime.
+        summary["auth_events"] = [
+            f"{e['outcome']} (try {e['attempt']}): {describe_auth_event(e)}"
+            for e in list(AUTH_EVENTS)
+            if e.get("at", 0) >= started
+        ]
+        return summary
+
+    def _run(
+        self,
+        ops: List[Dict[str, Any]],
+        approved: Dict[str, str],
+        max_ops: Optional[int] = None,
+    ) -> Dict[str, Any]:
         self.ops = {op["op_id"]: op for op in ops}
         self.decisions = Decisions(self.state)
         summary: Dict[str, Any] = {
@@ -1048,6 +1070,7 @@ class Executor:
             )
             summary["pending"].append(op_id)
             summary["stopped"] = "auth"
+            summary["auth_diagnosis"] = getattr(exc, "diagnosis", None)
             summary["remaining"] = True
         elif exc.kind == "throttled":
             self.record(

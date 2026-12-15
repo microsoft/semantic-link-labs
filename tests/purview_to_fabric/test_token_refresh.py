@@ -78,7 +78,7 @@ class ExpiringFabric(fakes.FakeFabric):
 
 @pytest.fixture(autouse=True)
 def _no_pause(monkeypatch):
-    monkeypatch.setattr(_fabric, "AUTH_RETRY_DELAY_SECONDS", 0)
+    monkeypatch.setattr(_fabric, "AUTH_RETRY_DELAYS", (0, 0, 0))
 
 
 def _session(fabric):
@@ -115,7 +115,8 @@ def test_a_fresh_token_that_is_refused_too_stops_the_run_with_the_sign_in_messag
     fabric.credential.refuse = True
     summary = session.execute()
     assert summary["stopped"] == "auth"
-    assert fabric.credential.refused == 2  # the request, and once with a fresh token
+    # The request, then three more tries, each with the cached tokens forgotten.
+    assert fabric.credential.refused == 4
 
 
 def test_only_a_refused_sign_in_is_retried_once():
@@ -141,3 +142,107 @@ def test_only_a_refused_sign_in_is_retried_once():
         return "ok"
 
     assert retry_on_expired_token(flaky, sleep=lambda s: None) == "ok"
+
+
+def _jwt(exp, nonce):
+    import base64
+    import json
+
+    def part(d):
+        return base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+
+    return f"{part({'alg': 'none'})}.{part({'exp': exp, 'n': nonce})}.sig"
+
+
+def _refused(status=401, text='{"error": {"code": "TokenExpired"}}'):
+    response = requests.Response()
+    response.status_code = status
+    error = requests.HTTPError(f"{status} {text}", response=response)
+    error.status_code = status
+    return error
+
+
+def test_the_retry_forgets_a_kept_token_instead_of_offering_it_again():
+    import time
+
+    from sempy_labs.migration._purview_to_fabric._auth import CachedTokenProvider
+
+    issued = iter([_jwt(time.time() + 3600, 1), _jwt(time.time() + 3600, 2)])
+    # Valid for an hour by its expiry, so without forgetting it would be kept.
+    provider = CachedTokenProvider(lambda: (next(issued), None), "test")
+    first = provider()
+
+    def call():
+        if provider() == first:
+            raise _refused()
+        return "ok"
+
+    assert retry_on_expired_token(call, sleep=lambda s: None) == "ok"
+
+
+def test_a_refused_sign_in_names_the_service_the_status_and_the_stale_token():
+    import time
+
+    stale = _jwt(time.time() - 40, 1)
+    calls = []
+
+    def call():
+        calls.append(1)
+        raise _refused()
+
+    with pytest.raises(FabricOperationError) as raised:
+        SemanticLinkFabricAdapter._call(call, write=True)
+    assert len(calls) == 4
+    with pytest.raises(requests.HTTPError) as raw:
+        retry_on_expired_token(call, sleep=lambda s: None, token=lambda: stale)
+    diagnosis = raw.value.p2f_auth_diagnosis
+    assert "Fabric REST API, HTTP 401, TokenExpired" in diagnosis
+    assert "the next token had already expired" in diagnosis
+    assert "the credential handed out the same token again" in diagnosis
+    error = _fabric.classify_fabric_error(raw.value, True)
+    assert error.kind == "auth" and "Fabric REST API, HTTP 401" in error.technical
+    assert any(
+        e["audience"] == "Fabric REST API" and e["status"] == 401
+        for e in _fabric.AUTH_EVENTS
+    )
+    assert raised.value.kind == "auth"
+
+
+def test_a_graph_refusal_inside_a_fabric_call_is_named_graph_and_retried_once_over():
+    calls = []
+
+    def graph(method, request, body=None):
+        calls.append(request)
+        raise _refused(text='{"error": {"code": "InvalidAuthenticationToken"}}')
+
+    send = _fabric._fresh_token_retry(graph, _fabric.GRAPH_AUDIENCE)
+    with pytest.raises(FabricOperationError) as raised:
+        SemanticLinkFabricAdapter._call(lambda: send("post", "$batch"))
+    # Four tries in all: the outer retry only, never four times four.
+    assert len(calls) == 4
+    assert raised.value.kind == "auth"
+    assert raised.value.detail.startswith("Microsoft Graph refused the sign-in")
+    assert "InvalidAuthenticationToken" in raised.value.technical
+
+
+@pytest.mark.parametrize(
+    "status,text",
+    [
+        (403, "token has expired"),
+        (429, "TokenExpired"),
+        (400, "AADSTS7000215: Invalid client secret provided."),
+    ],
+)
+def test_a_denial_a_throttle_or_a_rejected_connection_credential_is_not_a_sign_in(
+    status, text
+):
+    calls = []
+
+    def call():
+        calls.append(1)
+        raise _refused(status, text)
+
+    with pytest.raises(requests.HTTPError) as raised:
+        retry_on_expired_token(call, sleep=lambda s: None)
+    assert len(calls) == 1
+    assert _fabric.classify_fabric_error(raised.value, True).kind != "auth"
