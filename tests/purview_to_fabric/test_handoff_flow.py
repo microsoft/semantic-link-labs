@@ -658,6 +658,68 @@ def test_receiver_runs_a_scoped_shortcut_handoff_and_later_stays_with_the_owner(
     assert rw.execution["run"]["blocked"] == 0
 
 
+def test_receiver_can_see_and_send_back_blocked_finished_shortcuts():
+    from tests.purview_to_fabric.happy_path import (
+        SALES_SHORTCUTS,
+        adi_cannot_write,
+        controller,
+    )
+
+    adi, aw, fabric = adi_cannot_write()
+    picked = [f"shortcut|data_map:asset:{g}" for g in SALES_SHORTCUTS[:3]]
+    adi._publish_plan(
+        adi.session.decide_many([(picked[0], "review", {"status": "deferred"})])
+    )
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": "Ren (ren@contoso.com)",
+            "selection": {"op_ids": picked},
+            "label": "3 selected changes",
+        }
+    )
+    assert aw.status["kind"] == "success", aw.status
+    ren, rw, _ = controller(store=adi.session.store, fabric=fabric, actor=REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    # Fabric reports a name conflict at write time, after approval and preflight.
+    fabric.fail["create_shortcut"] = [
+        fakes.fabric_error("conflict", 409) for _ in range(2)
+    ]
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    (finished,) = rw.tasks["handoff"]["done_for_me"]
+    assert finished["total"] == 2 and finished["results"] == {"blocked": 2}
+    assert len(finished["blocked_changes"]) == 2 and finished["can_send_back"]
+    assert all(
+        "already exists; it is kept, not overwritten" in r["reason"]
+        for r in finished["blocked_changes"]
+    )
+
+    back_action = {"action": "handoff_send_back", "ask_id": asked["id"]}
+    fabric._actor = ADI
+    adi.handle(back_action)
+    assert aw.status["kind"] == "error"
+    fabric._actor = REN
+    ren.handle(back_action)
+    assert rw.status["kind"] == "success", rw.status
+    (finished,) = rw.tasks["handoff"]["done_for_me"]
+    assert finished["returned"] and not finished["can_send_back"]
+    assert finished["answer"]["action"] == "ran"
+    ren.handle(back_action)
+    assert rw.status["kind"] == "error"
+    (returned,) = [
+        c for c in proposals.asks(ren.session.state) if c["ask"].get("returned")
+    ]
+    assert set(returned["ask"]["op_ids"]) == set(picked[1:])
+    assert returned["ask"]["label"].endswith("sent back 2 blocked changes")
+
+
 def test_receiver_row_explains_a_prerequisite_outside_the_request():
     """A handed change whose prerequisite is neither applied nor in the request is
     not counted as ready (it would end blocked, "not run"): its row says why."""

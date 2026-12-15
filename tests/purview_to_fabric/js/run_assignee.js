@@ -79,6 +79,23 @@ const live = require("./live.js");
   out(((t.traits.execution || {}).applied || 0) === 4, "and runs them: " + JSON.stringify((t.traits.execution || {}).applied));
   out(!!$('[data-testid="your-requests"]'), "still in run mode after the run");
   out(/4 applied/.test(text('[data-testid="req-done"]')) && /still open/.test(text('[data-testid="req-done"]')), "the request closes with its results: " + text('[data-testid="req-done"]').trim());
+  {
+    const original = JSON.parse(JSON.stringify(t.traits.tasks));
+    const tasks = JSON.parse(JSON.stringify(original));
+    const reason = "You don't have access to connection 'Sales'. Ask the connection owner.";
+    Object.assign(tasks.handoff.done_for_me[0], {
+      label: "3 selected changes", total: 2, results: { blocked: 2 }, can_send_back: true,
+      blocked_changes: [{ title: "Customers", reason }, { title: "Orders", reason }],
+    });
+    t.apply({ tasks });
+    await settle();
+    const done = text('[data-testid="req-done"]');
+    out(done.includes("2 changes from Adi") && !done.includes("3 selected changes") && done.includes("2 blocked"), "Finished shows the actual handoff count");
+    out(text('[data-testid="req-finished-reason"]') === reason && $$('[data-testid="req-finished-change"]').every((r) => r.textContent.includes(reason)) && $$('[data-testid="req-finished-change"]').length === 2, "Finished explains the block on the card and both rows");
+    out(!!$('[data-req-finished-back]'), "Finished offers Send back for blocked changes");
+    t.apply({ tasks: original });
+    await settle();
+  }
   await click($('[data-step="history"]'));
   out(!!$('[data-pane="history"].active') && $$("[data-rail] [data-step]").length === 2, "History is open in run mode");
   await click($('[data-h-type="requests"]'));

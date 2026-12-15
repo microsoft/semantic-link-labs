@@ -1586,6 +1586,31 @@ def _open_ask(session: Any, comment_id: str) -> Dict[str, Any]:
     return record
 
 
+def _blocked_at_finish(
+    state: contract.MigrationState, record: Dict[str, Any]
+) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """The blocked outcomes when this handoff finished, not a later retry."""
+
+    resolution = record.get("resolution") or {}
+    finished_at = resolution.get("at")
+    if resolution.get("action") != "ran" or not finished_at:
+        return []
+    blocked = []
+    for op_id in (record.get("ask") or {}).get("op_ids") or []:
+        task = state.get("tasks", op_id) or {}
+        outcome = next(
+            (
+                o
+                for o in reversed(task.get("outcomes") or [])
+                if o.get("at") and o["at"] <= finished_at
+            ),
+            {},
+        )
+        if outcome.get("status") == contract.BLOCKED:
+            blocked.append((task, outcome))
+    return blocked
+
+
 def reassign_ask(
     session: Any,
     comment_id: str,
@@ -1640,18 +1665,41 @@ def return_ask(
 
     The hand off is closed with the note, and what was not applied (or the named
     changes) goes back to the person who handed it off: assigned to them, under
-    their Asked of you. Returns the new request back and the plan after it."""
+    their Asked of you. After a run, only changes still blocked by that run can
+    go back; its original result is preserved. Returns the new request back and
+    the plan after it."""
 
     if action not in ("sent_back", "declined"):
         raise ValueError("action must be sent_back or declined.")
-    record = _open_ask(session, comment_id)
+    state = _refresh(session)
+    record = state.get("comments", comment_id)
+    if record is None or not record.get("ask"):
+        raise ValueError(f"No request {comment_id!r}.")
     ask = record["ask"]
     if ask.get("mode") != "run":
         raise ValueError("Only a hand off to run can be sent back or declined.")
     if action == "declined" and not (note or "").strip():
         raise ValueError("Say why you decline it.")
-    state = session.state
     asked = list(ask.get("op_ids") or [])
+    finished = bool(record.get("resolved_by"))
+    if finished:
+        if (
+            action != "sent_back"
+            or (record.get("resolution") or {}).get("action") != "ran"
+        ):
+            raise ValueError("That request is already closed.")
+        if not asked_of(record, session._actor_identity()):
+            raise ValueError("Only the person given this request can send it back.")
+        if any(
+            (c["ask"].get("returned") or {}).get("from") == comment_id
+            for c in asks(state)
+        ):
+            raise ValueError("The blocked changes have already been sent back.")
+        asked = [
+            t["task_id"]
+            for t, outcome in _blocked_at_finish(state, record)
+            if (t.get("outcomes") or [])[-1] == outcome
+        ]
     left = [
         o
         for o in asked
@@ -1659,7 +1707,12 @@ def return_ask(
     ]
     wanted = {str(o) for o in op_ids or []}
     back = [o for o in left if o in wanted] if wanted else left
-    resolve_ask(session, comment_id, action, save=False, note=note)
+    if finished and not back:
+        raise ValueError(
+            "No blocked changes from this run are still available to send back."
+        )
+    if not finished:
+        resolve_ask(session, comment_id, action, save=False, note=note)
     author = record.get("author_identity") or {}
     principal = (
         {
@@ -1673,6 +1726,11 @@ def return_ask(
     )
     by, _ = _author(session)
     verb = "sent back" if action == "sent_back" else "declined"
+    subject_label = (
+        f"{len(back):,} blocked change{'s' if len(back) != 1 else ''}"
+        if finished
+        else ask.get("label") or "your hand off"
+    )
     new, plan = ask_person(
         session,
         record["subject"],
@@ -1680,7 +1738,7 @@ def return_ask(
         mode="decide",
         note=(note or "").strip() or None,
         op_ids=back,
-        label=f"{by or 'Someone'} {verb} {ask.get('label') or 'your hand off'}",
+        label=f"{by or 'Someone'} {verb} {subject_label}",
         extra={
             "op_ids": back,
             "returned": {"action": action, "from": comment_id, "by": by},

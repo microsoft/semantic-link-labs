@@ -1749,7 +1749,10 @@ _WIDGET_CSS += r"""
 .slls-p2f .p2f-reqform { display:flex; flex-direction:column; gap:8px; padding:12px; margin:0 0 12px; border:1px solid var(--ui-border); border-radius:10px; background:var(--ui-bg-secondary); }
 .slls-p2f .p2f-reqchgs { list-style:none; margin:0; padding:0; }
 .slls-p2f .p2f-reqdones { list-style:none; margin:0; padding:0; }
-.slls-p2f .p2f-reqdone { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--ui-border); }
+.slls-p2f .p2f-reqdone { padding:8px 0; border-top:1px solid var(--ui-border); }
+.slls-p2f .p2f-reqdone-head { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.slls-p2f .p2f-reqdone-blocks { margin:10px 0 0; overflow-wrap:anywhere; }
+.slls-p2f .p2f-reqdone-blocks ul { margin:8px 0; padding-inline-start:20px; }
 .slls-p2f .p2f-reqdone:first-child { border-top:0; }
 .slls-p2f .p2f-reqdone .tx { flex:1; min-width:0; display:flex; flex-direction:column; }
 .slls-p2f .p2f-reqdone .p2f-reqres { margin-top:0; }
@@ -5463,6 +5466,18 @@ function render({ model, el }) {
         const insp = open ? `<div class="p2f-reqinsp" data-testid="req-insp"><div><span class="k">Who decided</span> ${esc(who)}</div>${c.why ? `<div><span class="k">Why it is not ready</span> ${esc(c.why)}</div>` : ""}${c.dest ? `<div><span class="k">Where it lands</span> ${esc(c.dest)}</div>` : ""}<div class="slls-p2f-muted">Read only here. To change it, send it back or open the full tool.</div></div>` : "";
         return `<li class="p2f-reqchg${open ? " on" : ""}${tick ? " has-tick" : ""}" data-testid="req-change">${tick}<span class="gl-tag gl-kind">${esc(kindText(c.kind))}</span><button type="button" class="slls-p2f-link nm" data-req-op="${esc(c.op)}" aria-expanded="${open}" title="${esc(c.title || "")}">${esc(c.title || kindText(c.kind))}</button><span class="slls-p2f-muted p2f-xdest">${c.dest ? `${ARROW} ${esc(c.dest)}` : ""}</span><span class="gl-by"><span class="ui-chip" title="${esc(by)}">${esc(short)}</span></span>${st}${c.why && !c.ready ? `<small class="slls-p2f-muted p2f-reqwhy" data-testid="req-not-ready">${esc(c.why)}</small>` : ""}${insp}</li>`;
     }
+    function finishedRequestRow(d) {
+        const selected = /^\s*[\d.,\s]+ selected changes?\s*$/.test(d.label || "");
+        const where = d.label && !selected ? ` \u00b7 ${esc(d.label)}` : "";
+        const chips = Object.entries(d.results || {}).map(([k, n]) => K.chip(`${num(n)} ${k === "still open" ? "still open" : label(k).toLowerCase()}`, k === "applied" ? "approved" : k === "still open" ? "" : k)).join(" ");
+        const rows = d.blocked_changes || [];
+        const sameReason = rows.length === d.results.blocked && rows.every((r) => r.reason === rows[0].reason);
+        const reason = rows.length ? `${rows[0].reason}${sameReason ? "" : " See the blocked changes for details."}` : "No reason was recorded for this run.";
+        const blocks = d.results.blocked ? `<div class="p2f-reqdone-blocks"><div class="slls-p2f-muted" data-testid="req-finished-reason">${esc(reason)}</div>
+            ${rows.length ? `<details class="slls-p2f-inline"><summary>Blocked changes (${esc(num(d.results.blocked))})</summary><ul>${rows.map((r) => `<li data-testid="req-finished-change"><b>${esc(r.title)}</b><div class="slls-p2f-muted">${esc(r.reason)}</div></li>`).join("")}</ul>${rows.length < d.results.blocked ? `<p class="slls-p2f-muted">Showing ${esc(num(rows.length))} of ${esc(num(d.results.blocked))}. See History for the full run.</p>` : ""}</details>` : ""}
+            ${d.returned ? `<span class="slls-p2f-muted">Sent back to ${esc(d.by)}.</span>` : ""}</div>` : "";
+        return `<li class="p2f-reqdone" data-testid="req-done"><div class="p2f-reqdone-head">${ava(d.by)}<div class="tx"><b>${esc(num(d.total))} change${d.total === 1 ? "" : "s"} from ${esc(d.by)}</b><span class="slls-p2f-muted">${esc(ago((d.answer || {}).at || d.at))}${where}</span></div><span class="p2f-reqres" data-testid="req-results">${chips}</span>${d.can_send_back ? `<button type="button" class="slls-p2f-btn" data-req-finished-back="${esc(d.id)}" ${busyAttr()}>Send back</button>` : ""}</div>${blocks}</li>`;
+    }
     function yourRequestsHtml() {
         const h = hfData();
         const list = h.for_me || [];
@@ -5473,8 +5488,8 @@ function render({ model, el }) {
             const queued = list.map((a) => `<p><b>${esc(num(a.total))} change${a.total === 1 ? "" : "s"} from ${esc(a.by)}</b>${a.label ? ` \u00b7 ${esc(a.label)}` : ""}</p>`).join("");
             return `<div data-testid="your-requests">${head}${card(I.users, "Handed to you", queued + startupMessage("receiver", "Loading changes and checking your permissions\u2026", h.error))}</div>`;
         }
-        const done = (h.done_for_me || []).map((d) => `<li class="p2f-reqdone" data-testid="req-done">${ava(d.by)}<div class="tx"><b>${esc(num(d.total))} change${d.total === 1 ? "" : "s"} from ${esc(d.by)}</b><span class="slls-p2f-muted">${esc(ago((d.answer || {}).at || d.at))}${d.label ? ` \u00b7 ${esc(d.label)}` : ""}</span></div><span class="p2f-reqres" data-testid="req-results">${Object.entries(d.results || {}).map(([k, n]) => K.chip(`${num(n)} ${k === "still open" ? "still open" : label(k).toLowerCase()}`, k === "applied" ? "approved" : k === "still open" ? "" : k)).join(" ")}</span></li>`).join("");
-        const doneCard = done ? card(I.history, "Finished", `<ul class="p2f-reqdones" role="list">${done}</ul><p class="p2f-fine">${esc((h.done_for_me[0] || {}).by || "They")} sees these results too. What is still open went back to them.</p>`) : "";
+        const done = (h.done_for_me || []).map(finishedRequestRow).join("");
+        const doneCard = done ? card(I.history, "Finished", `<ul class="p2f-reqdones" role="list">${done}</ul><p class="p2f-fine">The people who handed you these changes can see the results too.</p>`) : "";
         if (!list.length) return `<div data-testid="your-requests">${head}${K.empty(I.check, "Nothing is waiting for you", "When someone hands you changes to run, they appear here. Your History shows what you ran.")}${doneCard}</div>`;
         const a = list.find((x) => x.id === s.reqId) || list[0];
         const pick = list.length > 1 ? `<div class="p2f-xpresets" role="tablist" aria-label="Requests">${list.map((x) => `<button type="button" role="tab" aria-selected="${x.id === a.id}" class="p2f-xpreset${x.id === a.id ? " on" : ""}" data-req-pick="${esc(x.id)}"><span>From ${esc(x.by)}</span><b>${esc(num(x.total))}</b></button>`).join("")}</div>` : "";
@@ -6821,6 +6836,8 @@ function render({ model, el }) {
             return;
         }
         // Your requests (receiver run mode).
+        const finishedBack = event.target.closest("[data-req-finished-back]");
+        if (finishedBack) { dispatch("handoff_send_back", { ask_id: finishedBack.dataset.reqFinishedBack }); return; }
         if (event.target.closest("[data-run-full]")) { s.fullAsk = true; s.tab = "tasks"; draw(); const b = root.querySelector("[data-run-full-yes]"); if (b) b.focus(); return; }
         if (event.target.closest("[data-run-full-no]")) { s.fullAsk = false; draw(); return; }
         if (event.target.closest("[data-run-full-yes]")) { s.fullAsk = false; s.fullTool = true; s.runDecide = false; s.tab = "connect"; s.connectView = null; draw(); return; }
@@ -9408,7 +9425,10 @@ class MigrationController(
         workspace, with who can and any open request), and what others asked this
         person to approve and run."""
 
-        from sempy_labs.migration._purview_to_fabric._proposals import asks
+        from sempy_labs.migration._purview_to_fabric._proposals import (
+            _blocked_at_finish,
+            asks,
+        )
 
         session = self.session
         if session is None or session.state is None or self._ctx is None:
@@ -9510,6 +9530,10 @@ class MigrationController(
             )
         # Finished requests this person ran: their results stay on Your requests.
         done_for_me = []
+        returned = {
+            ((c.get("ask") or {}).get("returned") or {}).get("from")
+            for c in session.state.records("comments")
+        }
         for c in sorted(
             (c for c in records if c.get("resolved_by")),
             key=lambda c: str(c.get("resolved_at") or ""),
@@ -9525,7 +9549,28 @@ class MigrationController(
                     st = (session.state.get("tasks", o) or {}).get("status")
                     if st:
                         outcomes[st] = outcomes.get(st, 0) + 1
-            done_for_me.append(dict(view, total=len(op_ids), results=outcomes))
+            blocked = (
+                _blocked_at_finish(session.state, c) if outcomes.get("blocked") else []
+            )
+            sent_back = c["comment_id"] in returned
+            done_for_me.append(
+                dict(
+                    view,
+                    total=len(op_ids),
+                    results=outcomes,
+                    blocked_changes=[
+                        {
+                            "title": t.get("title") or t["task_id"],
+                            "reason": plain_detail(o.get("detail"))
+                            or "No reason was recorded for this change.",
+                        }
+                        for t, o in blocked[:50]
+                    ],
+                    returned=sent_back,
+                    can_send_back=not sent_back
+                    and any(t["outcomes"][-1] == o for t, o in blocked),
+                )
+            )
             if len(done_for_me) >= 5:
                 break
         by_me = []
