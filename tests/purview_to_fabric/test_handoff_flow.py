@@ -179,6 +179,33 @@ def test_owner_overview_after_receiver_applies_a_handoff(monkeypatch, slow):
         assert not widget.home.get("startup_error")
 
 
+def test_owner_overview_is_stopped_by_its_default_time_limit_when_a_read_hangs(
+    monkeypatch,
+):
+    """Demo: after Ren's run, Adi's Overview stayed on 'Reading your migration
+    summary...' with no progress. Home has a time limit of its own (no instance
+    override here) and a stuck background read cannot outlast it."""
+
+    from sempy_labs.migration._purview_to_fabric import _widget
+
+    store, fabric, adi, aw = _setup()
+    _hand_ready(adi, aw)
+    owner, widget = _person(store, fabric, ADI, plan=False)
+    assert owner.time_limits == {}
+    default = owner._time_limit("home_summary")
+    assert default is not None and default <= 60
+    # The same default path, shortened so the test is quick.
+    monkeypatch.setitem(_widget.ACTION_TIME_LIMITS, "home_summary", 0.5)
+    owner.session.state.defer("comments", Future())  # never answers
+    started = time.monotonic()
+    owner.handle({"action": "home_summary", "seq": 1})
+    assert time.monotonic() - started < 5
+    assert not widget.done["ok"] and not widget.busy
+    assert not widget.home.get("loading")
+    assert "did not finish" in widget.home["startup_error"]
+    assert widget.home["saved_overview"]["revision"]
+
+
 def test_receiver_startup_reports_failed_deferred_requests_read():
     ren, rw, _ = ren_cold_start()
     comments = Future()

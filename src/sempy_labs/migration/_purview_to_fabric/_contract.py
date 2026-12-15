@@ -135,6 +135,27 @@ def _comparable(record: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in record.items() if k not in _BOOKKEEPING_FIELDS}
 
 
+# How often a wait for a background read returns to Python, so an action's time limit
+# (an exception raised in its thread, see _watchdog.py) can stop it: a wait without a
+# timeout blocks in C and is never interrupted.
+RESULT_POLL_SECONDS = 0.25
+
+
+def interruptible_result(future: Any, poll: float = RESULT_POLL_SECONDS) -> Any:
+    """``future.result()``, waited for in short steps."""
+
+    import concurrent.futures
+
+    while True:
+        try:
+            return future.result(timeout=poll)
+        except concurrent.futures.TimeoutError:
+            continue
+        except TypeError:
+            # A future-like object without a timeout.
+            return future.result()
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
@@ -935,7 +956,7 @@ class MigrationState:
         if future is None:
             return
         with phase(f"state.wait.{name}"):
-            records = future.result()
+            records = interruptible_result(future)
         self._pending.pop(name, None)
         newer = [
             r for r in records if int(r.get("contract_version") or 1) > CONTRACT_VERSION
