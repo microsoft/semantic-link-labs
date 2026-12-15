@@ -943,6 +943,83 @@ def test_receiver_runs_file_folder_shortcuts_read_in_another_order(monkeypatch):
     }
 
 
+def test_receiver_take_with_one_unusable_connection_explains_what_was_not_run(
+    monkeypatch,
+):
+    """Demo on e17acee2: Ren's run of Adi's 2 handed folder shortcuts ended "1 blocked
+    · 1 still open". invoices was blocked by its files read in another order (fixed
+    above); campaigns reads through 'Contoso ADLS marketing', which Ren cannot use: it
+    showed Blocked, Approve covered 1, so it never ran and stayed open, with no
+    reason on the Finished card. Now invoices applies and the card says why
+    campaigns was not run."""
+
+    from sempy_labs.migration._purview_to_fabric import _landing
+    from tests.purview_to_fabric.happy_path import SALES_SHORTCUTS, adi_cannot_write
+    from tests.purview_to_fabric.happy_path import controller
+    from tests.purview_to_fabric.test_handoff import _KeepsRows
+
+    owner = next(
+        cls
+        for cls in vars(_landing).values()
+        if isinstance(cls, type) and "_new_op" in vars(cls)
+    )
+    new_op = owner._new_op
+    fabric_box = {}
+
+    def folder_of_two(self, op_id, kind, title, **fields):
+        if kind == "create_shortcut" and fields.get("source_hashes"):
+            files = sorted(fields["source_hashes"] + ["f" * 64])
+            reverse = getattr(fabric_box.get("fabric"), "_actor", None) in (None, ADI)
+            fields["source_hashes"] = sorted(files, reverse=reverse)
+        return new_op(self, op_id, kind, title, **fields)
+
+    monkeypatch.setattr(owner, "_new_op", folder_of_two)
+    adi, aw, fabric = adi_cannot_write()
+    fabric_box["fabric"] = fabric
+    adi.session.store.__class__ = _KeepsRows
+    adi.session.store.kept = {}
+    invoices, campaigns = [f"shortcut|data_map:asset:{g}" for g in SALES_SHORTCUTS[:2]]
+    lake = next(c for c in fabric.connections.values())
+    marketing = dict(lake, id="conn-marketing", displayName="Contoso ADLS marketing")
+    fabric.connections["conn-marketing"] = marketing
+    adi._publish_plan(
+        adi.session.decide_many([(campaigns, "connection", "conn-marketing")])
+    )
+    adi.session.refresh_fabric_reads()
+    adi.handle({"action": "plan"})
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": "Ren (ren@contoso.com)",
+            "selection": {"op_ids": [invoices, campaigns]},
+            "label": "2 selected changes",
+        }
+    )
+    assert aw.status["kind"] == "success", aw.status
+    # Ren is a User on the lake connection, not on the marketing one.
+    fabric.connection_denied = {"conn-marketing"}
+
+    ren, rw, _ = controller(
+        store=adi.session.store, fabric=fabric, actor=REN, plan=False
+    )
+    ren.handle({"action": "plan", "saved": True})
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert asked["total"] == 2 and asked["ready"] == 1, asked["changes"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    assert rw.status["kind"] == "success", rw.status
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    (finished,) = rw.tasks["handoff"]["done_for_me"]
+    assert finished["results"] == {"applied": 1, "still open": 1}, finished
+    (not_run,) = finished["open_changes"]
+    assert "cannot be used by your identity" in not_run["reason"], not_run
+
+
 def test_receiver_row_explains_a_prerequisite_outside_the_request():
     """A handed change whose prerequisite is neither applied nor in the request is
     not counted as ready (it would end blocked, "not run"): its row says why."""

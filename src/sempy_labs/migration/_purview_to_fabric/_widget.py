@@ -5477,7 +5477,9 @@ function render({ model, el }) {
         const blocks = d.results.blocked ? `<div class="p2f-reqdone-blocks"><div class="slls-p2f-muted" data-testid="req-finished-reason">${esc(reason)}</div>
             ${rows.length ? `<details class="slls-p2f-inline"><summary>Blocked changes (${esc(num(d.results.blocked))})</summary><ul>${rows.map((r) => `<li data-testid="req-finished-change"><b>${esc(r.title)}</b><div class="slls-p2f-muted">${esc(r.reason)}</div></li>`).join("")}</ul>${rows.length < d.results.blocked ? `<p class="slls-p2f-muted">Showing ${esc(num(rows.length))} of ${esc(num(d.results.blocked))}. See History for the full run.</p>` : ""}</details>` : ""}
             ${d.returned ? `<span class="slls-p2f-muted">Sent back to ${esc(d.by)}.</span>` : ""}</div>` : "";
-        return `<li class="p2f-reqdone" data-testid="req-done"><div class="p2f-reqdone-head">${ava(d.by)}<div class="tx"><b>${esc(num(d.total))} change${d.total === 1 ? "" : "s"} from ${esc(d.by)}</b><span class="slls-p2f-muted">${esc(ago((d.answer || {}).at || d.at))}${where}</span></div><span class="p2f-reqres" data-testid="req-results">${chips}</span>${d.can_send_back ? `<button type="button" class="slls-p2f-btn" data-req-finished-back="${esc(d.id)}" ${busyAttr()}>Send back</button>` : ""}</div>${blocks}</li>`;
+        const open = d.open_changes || [];
+        const opens = open.length ? `<div class="p2f-reqdone-blocks"><details class="slls-p2f-inline"><summary>Not run (${esc(num(open.length))})</summary><ul>${open.map((r) => `<li data-testid="req-finished-open"><b>${esc(r.title)}</b><div class="slls-p2f-muted">${esc(r.reason)}</div></li>`).join("")}</ul></details></div>` : "";
+        return `<li class="p2f-reqdone" data-testid="req-done"><div class="p2f-reqdone-head">${ava(d.by)}<div class="tx"><b>${esc(num(d.total))} change${d.total === 1 ? "" : "s"} from ${esc(d.by)}</b><span class="slls-p2f-muted">${esc(ago((d.answer || {}).at || d.at))}${where}</span></div><span class="p2f-reqres" data-testid="req-results">${chips}</span>${d.can_send_back ? `<button type="button" class="slls-p2f-btn" data-req-finished-back="${esc(d.id)}" ${busyAttr()}>Send back</button>` : ""}</div>${blocks}${opens}</li>`;
     }
     function yourRequestsHtml() {
         const h = hfData();
@@ -9565,6 +9567,19 @@ class MigrationController(
                 _blocked_at_finish(session.state, c) if outcomes.get("blocked") else []
             )
             sent_back = c["comment_id"] in returned
+            # Still open: never run (not ready for this person, so not approved).
+            rows_by = {r["op_id"]: r for r in self.rows}
+            not_run = [
+                {
+                    "title": (rows_by.get(o) or {}).get("title") or o,
+                    "reason": plain_detail(
+                        "; ".join((rows_by.get(o) or {}).get("blockers") or [])
+                    )
+                    or "It was not ready for you, so it was not approved or run.",
+                }
+                for o in op_ids
+                if session.state.get("tasks", o) is None
+            ][:50]
             done_for_me.append(
                 dict(
                     view,
@@ -9578,6 +9593,7 @@ class MigrationController(
                         }
                         for t, o in blocked[:50]
                     ],
+                    open_changes=not_run if outcomes.get("still open") else [],
                     returned=sent_back,
                     can_send_back=not sent_back
                     and any(t["outcomes"][-1] == o for t, o in blocked),
