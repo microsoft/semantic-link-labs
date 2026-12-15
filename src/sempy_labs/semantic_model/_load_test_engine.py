@@ -79,7 +79,8 @@ TRACE_EVENTS = {
         42,
         47,
     ],
-    "ExecutionMetrics": [0, 2, 28, 37, 41, 42, 46, 47],
+    # ExecutionMetrics has no time columns; it's stamped on arrival.
+    "ExecutionMetrics": [0, 28, 37, 41, 42, 46, 47],
 }
 _WINDOW_SECONDS = 5
 _MAX_ERROR_LENGTH = 500
