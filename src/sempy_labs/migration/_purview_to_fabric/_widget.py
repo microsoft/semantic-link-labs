@@ -253,7 +253,7 @@ _GLANCE_CSS = """
 .slls-p2f .gl-askmodal { width:min(560px, 92vw); margin:12vh auto 0; background:var(--ui-bg-solid, var(--ui-bg)); border-radius:12px; box-shadow:var(--ui-shadow-lg); }
 .slls-p2f .gl-askmodal .gl-askform { margin:0; }
 .slls-p2f .gl-askform { margin-top:12px; padding:12px; border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-bg); display:grid; gap:10px; }
-.slls-p2f .gl-askform-h { display:flex; gap:8px; align-items:center; } .slls-p2f .gl-askform-h svg { width:16px; height:16px; }
+.slls-p2f .gl-askform-h { display:flex; gap:8px; align-items:center; } .slls-p2f .gl-askform-h svg { width:16px; height:16px; } .slls-p2f .gl-askform-h .tx { display:flex; flex-direction:column; gap:2px; min-width:0; } .slls-p2f .p2f-handkept { font-size:12px; }
 .slls-p2f .gl-field { display:grid; gap:4px; font-size:12px; color:var(--ui-text-secondary); } .slls-p2f .gl-field textarea { resize:vertical; font:inherit; }
 .slls-p2f .gl-askchoice { font-size:13px; }
 .slls-p2f .gl-answered { margin-bottom:8px; } .slls-p2f .gl-ansrow { display:flex; gap:6px; align-items:center; padding:4px 10px; font-size:12px; } .slls-p2f .gl-ansrow .gl-ava.sm { margin-left:0; }
@@ -709,6 +709,7 @@ _V2_CSS = r"""
 .slls-p2f .p2f-odot[data-tone="guided"]{background:#7a5af5}
 .slls-p2f .p2f-odot[data-tone="deferred"]{background:var(--ui-text-secondary)}
 .slls-p2f .p2f-odot[data-tone="excluded"]{background:var(--ui-border-strong)}
+.slls-p2f .p2f-odot[data-tone="info"]{background:var(--ui-info, var(--ui-accent))}
 .slls-p2f .p2f-fsel{width:auto;height:30px;font-size:12.5px;padding:0 28px 0 10px}
 .slls-p2f .p2f-seg.sm button{height:30px;font-size:12.5px;padding:0 12px}
 .slls-p2f .p2f-oempty{padding:24px}
@@ -1540,6 +1541,8 @@ _WIDGET_CSS += r"""
 .slls-p2f .p2f-xcount { display:inline-block; margin-right:6px; padding:0 7px; border-radius:999px; background:var(--ui-bg-secondary); color:var(--ui-text-secondary); font-size:11px; font-weight:600; }
 .slls-p2f .p2f-xsub { background:var(--ui-bg-secondary); border-bottom:1px solid var(--ui-border); padding:4px 0; }
 .slls-p2f .p2f-xchg { display:grid; grid-template-columns:24px auto minmax(0,1.2fr) minmax(0,1fr) auto auto; gap:10px; align-items:center; min-height:40px; padding:4px 16px 4px 64px; font-size:13px; }
+.slls-p2f .p2f-xout, .slls-p2f .gl-oout { display:flex; flex-wrap:wrap; gap:4px; align-items:center; justify-content:flex-end; }
+.slls-p2f .p2f-xhand { white-space:nowrap; }
 .slls-p2f .p2f-xchg .nm { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
 .slls-p2f .p2f-xchg .p2f-xdest { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .slls-p2f .p2f-xchg.on { background:var(--ui-accent-soft); }
@@ -4645,10 +4648,12 @@ function render({ model, el }) {
         const p = v.params || {};
         const f = v.facets || {};
         const fo = f.outcome || {};
-        const chip = (k, text, n, title) => `<button class="p2f-fchip ${(p.outcome || "") === k ? "on" : ""}" aria-pressed="${(p.outcome || "") === k}" data-obj-outcome="${esc(k)}" ${title ? `title="${esc(title)}"` : ""}>${k ? `<span class="p2f-odot" data-tone="${esc((OUTCOMES.find((o) => o.key === k) || {}).tone || k)}" aria-hidden="true"></span>` : ""}<span>${esc(text)}</span>${n != null ? `<b>${esc(n)}</b>` : ""}</button>`;
+        const chip = (k, text, n, title) => `<button class="p2f-fchip ${(p.outcome || "") === k ? "on" : ""}" aria-pressed="${(p.outcome || "") === k}" data-obj-outcome="${esc(k)}" ${k === "handed" ? 'data-testid="plan-outcome-handed"' : ""} ${title ? `title="${esc(title)}"` : ""}>${k ? `<span class="p2f-odot" data-tone="${esc(k === "handed" ? "info" : (OUTCOMES.find((o) => o.key === k) || {}).tone || k)}" aria-hidden="true"></span>` : ""}<span>${esc(text)}</span>${n != null ? `<b>${esc(n)}</b>` : ""}</button>`;
         const total = Object.values(fo).reduce((a, n) => a + n, 0);
         const unit = p.mode === "changes" ? "changes" : "Purview objects";
-        const outs = chip("", "All", num(total)) + OUTCOMES.filter((o) => fo[o.key] || p.outcome === o.key).map((o) => chip(o.key, o.label, num(fo[o.key] || 0), `${num(fo[o.key] || 0)} ${unit}. ${o.text}`)).join("");
+        const handedN = (f.handed || {}).count || 0;
+        const outs = chip("", "All", num(total)) + OUTCOMES.filter((o) => fo[o.key] || p.outcome === o.key).map((o) => chip(o.key, o.label, num(fo[o.key] || 0), `${num(fo[o.key] || 0)} ${unit}. ${o.text}`)).join("")
+            + (handedN || p.outcome === "handed" ? chip("handed", "Handed off", num(handedN), `${num(handedN)} ${unit} handed to someone else to run`) : "");
         const sel = (attr, aria, opts, cur) => `<select class="slls-p2f-input p2f-fsel" ${attr} aria-label="${esc(aria)}">${opts.map(([a, b]) => option(a, b, cur || "")).join("")}</select>`;
         const BY = { rules: "Rule…", you: "You", recommendation: "Recommendation", nobody: "Nobody yet" };
         const by = sel("data-obj-by", "Decided by", [["", "Decided by: anyone"], ...Object.keys(BY).map((k) => [k, `${BY[k]} (${num((f.by || {})[k] || 0)})`])], p.by);
@@ -4728,11 +4733,11 @@ function render({ model, el }) {
         const shown = isId ? (b.name || "Purview item") : shortName(o.name);
         const name = b.op ? `<button class="slls-p2f-link nm" data-detail="${esc(b.op)}" title="Open the details${isId ? ` (ID ${esc(o.name)})` : ""}">${esc(shown)}</button>` : `<span class="nm" title="${isId ? esc(o.name) : ""}">${esc(shown)}</span>`;
         const curs = o.cur || [];
-        const cur = ch ? `<span class="gl-tag gl-kind" title="${esc(o.type || "")}">${esc(KIND_LABEL[o.kind] || label(o.kind || ""))}</span><span class="gl-by">${decisionChip(o)}${o.handed ? ` <span class="ui-chip" data-tone="info" title="Handed off to run" data-testid="x-handed">Handed to ${esc(o.handed)}</span>` : ""}</span>` : curs.slice(0, 2).map(([c, out, n, first]) => curValue(c, out, n, first)).join("") + (curs.length > 2 ? `<span class="gl-omore" title="${esc(curs.slice(2).map(([c]) => CUR_LABEL[c] || label(c)).join(", "))}">+${curs.length - 2}</span>` : "");
+        const cur = ch ? `<span class="gl-tag gl-kind" title="${esc(o.type || "")}">${esc(KIND_LABEL[o.kind] || label(o.kind || ""))}</span><span class="gl-by">${decisionChip(o)}</span>` : curs.slice(0, 2).map(([c, out, n, first]) => curValue(c, out, n, first)).join("") + (curs.length > 2 ? `<span class="gl-omore" title="${esc(curs.slice(2).map(([c]) => CUR_LABEL[c] || label(c)).join(", "))}">+${curs.length - 2}</span>` : "");
         const sub = ch ? (o.source || "") : [o.source, o.kind].filter(Boolean).join(" \u00b7 ") || o.type || "";
         const where = (b.where || []).length ? b.where.map((w) => `${w.n}${w.new ? " (planned)" : ""}`).join(" \u203a ") : (b.type || "");
         const oc = b.outcome || STATUS_OUTCOME[b.status];
-        const out = b.status ? `<span title="${esc(STATUS_TEXT[b.status] || label(b.status))}">${outcomeChip(oc || "automatic")}</span>` : '<span class="slls-p2f-muted">\u2014</span>';
+        const out = (b.status ? `<span title="${esc(STATUS_TEXT[b.status] || label(b.status))}">${outcomeChip(oc || "automatic")}</span>` : '<span class="slls-p2f-muted">\u2014</span>') + (o.handed ? `<span class="ui-chip p2f-xhand" data-tone="info" title="Handed off to run" data-testid="x-handed">Handed to ${esc(o.handed)}</span>` : "");
         const on = s.detailOp && b.op === s.detailOp ? " on" : "";
         return `<div class="gl-orow${lead ? " p2f-xrow" : ""}${on}" role="listitem" data-testid="object-row">${lead}<div class="gl-ocell">${K.ico(gi(o.i), "", "sm")}<div class="gl-otext">${name}<small title="${esc(o.type || "")}">${extra}${esc(sub)}</small></div></div><span class="gl-oarr" role="img" aria-label="becomes">${ARROW}</span><div class="gl-ocell">${K.ico(gi(b.i), b.tone || "", "sm")}<div class="gl-otext"><span class="nm" title="${esc(b.type || "")}">${esc(b.name || "")}</span><small title="${esc(where)}">${esc(where)}</small></div></div><div class="gl-chips gl-ocur${ch ? " gl-ochg" : ""}">${cur || '<span class="slls-p2f-muted">\u2014</span>'}</div><div class="gl-oout">${out}</div><div class="gl-oconf">${tierPill(o.tier)}</div></div>`;
     }
@@ -4866,7 +4871,7 @@ function render({ model, el }) {
     }
     function xChangeLine(c, inParent) {
         const picked = s.xAll || inParent || !!(s.xPick || {})[`c:${c.op}`];
-        return `<div class="p2f-xchg${s.detailOp === c.op ? " on" : ""}" role="listitem" data-testid="x-item-change"><label class="p2f-xchk"><input type="checkbox" data-x-pick="c:${esc(c.op)}" data-ops="${esc(c.op)}" ${picked ? "checked" : ""} ${s.xAll || inParent ? "disabled" : ""} aria-label="Select ${esc(c.title || kindText(c.kind))}"></label><span class="gl-tag gl-kind">${esc(kindText(c.kind))}</span><button class="slls-p2f-link nm" data-detail="${esc(c.op)}" title="${esc(c.title || "")}">${esc(c.title || kindText(c.kind))}</button><span class="slls-p2f-muted p2f-xdest" title="${esc(c.dest || "")}">${c.dest ? `${ARROW} ${esc(c.dest)}` : ""}</span>${outcomeChip(c.outcome || "automatic")}<span class="gl-by">${decisionChip(c)}${c.handed ? ` <span class="ui-chip" data-tone="info" title="Handed off to run">Handed to ${esc(c.handed)}</span>` : ""}</span></div>`;
+        return `<div class="p2f-xchg${s.detailOp === c.op ? " on" : ""}" role="listitem" data-testid="x-item-change"><label class="p2f-xchk"><input type="checkbox" data-x-pick="c:${esc(c.op)}" data-ops="${esc(c.op)}" ${picked ? "checked" : ""} ${s.xAll || inParent ? "disabled" : ""} aria-label="Select ${esc(c.title || kindText(c.kind))}"></label><span class="gl-tag gl-kind">${esc(kindText(c.kind))}</span><button class="slls-p2f-link nm" data-detail="${esc(c.op)}" title="${esc(c.title || "")}">${esc(c.title || kindText(c.kind))}</button><span class="slls-p2f-muted p2f-xdest" title="${esc(c.dest || "")}">${c.dest ? `${ARROW} ${esc(c.dest)}` : ""}</span><span class="p2f-xout">${outcomeChip(c.outcome || "automatic")}${c.handed ? `<span class="ui-chip p2f-xhand" data-tone="info" title="Handed off to run" data-testid="x-handed">Handed to ${esc(c.handed)}</span>` : ""}</span><span class="gl-by">${decisionChip(c)}</span></div>`;
     }
     function xLead(key, ops, expandable, open, title) {
         const picked = s.xAll || !!(s.xPick || {})[key];
@@ -5418,9 +5423,13 @@ function render({ model, el }) {
         const decideSeg = open ? `<div class="p2f-handdec"><span class="k">${esc(num(open))} still need${open === 1 ? "s" : ""} a decision</span><div class="gl-seg" role="radiogroup" aria-label="Who decides first"><button type="button" role="radio" aria-checked="${decide === "me"}" class="${decide === "me" ? "on" : ""}" data-ask-decide="me" data-testid="hand-decide-me">I decide first, they run</button><button type="button" role="radio" aria-checked="${decide === "them"}" class="${decide === "them" ? "on" : ""}" data-ask-decide="them" data-testid="hand-decide-them">They decide and run</button></div></div>` : "";
         const suggested = groups.filter((g) => g.suggested);
         const bulk = groups.length > 1 && suggested.length ? `<button type="button" class="slls-p2f-btn" data-hand-bulk data-testid="hand-bulk" ${busyAttr()}>Hand off each workspace to its suggested owner</button>` : "";
-        const scopeNote = sug && (sug.kept || sug.prereqs) ? `<div class="slls-p2f-note" data-testid="hand-scope">${sug.prereqs ? `Includes ${esc(num(sug.prereqs))} prerequisite${sug.prereqs === 1 ? "" : "s"} they need to run first. ` : ""}${sug.kept ? `${esc(num(sug.kept))} ${sug.kept === 1 ? "is" : "are"} kept for later or skipped and won't be handed off.` : ""}</div>` : "";
+        const scopeNote = sug && sug.prereqs ? `<div class="slls-p2f-note" data-testid="hand-scope">Includes ${esc(num(sug.prereqs))} prerequisite${sug.prereqs === 1 ? "" : "s"} they need to run first.</div>` : "";
+        // A counted title names what is handed off (after what is kept back is left out).
+        const counted = /^Hand off [\d.,\s]+ (selected )?changes? to run$/.test(target.title || "");
+        const title = sug && counted && n ? `Hand off ${num(n)} change${n === 1 ? "" : "s"} to run` : target.title || "Hand off to run";
+        const keptLine = sug && sug.kept ? `<div class="slls-p2f-muted p2f-handkept" data-testid="hand-kept">${esc(num(sug.kept))} kept for later or skipped \u00b7 not handed off</div>` : "";
         return `<div class="gl-askform p2f-handform" data-testid="hand-form" role="group" aria-label="Hand off to run">
-            <div class="gl-askform-h">${HAND_ICON()}<b>${esc(target.title || "Hand off to run")}</b></div>
+            <div class="gl-askform-h">${HAND_ICON()}<div class="tx"><b data-testid="hand-title">${esc(title)}</b>${keptLine}</div></div>
             <p class="slls-p2f-muted">They approve and run ${n ? `these ${esc(num(n))} change${n === 1 ? "" : "s"}` : "these changes"} under their own identity. They leave your approval list until they run them, send them back or decline.</p>
             ${scopeNote}${loading}${gRows ? `<ul class="p2f-handwss" data-testid="hand-groups">${gRows}</ul>` : ""}
             <div class="gl-field"><span>Who</span>${personCombo({ id: "hand", attr: 'data-ask-field="person"', label: "Who runs them", placeholder: "Type a name or email", value: a.person, people, writers: [...writers], owners: groups.map((g) => g.owner_hint), note: (p) => p.role || "" })}</div>
@@ -9330,7 +9339,15 @@ class MigrationController(
                     continue
                 if asked_of(c, me):
                     continue
-                to = _first_name((ask.get("assignee") or {}).get("actor")) or "someone"
+                assignee = ask.get("assignee") or {}
+                # Named as the request cards name them (Entra name, never a sign-in).
+                to = (
+                    _first_name(
+                        self._entra_name_of(assignee.get("principal"))
+                        or self._known_label(assignee.get("actor"))
+                    )
+                    or "someone"
+                )
                 for o in ask.get("op_ids") or []:
                     handed[o] = to
         before = getattr(self, "_handed_seen", None)

@@ -247,11 +247,19 @@ class PolicyMixin:
         session = self._require_session()
         profile_id = str(data.get("profile") or "microsoft-default")
         started = time.perf_counter()
+        profile = policy_rules.get_profile(profile_id)
+        total = len(self.rows or [])
+        # Re-planning every change under the profile's rules takes a while on a large
+        # estate: each step is named in the progress pill, so it never looks frozen.
+        self._report_stage(
+            f"Using {profile['name']}: applying its rules"
+            + (f" to {total:,} changes" if total else "")
+        )
         plan = session.adopt_profile(profile_id)
         self._policy_sim = None
         self._template_draft = None
+        self._report_stage(f"Using {profile['name']}: showing the new outcomes")
         self._publish_plan(plan)
-        profile = policy_rules.get_profile(profile_id)
         counts = (getattr(self.widget, "policy", None) or {}).get("counts") or {}
         self._status(
             f"Adopted {profile['name']} {profile['version']}: {_left_text(counts)}, "

@@ -1020,6 +1020,33 @@ def test_receiver_take_with_one_unusable_connection_explains_what_was_not_run(
     assert "cannot be used by your identity" in not_run["reason"], not_run
 
 
+def test_handed_changes_show_who_has_them_and_have_their_own_filter():
+    """Final demo takes: Adi's Explore rows did not visibly say who the changes were
+    handed to. Rows carry the name, and the Outcome filter has "Handed off"."""
+
+    from tests.purview_to_fabric.happy_path import SALES_SHORTCUTS, adi_cannot_write
+
+    adi, aw, _ = adi_cannot_write()
+    picked = [f"shortcut|data_map:asset:{g}" for g in SALES_SHORTCUTS[:2]]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": "Ren (ren@contoso.com)",
+            "selection": {"op_ids": picked},
+            "label": "2 selected changes",
+        }
+    )
+    assert aw.status["kind"] == "success", aw.status
+    for mode in ("changes", "objects"):
+        adi.handle({"action": "objects", "mode": mode, "outcome": "", "offset": 0})
+        assert aw.objects["facets"]["handed"] == {"count": 2}, mode
+        adi.handle({"action": "objects", "outcome": "handed", "offset": 0})
+        rows = aw.objects["rows"]
+        assert aw.objects["rows_total"] == 2, (mode, rows)
+        assert all(r.get("handed") == "Ren" for r in rows), rows
+
+
 def test_receiver_row_explains_a_prerequisite_outside_the_request():
     """A handed change whose prerequisite is neither applied nor in the request is
     not counted as ready (it would end blocked, "not run"): its row says why."""

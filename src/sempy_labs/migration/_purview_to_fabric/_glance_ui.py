@@ -1262,7 +1262,12 @@ class GlanceMixin:
         tree = self._object_tree(by_asset, assets)
         crumbs: Dict[Any, Any] = {}
         of = self._change_outcomes()
-        facets: Dict[str, Dict[str, int]] = {"outcome": {}, "source": {}, "by": {}}
+        facets: Dict[str, Dict[str, int]] = {
+            "outcome": {},
+            "source": {},
+            "by": {},
+            "handed": {},
+        }
         pool = []
         for key, asset in assets.items():
             if (
@@ -1315,8 +1320,12 @@ class GlanceMixin:
             for name, value in zip(("outcome", "source", "by"), facts):
                 if value:
                     facets[name][value] = facets[name].get(value, 0) + 1
+            handed = any(r.get("handed") for r in rows)
+            if handed:
+                facets["handed"]["count"] = facets["handed"].get("count", 0) + 1
             if (
-                (outcome and facts[0] != outcome)
+                (outcome and outcome != "handed" and facts[0] != outcome)
+                or (outcome == "handed" and not handed)
                 or (source and facts[1] != source)
                 or (by and facts[2] != by)
             ):
@@ -1352,6 +1361,14 @@ class GlanceMixin:
                     "becomes": becomes,
                     "cur": index.outcomes(key, carried.get(key, ())),
                     "tier": tiers.get(becomes.get("op") or ""),
+                    "handed": next(
+                        (
+                            r["handed"]
+                            for r in by_asset.get(key) or []
+                            if r.get("handed")
+                        ),
+                        None,
+                    ),
                 }
             )
             if params.get("lens"):
@@ -1441,6 +1458,7 @@ class GlanceMixin:
             "source": {},
             "by": {},
             "kind": {},
+            "handed": {},
         }
         domains: Dict[str, Dict[str, Any]] = {}
         of = self._change_outcomes()
@@ -1491,8 +1509,11 @@ class GlanceMixin:
             for name, value in zip(("outcome", "source", "by", "kind"), facts):
                 if value:
                     facets[name][value] = facets[name].get(value, 0) + 1
+            if row.get("handed"):
+                facets["handed"]["count"] = facets["handed"].get("count", 0) + 1
             if (
-                (outcome and facts[0] != outcome)
+                (outcome and outcome != "handed" and facts[0] != outcome)
+                or (outcome == "handed" and not row.get("handed"))
                 or (source and facts[1] != source)
                 or (by and facts[2] != by)
                 or (params.get("kind") and facts[3] != params["kind"])
