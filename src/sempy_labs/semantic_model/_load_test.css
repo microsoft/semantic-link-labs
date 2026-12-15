@@ -101,7 +101,47 @@
 }
 .slls-load select { cursor: pointer; }
 .slls-load select[name=preset] { width: auto; padding: 6px; font-size: 12px; }
-.slls-load .lt-check { display: flex; align-items: center; gap: 6px; margin: 10px 0; }
+.slls-load .lt-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin: 12px 0 0;
+    font-weight: 500;
+    cursor: pointer;
+}
+.slls-load .lt-toggle > span { display: grid; gap: 2px; }
+.slls-load .lt-toggle small { font-size: 12px; font-weight: 400; color: var(--ui-text-secondary); }
+.slls-load .lt-dest-pick { display: grid; gap: 12px; }
+.slls-load .lt-dest-pick .lt-toggle { margin-top: 0; }
+.slls-load .lt-lake { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: end; }
+.slls-load .lt-lake-note { margin: 0; }
+.slls-load .lt-ids-head, .slls-load .lt-id {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) auto;
+    gap: 8px;
+    align-items: center;
+}
+.slls-load .lt-ids-head { margin: 14px 0 6px; font-size: 12px; color: var(--ui-text-secondary); }
+.slls-load .lt-ids-head span:last-child { width: 58px; }
+.slls-load .lt-ids { display: grid; gap: 8px; }
+.slls-load .lt-id .slls-ss-btn { padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+.slls-load .lt-id-tools, .slls-load .lt-id-actions { display: inline-flex; align-items: center; gap: 6px; }
+.slls-load .lt-id-actions { gap: 16px; flex-wrap: wrap; }
+.slls-load .lt-file-row { display: flex; align-items: end; gap: 8px; margin-top: 12px; }
+.slls-load .lt-file-row label { flex: 1; }
+.slls-load .lt-users-chosen { margin-top: 8px; }
+.slls-load .lt-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 4px 2px 10px;
+    border-radius: 999px;
+    background: var(--ui-accent-soft);
+    font-size: 12.5px;
+}
+.slls-load .lt-chip svg { width: 14px; height: 14px; color: var(--ui-accent); }
+.slls-load .lt-chip .lt-link { min-height: 22px; padding: 0 6px; color: var(--ui-text-secondary); }
 .slls-load input[type=checkbox], .slls-load progress { accent-color: var(--ui-accent); }
 .slls-load textarea, .slls-load pre, .slls-load code {
     font: 13px/1.55 ui-monospace, monospace;
@@ -251,6 +291,8 @@
     .slls-load .lt-columns, .slls-load .lt-charts { grid-template-columns: 1fr; }
     .slls-load .lt-target { grid-template-columns: 1fr; }
     .slls-load .lt-footer label { flex-basis: 100%; }
+    .slls-load .lt-ids-head { display: none; }
+    .slls-load .lt-id { grid-template-columns: 1fr 1fr; }
     .slls-load .lt-summary { text-align: left; }
     .slls-load .lt-footer button { flex: auto; }
 }

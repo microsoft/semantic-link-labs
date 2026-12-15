@@ -1791,6 +1791,166 @@ SEARCH_SELECT_JS = SEARCH_SELECT_JS.replace(
 
 
 # ---------------------------------------------------------------------------
+# Toggle switch
+# ---------------------------------------------------------------------------
+# On/off settings use a switch rather than a checkbox. The style applies to a
+# native ``<input type="checkbox" role="switch" class="slls-switch">``, so the
+# control keeps its ``checked`` state, form behavior and keyboard support.
+SWITCH_CSS: str = """
+input[type=checkbox].slls-switch {
+    appearance: none; -webkit-appearance: none; position: relative; flex: none;
+    width: 40px; height: 22px; margin: 0; border: 0; border-radius: 999px;
+    background: var(--ui-border-strong); cursor: pointer; transition: background 120ms ease;
+}
+input[type=checkbox].slls-switch::before {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+    border-radius: 50%; background: var(--ui-on-accent); box-shadow: var(--ui-shadow-sm);
+    transition: transform 120ms ease;
+}
+input[type=checkbox].slls-switch:checked { background: var(--ui-accent); }
+input[type=checkbox].slls-switch:checked::before { transform: translateX(18px); }
+input[type=checkbox].slls-switch:disabled { opacity: 0.42; cursor: not-allowed; }
+input[type=checkbox].slls-switch:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--ui-accent-soft); }
+"""
+
+
+# ---------------------------------------------------------------------------
+# Searchable multi-select
+# ---------------------------------------------------------------------------
+# The multi-value counterpart of ``createSearchSelect`` with the same look
+# (it reuses the ``.slls-ss-*`` styles). Inject SEARCH_SELECT_CSS +
+# MULTI_SELECT_CSS and SEARCH_SELECT_JS + MULTI_SELECT_JS (in that order), then
+# call ``createMultiSelect({ placeholder, ariaLabel, emptyLabel, onChange })``
+# and drive it with ``setOptions(items, values)``, ``values`` and
+# ``setDisabled(flag)``.
+MULTI_SELECT_CSS: str = """
+.slls-ms-opt { display: flex; align-items: center; gap: 8px; }
+.slls-ms-check {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 16px; height: 16px; border: 1.5px solid var(--ui-border-strong); border-radius: 4px;
+    color: var(--ui-on-accent);
+}
+.slls-ms-check svg { display: none; width: 12px; height: 12px; }
+.slls-ms-opt[aria-selected=true] .slls-ms-check { background: var(--ui-accent); border-color: var(--ui-accent); }
+.slls-ms-opt[aria-selected=true] .slls-ms-check svg { display: block; }
+"""
+
+MULTI_SELECT_JS: str = """
+function createMultiSelect(config) {
+    const cfg = config || {};
+    const placeholder = cfg.placeholder || "Select\\u2026";
+    let emptyLabel = cfg.emptyLabel || "No items";
+    const onChange = cfg.onChange || function () {};
+    const wrap = document.createElement("div");
+    wrap.className = "slls-ss";
+    wrap.addEventListener("click", (event) => event.stopPropagation());
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "slls-ss-btn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    if (cfg.ariaLabel) btn.setAttribute("aria-label", cfg.ariaLabel);
+    const valueLabel = document.createElement("span");
+    valueLabel.className = "slls-ss-value";
+    const caret = document.createElement("span");
+    caret.className = "slls-ss-caret";
+    caret.innerHTML = `__SLLS_SS_CARET__`;
+    btn.append(valueLabel, caret);
+    const panel = document.createElement("div");
+    panel.className = "slls-ss-panel";
+    const search = document.createElement("input");
+    search.className = "slls-ss-search";
+    search.type = "search";
+    search.placeholder = "Search\\u2026";
+    search.setAttribute("aria-label", "Search");
+    search.style.paddingLeft = "10px";
+    const list = document.createElement("div");
+    list.className = "slls-ss-list";
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-multiselectable", "true");
+    panel.append(search, list);
+    wrap.append(btn, panel);
+
+    let options = [], selected = new Set(), disabled = false;
+    function close() {
+        wrap.classList.remove("slls-ss-open");
+        btn.setAttribute("aria-expanded", "false");
+    }
+    __sllsSsOpen.add(close);
+    function renderValue() {
+        const labels = [...selected].map((v) => (options.find((o) => o.value === v) || { label: v }).label);
+        valueLabel.textContent = labels.length ? labels.join(", ") : options.length ? placeholder : emptyLabel;
+        valueLabel.classList.toggle("slls-ss-placeholder", !labels.length);
+        valueLabel.title = labels.join(", ");
+        btn.disabled = disabled || options.length === 0;
+    }
+    function renderList() {
+        list.replaceChildren();
+        // Kept values missing from the options (e.g. restored ones) stay visible.
+        const term = search.value.trim().toLowerCase();
+        const all = options.concat([...selected].filter((v) => !options.some((o) => o.value === v)).map((v) => ({ value: v, label: v })));
+        const shown = term ? all.filter((o) => o.label.toLowerCase().includes(term)) : all;
+        if (!shown.length) {
+            const empty = document.createElement("div");
+            empty.className = "slls-ss-empty";
+            empty.textContent = options.length ? "No matches" : emptyLabel;
+            list.appendChild(empty);
+            return;
+        }
+        for (const option of shown) {
+            const row = document.createElement("button");
+            row.type = "button";
+            row.className = "slls-ss-opt slls-ms-opt";
+            row.setAttribute("role", "option");
+            row.setAttribute("aria-selected", String(selected.has(option.value)));
+            const check = document.createElement("span");
+            check.className = "slls-ms-check";
+            check.innerHTML = `__SLLS_MS_CHECK__`;
+            const text = document.createElement("span");
+            text.textContent = option.label;
+            row.append(check, text);
+            row.addEventListener("click", () => {
+                if (selected.has(option.value)) selected.delete(option.value);
+                else selected.add(option.value);
+                row.setAttribute("aria-selected", String(selected.has(option.value)));
+                renderValue();
+                onChange([...selected]);
+            });
+            list.appendChild(row);
+        }
+    }
+    btn.addEventListener("click", () => {
+        if (wrap.classList.contains("slls-ss-open")) return close();
+        for (const other of __sllsSsOpen) if (other !== close) other();
+        wrap.classList.add("slls-ss-open");
+        btn.setAttribute("aria-expanded", "true");
+        search.value = "";
+        renderList();
+        search.focus();
+    });
+    search.addEventListener("input", renderList);
+    search.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") { close(); btn.focus(); }
+    });
+    renderValue();
+    return {
+        el: wrap,
+        get values() { return [...selected]; },
+        setOptions(next, values) {
+            options = next || [];
+            if (values !== undefined) selected = new Set(values);
+            renderValue();
+            renderList();
+        },
+        setEmptyLabel(text) { emptyLabel = text; renderValue(); },
+        setDisabled(flag) { disabled = !!flag; if (disabled) close(); renderValue(); },
+    };
+}
+""".replace("__SLLS_SS_CARET__", ICONS["chevron_down"]).replace(
+    "__SLLS_MS_CHECK__", ICONS["check"]
+)
+
+
+# ---------------------------------------------------------------------------
 # Time-series chart
 # ---------------------------------------------------------------------------
 # A native SVG chart for bucketed time series (lines, areas, min-max bands and

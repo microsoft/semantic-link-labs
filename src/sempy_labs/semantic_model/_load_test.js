@@ -99,8 +99,10 @@ function render({ model, el }) {
                                 <label>Replica<select name="replica"><option value="">Primary</option><option value="readonly">Read-only</option></select></label>
                                 <label>On query error<select name="policy"><option value="continue">Continue</option><option value="abort">Abort test</option></select></label>
                             </div>
-                            <label class="lt-check"><input type="checkbox" name="tracing" checked>Capture XMLA trace for CPU and throttling</label>
-                            <label class="lt-check"><input type="checkbox" name="skip_results">Skip result parsing</label>
+                            <label class="lt-toggle"><span>Capture XMLA trace for CPU and throttling</span>
+                                <input type="checkbox" role="switch" class="slls-switch" name="tracing" checked></label>
+                            <label class="lt-toggle"><span>Skip result parsing</span>
+                                <input type="checkbox" role="switch" class="slls-switch" name="skip_results"></label>
                             <p>Each user repeats the full list. Set parallel queries to 1 for serial execution, or up to 6 to simulate a report page.</p>
                         </details>
                     </div>
@@ -109,44 +111,61 @@ function render({ model, el }) {
                     <summary>${icons.users}Identities &amp; row-level security<span class="lt-identity"></span></summary>
                     <div class="lt-row">
                         <label>Run as<select name="identity">
-                            <option value="current">Notebook user</option><option value="inline">Identity list</option><option value="file">Users file</option>
+                            <option value="current">Notebook user</option><option value="inline">Specific identities</option><option value="file">Users file</option>
                         </select></label>
-                        ${number("user_number", "Identity to check (1-based)", 1, 1)}
-                        <button class="lt-btn" data-btn="probe">Check identity</button>
+                        <span class="lt-probe-one">${number("user_number", "Identity to check (1-based)", 1, 1)}</span>
+                        <button class="lt-btn" data-btn="probe">${icons.shield_check}Check identity</button>
                     </div>
                     <div class="lt-inline" hidden>
-                        <label>Identities (JSON)<textarea name="users_json" spellcheck="false" rows="4"
-                            placeholder='[{"effectiveUserName":"user@example.com","customData":"West","roles":["Sales"]}]'></textarea></label>
-                        <label>Or import a user list<input type="file" name="user_upload" accept=".json"></label>
-                        <p>Enter an array of user principal names or objects with effectiveUserName, customData and roles. The pool repeats in order to fill all slots.</p>
+                        <div class="lt-ids-head" aria-hidden="true"><span>Effective user name</span><span>Custom data</span><span>Roles</span><span></span></div>
+                        <div class="lt-ids"></div>
+                        <div class="lt-row">
+                            <button class="lt-link" data-btn="add_identity">${icons.plus}Add identity</button>
+                            <span class="lt-id-actions">
+                                <button class="lt-link" data-btn="import_users" title="Fill the list from a users JSON file">${icons.upload}Import users file</button>
+                                <button class="lt-link" data-btn="save_users" title="Download these identities as a users JSON file">${icons.download}Save as users file</button>
+                            </span>
+                        </div>
+                        <input type="file" name="user_upload" accept=".json" hidden>
+                        <p class="lt-roles-note" hidden></p>
+                        <p>Leave a field blank to not set it. Virtual users take the identities in order, repeating the list as needed.</p>
                     </div>
                     <div class="lt-users-file" hidden>
-                        <label>Users file<input name="users_file" placeholder="users.json"></label>
-                        <p>${pathHint}</p>
+                        <div class="lt-file-row">
+                            <label>Users file<input name="users_file" placeholder="users.json"></label>
+                            <button class="lt-btn" data-btn="upload_users">${icons.upload}Upload file</button>
+                            <input type="file" name="users_upload" accept=".json" hidden>
+                        </div>
+                        <div class="lt-users-chosen" hidden>
+                            <span class="lt-chip">${icons.file}<span></span>
+                                <button class="lt-link" data-btn="clear_users" title="Remove the uploaded file" aria-label="Remove the uploaded users file">✕</button></span>
+                        </div>
+                        <p>${pathHint} Or upload a JSON array of user principal names, or of objects with effectiveUserName, customData and roles.</p>
                     </div>
                     <p>Check the effective identity and roles with a single query. An administrator may bypass RLS.</p>
                     <div class="lt-probe"></div>
                 </details>
                 <details class="lt-card">
                     <summary>${icons.database}Results &amp; logs<span class="lt-storage"></span></summary>
-                    <label class="lt-check"><input type="checkbox" name="save">Save run history to six Delta tables</label>
-                    <div class="lt-lake" hidden>
-                        <div class="lt-grid">
-                            <div class="lt-field" data-picker="destination">Destination workspace</div>
-                            <div class="lt-field" data-picker="lakehouse">Lakehouse</div>
-                            <label>Schema<select name="schema_mode">
-                                <option value="auto">Auto-detect</option><option value="flat">Flat (no schema)</option>
-                                <option value="custom">Named schema</option>
-                            </select></label>
-                            <label hidden>Schema name<input name="schema_name" placeholder="dbo"></label>
+                    <div class="lt-dest-pick">
+                        <label class="lt-toggle">
+                            <span><b>Save run history to a lakehouse</b>
+                                <small>Writes the LoadTests, LoadTestRuns, Queries, QueryVisuals, QueryExecutions and TraceEvents Delta tables. Query text and user information may be included.</small></span>
+                            <input type="checkbox" role="switch" class="slls-switch" name="save">
+                        </label>
+                        <div class="lt-lake" hidden>
+                            <div class="lt-field" data-picker="destination"><span class="lt-label">${icons.workspace}Workspace</span></div>
+                            <div class="lt-field" data-picker="lakehouse"><span class="lt-label">${icons.database}Lakehouse</span></div>
+                            <div class="lt-field" data-picker="schema" hidden><span class="lt-label">${icons.layers}Schema</span></div>
+                            <label class="lt-schema-name" hidden>New schema name<input name="schema_name" placeholder="loadtests" maxlength="128"></label>
                         </div>
-                        <p>Writes LoadTests, LoadTestRuns, Queries, QueryVisuals, QueryExecutions and TraceEvents. Query text and user information may be included.</p>
+                        <p class="lt-lake-note" hidden></p>
                     </div>
                     <div class="lt-grid">
                         <label>Log folder (optional)<input name="log_folder" placeholder="Driver temporary storage"></label>
                         <label>Execution CSV (optional)<input name="log_file" placeholder="Automatic filename"></label>
                     </div>
-                    <p>Use a local folder for live output, or abfss:// to copy logs and traces after the test. With Delta enabled, copies default to Files/run-logs.</p>
+                    <p>Use a local folder for live output, or abfss:// to copy logs and traces after the test. When run history is saved to a lakehouse, copies default to its Files/run-logs folder.</p>
                 </details>
                 <div class="lt-footer">
                     <label>Test name<input name="name" value="Baseline" required></label>
@@ -180,10 +199,11 @@ function render({ model, el }) {
     sllsSetupFullscreen(root, full, "load-fullscreen", icons.fullscreen, icons.fullscreen_exit);
 
     let source = "dax", upload = {}, pending = false, timer, restore = null, stopping = false;
+    let usersUpload = {}, modelRoles = { dataset: null, roles: null, error: "" };
     const options = items => items.map(({ id, name }) => ({ value: id, label: name }));
     const pickers = {};
     for (const [key, label] of Object.entries({
-        workspace: "workspace", dataset: "semantic model", destination: "destination workspace", lakehouse: "lakehouse"
+        workspace: "workspace", dataset: "semantic model", destination: "workspace", lakehouse: "lakehouse", schema: "schema"
     })) {
         const picker = createSearchSelect({
             placeholder: `Select ${label}`, ariaLabel: label, emptyLabel: `No ${label}s found`,
@@ -194,6 +214,8 @@ function render({ model, el }) {
                 } else if (key === "destination") {
                     pickers.lakehouse.setOptions([]);
                     loadLakehouses();
+                } else if (key === "lakehouse") {
+                    loadSchemas();
                 }
                 refresh();
             }
@@ -220,7 +242,32 @@ function render({ model, el }) {
         });
     }
     function loadLakehouses() {
+        lake = null;
         send("lakehouses", { destination: pickers.destination.value });
+    }
+    // Schema details of the selected lakehouse: { schemaEnabled, defaultSchema, schemas }.
+    const NEW_SCHEMA = "\u0000new";
+    let lake = null, wantedSchema;
+    function loadSchemas() {
+        lake = null;
+        pickers.schema.setOptions([]);
+        if (pickers.lakehouse.value) send("lakehouse_info", { destination: pickers.destination.value, lakehouse_id: pickers.lakehouse.value });
+        else refresh();
+    }
+    function showSchemas(info) {
+        lake = info;
+        let value = wantedSchema || (info.schemas.includes("dbo") ? "dbo" : info.defaultSchema);
+        if (wantedSchema && !info.schemas.includes(wantedSchema)) {
+            field("schema_name").value = wantedSchema;
+            value = NEW_SCHEMA;
+        }
+        wantedSchema = undefined;
+        pickers.schema.setOptions([...info.schemas.map(name => ({ value: name, label: name })), { value: NEW_SCHEMA, label: "New schema…" }], value);
+    }
+    function schema() {
+        if (!lake) return null;
+        if (!lake.schemaEnabled) return "";
+        return pickers.schema.value === NEW_SCHEMA ? field("schema_name").value.trim() : pickers.schema.value;
     }
     button("reload").onclick = reload;
     // The model under test. The picker edits a pending choice until Select.
@@ -229,9 +276,12 @@ function render({ model, el }) {
         workspace: pickers.workspace.value, dataset: pickers.dataset.value,
         destination: pickers.destination.value, lakehouse_id: pickers.lakehouse.value
     });
+    function destinationLabel() {
+        const name = schema();
+        return pickers.lakehouse.label + (name ? `.${name}` : "");
+    }
     function subtitle() {
         const sub = $(".sl-subtitle");
-        sub.title = "";
         change.hidden = !chosen;
         if (!chosen) {
             sub.textContent = "No semantic model selected";
@@ -251,22 +301,30 @@ function render({ model, el }) {
     function choose() {
         chosen = {
             workspace: pickers.workspace.value, dataset: pickers.dataset.value,
-            workspaceName: pickers.workspace.label, datasetName: pickers.dataset.label
+            workspaceName: pickers.workspace.label, datasetName: pickers.dataset.label,
         };
         picking(false);
         refresh();
     }
     change.onclick = () => picking(true);
-    button("pick").onclick = () => pickers.dataset.value ? choose() : notice("Select a semantic model.");
+    button("pick").onclick = () => {
+        if (!pickers.dataset.value) return notice("Select a semantic model.");
+        choose();
+        ensureRoles();
+    };
+    // Reloads the lists for a saved selection and applies it once they arrive.
+    function restoreSelection(saved) {
+        pickers.dataset.setOptions([]);
+        if (saved.save) pickers.lakehouse.setOptions([]);
+        restore = saved;
+        send("list", { workspace: saved.workspace, destination: saved.save ? saved.destination : "" });
+    }
     button("cancel_pick").onclick = () => {
         picking(false);
         if (pickers.workspace.value === chosen.workspace) {
             pickers.dataset.setOptions(options(models), chosen.dataset);
             refresh();
-        } else {
-            restore = { ...selection(), workspace: chosen.workspace, dataset: chosen.dataset };
-            send("list", { workspace: chosen.workspace, destination: "" });
-        }
+        } else restoreSelection({ workspace: chosen.workspace, dataset: chosen.dataset });
     };
     if (initial.dataset && pickers.dataset.value === initial.dataset) choose();
     else picking(true);
@@ -360,6 +418,106 @@ function render({ model, el }) {
         return editor;
     }
     addQuery('EVALUATE ROW("ping", 1)');
+
+    // Identities: one row per effective identity; roles come from the model.
+    const splitRoles = value => (Array.isArray(value) ? value : String(value || "").split(","))
+        .map(role => String(role).trim()).filter(Boolean);
+    function rowRoles(row) {
+        return row.dataset.mode === "picker" ? row.rolesPicker.values : splitRoles(row.rolesText.value);
+    }
+    function showRoles(row, values) {
+        const listed = Array.isArray(modelRoles.roles);
+        row.dataset.mode = listed ? "picker" : "text";
+        row.rolesPicker.el.hidden = !listed;
+        row.rolesText.hidden = listed;
+        if (listed) row.rolesPicker.setOptions(modelRoles.roles.map(role => ({ value: role, label: role })), values);
+        else row.rolesText.value = values.join(", ");
+    }
+    function addIdentity(user = {}) {
+        const row = document.createElement("div");
+        row.className = "lt-id";
+        row.innerHTML = `<input class="lt-id-user" placeholder="user@contoso.com" aria-label="Effective user name" spellcheck="false">
+            <input class="lt-id-custom" placeholder="Optional" aria-label="Custom data" spellcheck="false">
+            <div class="lt-id-roles"><input class="lt-id-roles-text" placeholder="Role1, Role2" aria-label="Roles" spellcheck="false"></div>
+            <span class="lt-id-tools">
+                <button type="button" class="lt-icon-btn" data-action="check" title="Check this identity" aria-label="Check this identity">${icons.shield_check}</button>
+                <button type="button" class="lt-icon-btn" data-action="remove" title="Remove identity" aria-label="Remove identity">${icons.trash}</button>
+            </span>`;
+        row.querySelector(".lt-id-user").value = user.effectiveUserName || "";
+        row.querySelector(".lt-id-custom").value = user.customData || "";
+        row.rolesText = row.querySelector(".lt-id-roles-text");
+        row.rolesPicker = createMultiSelect({ placeholder: "No roles", ariaLabel: "Roles", emptyLabel: "This model has no roles", onChange: refresh });
+        row.querySelector(".lt-id-roles").prepend(row.rolesPicker.el);
+        showRoles(row, splitRoles(user.roles));
+        row.querySelector('[data-action="remove"]').onclick = () => {
+            row.remove();
+            if (!$(".lt-ids").children.length) addIdentity();
+            refresh();
+        };
+        row.querySelector('[data-action="check"]').onclick = () => {
+            const index = identities(true).indexOf(row);
+            if (index < 0) return notice("Enter an effective user name, custom data or roles for this identity.");
+            field("user_number").value = index + 1;
+            request("probe");
+        };
+        $(".lt-ids").appendChild(row);
+        return row;
+    }
+    // The entered identities (blank rows are skipped), or their rows.
+    function identities(rows = false) {
+        const entries = [];
+        for (const row of $(".lt-ids").children) {
+            const user = {
+                effectiveUserName: row.querySelector(".lt-id-user").value.trim(),
+                customData: row.querySelector(".lt-id-custom").value.trim(),
+                roles: rowRoles(row),
+            };
+            if (user.effectiveUserName || user.customData || user.roles.length) entries.push(rows ? row : user);
+        }
+        return entries;
+    }
+    function setIdentities(users) {
+        $(".lt-ids").replaceChildren();
+        (users.length ? users : [{}]).forEach(addIdentity);
+        refresh();
+    }
+    // Same shapes as a users file: user principal names or objects.
+    function parseUsers(text) {
+        const list = JSON.parse(text.replace(/^\uFEFF/, ""));
+        if (!Array.isArray(list)) throw Error("A users file must contain a JSON array.");
+        return list.map(item => {
+            if (typeof item === "string") return { effectiveUserName: item.trim() };
+            const lower = Object.fromEntries(Object.entries(item || {}).map(([k, v]) => [k.toLowerCase(), v]));
+            return { effectiveUserName: lower.effectiveusername || "", customData: lower.customdata || "", roles: splitRoles(lower.roles) };
+        });
+    }
+    function usersFile() {
+        return identities().map(user => Object.fromEntries(Object.entries(user).filter(([, v]) => v.length)));
+    }
+    function ensureRoles() {
+        if (pending || field("identity").value !== "inline" || !chosen || modelRoles.dataset === chosen.dataset) return;
+        modelRoles = { dataset: chosen.dataset, roles: null, error: "" };
+        send("roles", { workspace: chosen.workspace, dataset: chosen.dataset });
+    }
+    function applyRoles(reply) {
+        const rows = Array.from($(".lt-ids").children), values = rows.map(rowRoles);
+        modelRoles = { dataset: reply.dataset, roles: reply.roles, error: reply.rolesError || "" };
+        rows.forEach((row, i) => showRoles(row, values[i]));
+        const note = $(".lt-roles-note");
+        note.hidden = Array.isArray(reply.roles);
+        note.textContent = "The model's roles couldn't be listed (this needs write permission on the model), so enter role names separated by commas.";
+    }
+    addIdentity();
+    button("add_identity").onclick = () => { addIdentity().querySelector("input").focus(); refresh(); };
+    button("import_users").onclick = () => field("user_upload").click();
+    button("save_users").onclick = () => {
+        const users = usersFile();
+        if (!users.length) return notice("Enter at least one identity to save.");
+        download("users.json", users);
+    };
+    button("upload_users").onclick = () => field("users_upload").click();
+    button("clear_users").onclick = () => { usersUpload = {}; refresh(); };
+    field("identity").onchange = () => { refresh(); ensureRoles(); };
     button("add").onclick = () => { addQuery("").focus(); refresh(); };
     root.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
         source = b.dataset.mode;
@@ -389,13 +547,23 @@ function render({ model, el }) {
             grow(row.querySelector("textarea"));
         });
         const identity = field("identity");
-        $(".lt-identity").textContent = identity.selectedOptions[0].textContent;
+        const count = identities().length;
+        $(".lt-identity").textContent = identity.value === "inline" ? `${count} ${count === 1 ? "identity" : "identities"}`
+            : identity.value === "file" && usersUpload.users_filename ? usersUpload.users_filename : identity.selectedOptions[0].textContent;
         $(".lt-inline").hidden = identity.value !== "inline";
         $(".lt-users-file").hidden = identity.value !== "file";
-        const save = field("save").checked;
-        $(".lt-storage").textContent = save ? "Delta history" : "Files only";
-        $(".lt-lake").hidden = !save;
-        field("schema_name").parentElement.hidden = field("schema_mode").value !== "custom";
+        $(".lt-probe-one").hidden = identity.value !== "file";
+        button("probe").hidden = identity.value === "inline";
+        $(".lt-users-chosen").hidden = !usersUpload.users_filename;
+        $(".lt-users-chosen .lt-chip > span").textContent = usersUpload.users_filename || "";
+        field("users_file").disabled = !!usersUpload.users_filename;
+        $(".lt-lake").hidden = !field("save").checked;
+        const schemas = !!lake?.schemaEnabled;
+        $('[data-picker="schema"]').hidden = !schemas;
+        $(".lt-schema-name").hidden = !schemas || pickers.schema.value !== NEW_SCHEMA;
+        $(".lt-lake-note").hidden = !field("save").checked || !lake || schemas;
+        $(".lt-lake-note").textContent = "This lakehouse doesn't use schemas, so the tables are saved under Tables/.";
+        $(".lt-storage").textContent = field("save").checked && pickers.lakehouse.value ? destinationLabel() : "Files only";
         const users = +field("concurrent_users").value, duration = +field("duration_seconds").value;
         const ramp = +field("user_ramp_time_sec").value;
         $(".lt-ramp div").style.setProperty("--ramp", `${Math.min(100, ramp * 100 / (duration || 1))}%`);
@@ -410,7 +578,10 @@ function render({ model, el }) {
         refresh();
     };
     form.onsubmit = e => e.preventDefault();
-    field("save").onchange = () => { if (field("save").checked) loadLakehouses(); };
+    field("save").onchange = () => {
+        if (field("save").checked && !pickers.lakehouse.value) loadLakehouses();
+        refresh();
+    };
     function config() {
         const data = { source, queries: queries(), ...upload };
         for (const input of form.querySelectorAll("[name]")) {
@@ -422,7 +593,11 @@ function render({ model, el }) {
         data.destination = pickers.destination.value;
         data.lakehouse_id = pickers.lakehouse.value;
         data.lakehouse = pickers.lakehouse.label;
-        data.schema = data.schema_mode === "auto" ? null : data.schema_mode === "flat" ? "" : data.schema_name;
+        data.schema = data.save ? schema() : null;
+        delete data.schema_name;
+        data.users_json = data.identity === "inline" ? JSON.stringify(identities()) : "";
+        if (data.identity === "file") Object.assign(data, usersUpload);
+        if (data.identity === "current") data.user_number = 1;
         return data;
     }
     function download(name, data) {
@@ -436,7 +611,6 @@ function render({ model, el }) {
         const data = config();
         if (source !== "upload") { delete data.content; delete data.filename; }
         if (source !== "dax") data.queries = [""];
-        if (data.identity !== "inline") data.users_json = "";
         download(`${data.name}.json`, { format: "slls-load-1", data });
     };
     button("open").onclick = () => field("config").click();
@@ -452,14 +626,14 @@ function render({ model, el }) {
         }
         source = data.source;
         upload = source === "upload" ? { filename: data.filename, content: data.content } : {};
+        usersUpload = data.users_content ? { users_filename: data.users_filename, users_content: data.users_content } : {};
+        setIdentities(data.identity === "inline" && data.users_json ? parseUsers(data.users_json) : []);
+        modelRoles = { dataset: null, roles: null, error: "" };
         $(".lt-queries").replaceChildren();
         data.queries.forEach(addQuery);
-        pickers.dataset.setOptions([]);
-        pickers.lakehouse.setOptions([]);
-        restore = data;
-        send("list", { workspace: data.workspace, destination: data.save ? data.destination : "" });
+        restoreSelection(data);
     }
-    for (const key of ["upload", "user_upload", "config"]) {
+    for (const key of ["upload", "user_upload", "users_upload", "config"]) {
         field(key).onchange = async e => {
             const file = e.target.files[0];
             if (!file) return;
@@ -468,7 +642,11 @@ function render({ model, el }) {
             try {
                 const text = await file.text();
                 if (key === "config") loadSetup(text);
-                if (key === "user_upload") field("users_json").value = text;
+                if (key === "user_upload") setIdentities(parseUsers(text));
+                if (key === "users_upload") {
+                    parseUsers(text);
+                    usersUpload = { users_filename: file.name, users_content: text };
+                }
                 if (key === "upload") upload = { filename: file.name, content: text };
                 refresh();
             } catch (error) { notice(error.message); }
@@ -480,9 +658,18 @@ function render({ model, el }) {
             picking(true);
             return notice("Select a workspace and semantic model.");
         }
-        if (action === "start" && data.save && (!data.lakehouse || !data.destination)) return notice("Choose a destination workspace and lakehouse.");
-        if (action === "start" && data.save && data.schema_mode === "custom" && !data.schema) return notice("Enter a schema name.");
+        if (action === "start" && data.save) {
+            const fail = message => {
+                $(".lt-lake").closest("details").open = true;
+                return notice(message);
+            };
+            if (!data.lakehouse_id || !data.destination) return fail("Choose the workspace and lakehouse for the run history.");
+            if (lake?.schemaEnabled && !data.schema) return fail("Enter a schema name.");
+            if (data.schema && /[\\/.:\s]/.test(data.schema)) return fail("Schema names can't contain spaces, slashes, periods or colons.");
+        }
         if (action !== "probe" && source === "upload" && !data.content) return notice("Choose a query file to upload.");
+        if (action !== "preview" && data.identity === "inline" && !identities().length) return notice("Enter at least one identity, or run as the notebook user.");
+        if (action !== "preview" && data.identity === "file" && !data.users_content && !data.users_file) return notice("Upload a users file or enter its path.");
         if (action === "start" && data.user_ramp_time_sec > data.duration_seconds) return notice("Ramp-up cannot be longer than the test.");
         if (action === "start" && source === "dax" && data.queries.some(q => !q.trim())) return notice("Enter DAX in each query or remove blank queries.");
         if (action !== "preview" && !form.checkValidity()) {
@@ -513,7 +700,7 @@ function render({ model, el }) {
         $(".lt-busy").textContent = ({
             start: "Preparing the workload and checking the first identity…",
             probe: "Checking identity…", preview: "Reading queries…", list: "Loading models…", format: "Formatting DAX…",
-            lakehouses: "Loading lakehouses…", stop: "Stopping…", download: "Downloading…"
+            lakehouses: "Loading lakehouses…", lakehouse_info: "Loading schemas…", roles: "Loading roles…", stop: "Stopping…", download: "Downloading…"
         })[action] || "";
         model.set("pending_action", { action, data });
         model.set("run", model.get("run") + 1);
@@ -696,9 +883,18 @@ function render({ model, el }) {
         } else if (r.action === "list") {
             lists(r, saved || selection());
             if (saved?.dataset) pickers.dataset.value === saved.dataset ? choose() : picking(true);
-            refresh();
+            if (saved?.save && pickers.lakehouse.value) {
+                wantedSchema = saved.schema || undefined;
+                loadSchemas();
+            } else refresh();
         } else if (r.action === "lakehouses") {
             populate(pickers.lakehouse, r.lakehouses);
+            if (pickers.lakehouse.value) loadSchemas();
+            else refresh();
+        } else if (r.action === "roles") {
+            if (r.dataset === chosen?.dataset) applyRoles(r);
+        } else if (r.action === "lakehouse_info") {
+            showSchemas(r);
             refresh();
         } else if (r.action === "preview") {
             const preview = $(".lt-preview");
@@ -749,6 +945,7 @@ function render({ model, el }) {
                 else timer = setTimeout(() => send("poll"), 900);
             }
         }
+        if (!r.running) ensureRoles();
     }
     model.on("change:reply", receive);
     refresh();

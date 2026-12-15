@@ -609,3 +609,100 @@ def test_chart_series_share_a_time_axis_and_include_engine_cpu(tmp_path):
     # The last bucket is half a second wide.
     assert series["successQps"][-1] == 2
     assert series["cpu"]["peak"] == 0.5 and series["cpu"]["throttlePerSecond"] is None
+
+
+def _fake_lakehouse_api(monkeypatch, default_schema, schemas=()):
+    import sempy_labs._helper_functions as helpers
+
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    def api(request, client="fabric"):
+        if client == "onelake":
+            return Response({"schemas": [{"name": n} for n in schemas]})
+        properties = {"sqlEndpointProperties": {"id": "sql"}}
+        if default_schema:
+            properties["defaultSchema"] = default_schema
+        return Response({"properties": properties})
+
+    monkeypatch.setattr(helpers, "_base_api", api)
+    monkeypatch.setattr(
+        helpers, "resolve_workspace_name_and_id", lambda w: ("Finance", "ws")
+    )
+    monkeypatch.setattr(helpers, "resolve_workspace_id", lambda w: "ws")
+    monkeypatch.setattr(
+        helpers, "resolve_lakehouse_name_and_id", lambda lakehouse, w: ("History", "lh")
+    )
+
+
+@pytest.mark.parametrize(
+    "default_schema,requested,expected",
+    [
+        ("", "sales", ""),
+        ("dbo", None, "dbo"),
+        ("other", "", "dbo"),
+        ("dbo", "loadtests", "loadtests"),
+    ],
+)
+def test_destination_schema_only_applies_to_schema_enabled_lakehouses(
+    monkeypatch, default_schema, requested, expected
+):
+    from sempy_labs.semantic_model._load_test_persist import resolve_lakehouse
+
+    _fake_lakehouse_api(monkeypatch, default_schema)
+    info = resolve_lakehouse("lh", "ws", requested)
+    assert info.schema == expected
+    assert info.table_base.endswith("/Tables" + (f"/{expected}" if expected else ""))
+
+
+def test_lakehouse_info_lists_schemas_for_schema_enabled_lakehouses(
+    widget, monkeypatch
+):
+    _fake_lakehouse_api(monkeypatch, "dbo", ["sales", "dbo"])
+    reply = widget("lakehouse_info", {"destination": "ws", "lakehouse_id": "lh"})
+    assert reply["schemaEnabled"] and reply["schemas"] == ["dbo", "sales"]
+    _fake_lakehouse_api(monkeypatch, "")
+    reply = widget("lakehouse_info", {"destination": "ws", "lakehouse_id": "lh"})
+    assert reply["schemaEnabled"] is False and reply["schemas"] == []
+
+
+def test_uploaded_users_file_is_used_instead_of_a_path(setup):
+    setup.update(
+        identity="file",
+        users_file="",
+        users_content='["a@contoso.com", {"roles": ["Sales"]}]',
+    )
+    assert lt._users(setup) == [
+        {"effectiveUserName": "a@contoso.com", "customData": "", "roles": ""},
+        {"effectiveUserName": "", "customData": "", "roles": "Sales"},
+    ]
+
+
+def test_model_roles_are_listed_or_explained(widget, monkeypatch):
+    import pandas as pd
+    import sempy.fabric as fabric
+
+    monkeypatch.setattr(
+        fabric,
+        "get_roles",
+        lambda **_: pd.DataFrame({"Role": ["sales", "Admins", "sales"]}),
+    )
+    reply = widget("roles", {"workspace": "ws", "dataset": "ds"})
+    assert reply["roles"] == ["Admins", "sales"] and "error" not in reply
+
+    def denied(**_):
+        raise RuntimeError("Write permission required")
+
+    monkeypatch.setattr(fabric, "get_roles", denied)
+    reply = widget("roles", {"workspace": "ws", "dataset": "ds"})
+    assert reply["roles"] is None and "Write permission" in reply["rolesError"]
+    assert "error" not in reply
+
+
+def test_list_without_destination_keeps_the_lakehouse_selection(widget):
+    reply = widget("list", {"workspace": "ws", "destination": ""})
+    assert "lakehouses" not in reply and "models" in reply

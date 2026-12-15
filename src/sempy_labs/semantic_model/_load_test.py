@@ -71,7 +71,9 @@ def _users(data: dict) -> list[dict]:
     mode = data["identity"]
     if mode == "current":
         return [{}]
-    if mode == "file":
+    if mode == "file" and data.get("users_content"):
+        users = workload.normalize_users(data["users_content"])
+    elif mode == "file":
         path = _source_path(data["users_file"])
         users, label = workload.load_users(path, [], read_remote=_read_onelake)
         if "no users listed" in label:
@@ -103,7 +105,9 @@ def _scenario(data: dict) -> tuple[list, list, str]:
             _source_path(data["queries_file"]) if mode == "file" else None,
             [],
             users_file=(
-                _source_path(data["users_file"]) if data["identity"] == "file" else None
+                _source_path(data["users_file"])
+                if data["identity"] == "file" and not data.get("users_content")
+                else None
             ),
             read_remote=_read_onelake,
         )
@@ -347,7 +351,7 @@ def _start(data: dict, probe_only: bool) -> tuple[Optional[_Run], dict]:
     if probe_only:
         return None, {"probe": _probe(cfg, data["user_number"])}
     save = data["save"]
-    if save and not data["lakehouse"]:
+    if save and not (data.get("lakehouse_id") or data["lakehouse"]):
         raise ValueError("Choose a lakehouse for Delta results.")
     if save and data["schema"] and any(c in data["schema"] for c in "/\\.:"):
         raise ValueError("Enter a schema name, not a path.")
@@ -359,7 +363,9 @@ def _start(data: dict, probe_only: bool) -> tuple[Optional[_Run], dict]:
         from sempy_labs.semantic_model._load_test_persist import resolve_lakehouse
 
         lakehouse = resolve_lakehouse(
-            data["lakehouse"], data["destination"] or None, data["schema"] or None
+            data.get("lakehouse_id") or data["lakehouse"],
+            data["destination"] or None,
+            data["schema"] or None,
         )
     try:
         probe = _probe(cfg, 1)
@@ -373,6 +379,17 @@ def _start(data: dict, probe_only: bool) -> tuple[Optional[_Run], dict]:
         "identities": len(cfg.users),
         "warning": warnings.getvalue().strip(),
     }
+
+
+def _model_roles(data: dict) -> dict:
+    """The model's role names, or why they couldn't be listed."""
+    import sempy.fabric as fabric
+
+    try:
+        roles = fabric.get_roles(dataset=data["dataset"], workspace=data["workspace"])
+    except Exception as exc:
+        return {"roles": None, "rolesError": str(exc) or type(exc).__name__}
+    return {"roles": sorted(roles["Role"].astype(str).unique(), key=str.lower)}
 
 
 def _dax_spans(text: str) -> list:
@@ -418,6 +435,8 @@ def _assets() -> tuple[str, str]:
         f"{root}.dark {{{ui.DARK_THEME_VARS}}}"
         + ui.SEARCH_SELECT_CSS
         + ui.CHART_CSS
+        + ui.SWITCH_CSS
+        + ui.MULTI_SELECT_CSS
         + ui.scoped_header_css(root)
         + ui.scoped_attribution_css(root)
         + ui.scoped_button_press_css(root)
@@ -452,9 +471,13 @@ def _assets() -> tuple[str, str]:
         "workspace",
         "semantic_model",
         "daxformatter",
+        "layers",
+        "shield_check",
+        "file",
     )
     js = (
         ui.SEARCH_SELECT_JS
+        + ui.MULTI_SELECT_JS
         + ui.CHART_JS
         + ui.fullscreen_setup_js()
         + Path(__file__)
@@ -591,17 +614,24 @@ def load_test(
                 "done": offset >= path.stat().st_size,
             }
         if action == "list":
-            return {
+            lists = {
                 "workspaces": ui.list_picker_workspaces(str(ws_id), ws_name),
                 "models": ui.list_picker_datasets(data["workspace"]),
-                "lakehouses": (
-                    ui.list_picker_lakehouses(data["destination"])
-                    if data.get("destination")
-                    else []
-                ),
             }
+            # Without a destination the current lakehouse selection is kept.
+            if data.get("destination"):
+                lists["lakehouses"] = ui.list_picker_lakehouses(data["destination"])
+            return lists
         if action == "lakehouses":
             return {"lakehouses": ui.list_picker_lakehouses(data["destination"])}
+        if action == "roles":
+            return {"dataset": data["dataset"], **_model_roles(data)}
+        if action == "lakehouse_info":
+            from sempy_labs.semantic_model._load_test_persist import (
+                lakehouse_schemas,
+            )
+
+            return lakehouse_schemas(data["destination"], data["lakehouse_id"])
         if action == "format":
             queries = _format_queries([str(q) for q in data["queries"]])
             return {

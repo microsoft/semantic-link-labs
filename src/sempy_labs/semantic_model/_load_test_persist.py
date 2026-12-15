@@ -62,9 +62,9 @@ def resolve_lakehouse(
     schema: Optional[str] = None,
 ) -> LakehouseInfo:
     """
-    Resolves the destination lakehouse. ``schema=None`` uses the lakehouse's
-    default schema (``dbo`` when schemas are enabled), ``""`` forces the flat
-    ``Tables/`` layout.
+    Resolves the destination lakehouse. Schema-enabled lakehouses use
+    ``schema`` (``dbo`` when it is empty); other lakehouses always use the
+    flat ``Tables/`` layout.
     """
     from sempy_labs._helper_functions import (
         _base_api,
@@ -85,8 +85,8 @@ def resolve_lakehouse(
         .get("properties")
         or {}
     )
-    if schema is None:
-        schema = properties.get("defaultSchema") or ""
+    default_schema = properties.get("defaultSchema") or ""
+    schema = (schema or "dbo") if default_schema else ""
     return LakehouseInfo(
         workspace_id=str(workspace_id),
         workspace_name=workspace_name,
@@ -96,6 +96,48 @@ def resolve_lakehouse(
         schema=schema,
         sql_endpoint_id=(properties.get("sqlEndpointProperties") or {}).get("id"),
     )
+
+
+def lakehouse_schemas(workspace: str | UUID, lakehouse: str | UUID) -> dict:
+    """
+    Returns whether a lakehouse uses schemas, its default schema and its
+    existing schemas, as ``{"schemaEnabled", "defaultSchema", "schemas"}``.
+    """
+    from sempy_labs._helper_functions import (
+        _base_api,
+        resolve_lakehouse_name_and_id,
+        resolve_workspace_id,
+    )
+
+    workspace_id = resolve_workspace_id(workspace)
+    _, lakehouse_id = resolve_lakehouse_name_and_id(lakehouse, workspace_id)
+    properties = (
+        _base_api(
+            request=f"/v1/workspaces/{workspace_id}/lakehouses/{lakehouse_id}",
+            client="fabric_sp",
+        )
+        .json()
+        .get("properties")
+        or {}
+    )
+    default_schema = properties.get("defaultSchema") or ""
+    if not default_schema:
+        return {"schemaEnabled": False, "defaultSchema": "", "schemas": []}
+    names = {default_schema}
+    try:
+        response = _base_api(
+            request=f"{workspace_id}/{lakehouse_id}/api/2.1/unity-catalog/schemas"
+            f"?catalog_name={lakehouse_id}",
+            client="onelake",
+        ).json()
+        names |= {s["name"] for s in response.get("schemas") or [] if s.get("name")}
+    except Exception:
+        pass
+    return {
+        "schemaEnabled": True,
+        "defaultSchema": default_schema,
+        "schemas": sorted(names, key=str.lower),
+    }
 
 
 def _hash_query(text: str) -> str:
