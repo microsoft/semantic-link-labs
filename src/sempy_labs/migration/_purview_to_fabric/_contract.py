@@ -576,15 +576,26 @@ def organization_of(op: Dict[str, Any]) -> Dict[str, Any]:
 
 def revision_fingerprint(op: Dict[str, Any]) -> str:
     """What tells one plan revision's operation from another's: its content and its
-    organization (a reassignment is a new revision). Not what an approval is checked
-    against: that is the content alone (see ``_planning.approval_key``)."""
+    organization (a reassignment is a new revision), as frozen when planned. Not
+    what an approval is checked against: that is the content alone (see
+    ``_planning.approval_key``). Rows saved before the two were apart hold it as
+    their ``fingerprint``."""
 
-    core = op.get("core_fingerprint") or op["fingerprint"]
+    return op.get("revision_fingerprint") or op["fingerprint"]
+
+
+def organized_fingerprint(op: Dict[str, Any]) -> Optional[str]:
+    """The content fingerprint combined with the organization, or None when the
+    operation has no organization (its revision fingerprint is its content)."""
+
     organization = organization_of(op)
-    return (
-        payload_hash({"core": core, "organization": organization})
-        if organization
-        else core
+    if not organization:
+        return None
+    return payload_hash(
+        {
+            "core": op.get("core_fingerprint") or op["fingerprint"],
+            "organization": organization,
+        }
     )
 
 

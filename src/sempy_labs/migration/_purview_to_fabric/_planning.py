@@ -248,9 +248,14 @@ def _tag_key(name: str) -> str:
 
 
 def set_fingerprint(op: Dict[str, Any]) -> None:
-    """The approval fingerprint: what the change does (its content) only."""
+    """The approval fingerprint: what the change does (its content) only; and, apart
+    from it, the revision fingerprint with its organization."""
 
     op["fingerprint"] = approval_fingerprint(op)
+    op.pop("revision_fingerprint", None)
+    organized = contract.organized_fingerprint(op)
+    if organized:
+        op["revision_fingerprint"] = organized
 
 
 def approval_fingerprint(op: Dict[str, Any], kind: Optional[str] = None) -> str:
