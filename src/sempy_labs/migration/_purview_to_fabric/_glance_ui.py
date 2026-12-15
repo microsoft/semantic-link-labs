@@ -122,6 +122,65 @@ class GlanceMixin:
             if (entry or {}).get("name"):
                 known[str(oid).casefold()] = str(entry["name"])
 
+    def _person_names(self) -> Dict[str, str]:
+        """``{sign-in (casefolded): display name}`` from what each person's own session
+        recorded when it connected (the token's name), then the workspace people."""
+
+        session = self.session
+        events = session.state.records("events") if session and session.state else []
+        cached = getattr(self, "_person_names_cache", None)
+        if cached is not None and cached[0] == len(events):
+            return cached[1]
+        names: Dict[str, str] = {}
+        for p in (getattr(self, "_people_cache", None) or {}).get("people") or []:
+            if p.get("upn") and p.get("name") and p["name"] != p["upn"]:
+                names[str(p["upn"]).casefold()] = str(p["name"])
+        for e in sorted(events, key=lambda e: e.get("at") or ""):
+            shown = (e.get("properties") or {}).get("display_name")
+            if e.get("kind") == "connected" and shown and e.get("actor"):
+                names[str(e["actor"]).casefold()] = str(shown)
+        self._person_names_cache = (len(events), names)
+        return names
+
+    def _name_people(self, actors: Iterable[Any]) -> None:
+        """Look up, in one batch, the sign-ins no session recorded a name for."""
+
+        names = self._person_names()
+        known = self.__dict__.setdefault("_upn_names", {})
+        todo = [
+            str(a)
+            for a in dict.fromkeys(actors)
+            if a
+            and "@" in str(a)
+            and str(a).casefold() not in names
+            and str(a).casefold() not in known
+        ]
+        if not todo or self.session is None:
+            return
+        try:
+            found = self.session.fabric.resolve_user_names(todo) or {}
+        except Exception:  # noqa: BLE001 - names are display only
+            found = {}
+        for upn in todo:
+            entry = found.get(upn) or {}
+            known[upn.casefold()] = entry.get("name") or None
+
+    def _person_label(self, actor: Any) -> Any:
+        """A recorded actor (often a sign-in such as ``adi@contoso.com``) as the
+        person's name; unchanged when no name is known."""
+
+        if not actor or "@" not in str(actor):
+            return actor
+        text = str(actor)
+        who, via, agent = text.partition(" via ")
+        key = who.casefold()
+        name = self._person_names().get(key)
+        if name is None:
+            if key not in self.__dict__.get("_upn_names", {}):
+                self._name_people([who])
+            name = self.__dict__.get("_upn_names", {}).get(key)
+        return f"{name}{via}{agent}" if name else actor
+
     def _ask_view(self, comment: Dict[str, Any], me: Dict[str, Any]) -> Dict[str, Any]:
         from sempy_labs.migration._purview_to_fabric import _proposals as proposals
         from sempy_labs.migration._purview_to_fabric._delegation import same_identity
@@ -132,7 +191,7 @@ class GlanceMixin:
         author = comment.get("author_identity") or {}
         # The person asked is named as Entra names them now (one name everywhere),
         # when they are in the migration workspace's people list.
-        to = self._entra_name_of(assignee.get("principal")) or to
+        to = self._entra_name_of(assignee.get("principal")) or self._person_label(to)
         resolution = comment.get("resolution") or {}
         return {
             "id": comment["comment_id"],
@@ -142,7 +201,7 @@ class GlanceMixin:
             "note": comment.get("text") if ask.get("note") else "",
             "by": _first_name(
                 self._entra_name_of(comment.get("author_identity"))
-                or comment.get("author")
+                or self._person_label(comment.get("author"))
             )
             or "Someone",
             "at": comment.get("created_at"),
@@ -164,7 +223,7 @@ class GlanceMixin:
             "answer": (
                 {
                     "action": resolution.get("action"),
-                    "by": _first_name(resolution.get("by")),
+                    "by": _first_name(self._person_label(resolution.get("by"))),
                     "at": resolution.get("at"),
                     "value_label": resolution.get("value_label"),
                     "outcomes": resolution.get("outcomes"),

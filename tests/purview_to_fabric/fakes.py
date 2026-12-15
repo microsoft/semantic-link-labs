@@ -316,6 +316,10 @@ class FakeFabric(FabricAdapter):
             "tenant_id": self._tenant,
             "object_id": self.object_id or f"oid-{str(self._actor).split('@')[0]}",
             "name": self._actor,
+            # The token's "name" claim, when a test gives people one.
+            "display_name": (getattr(self, "display_names", None) or {}).get(
+                self._actor
+            ),
         }
 
     def _actor_roles(self):

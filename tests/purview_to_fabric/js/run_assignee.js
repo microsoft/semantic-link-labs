@@ -31,7 +31,7 @@ const live = require("./live.js");
   out($$('[data-testid="req-change"]').length === 9, "a read-only list of the 9 changes");
   await click($('[data-testid="req-change"] [data-req-op]'));
   const insp = text('[data-testid="req-insp"]');
-  out(/Who decided (adi@contoso\.com|Rule)/.test(insp) && !$('[data-testid="req-insp"] [data-dest-change],[data-testid="req-insp"] [data-detail-change]'), "its inspector says who decided, with no Change: " + insp.slice(0, 80));
+  out(/Who decided (Adi|Rule)/.test(insp) && !$('[data-testid="req-insp"] [data-dest-change],[data-testid="req-insp"] [data-detail-change]'), "its inspector says who decided, with no Change: " + insp.slice(0, 80));
   // Send back: blocked changes are ticked for him.
   await click($('[data-testid="req-back"]'));
   out(!!$('[data-testid="req-back-form"]') && $$("[data-req-tick]").length > 0, "Send back asks for a note and which changes");

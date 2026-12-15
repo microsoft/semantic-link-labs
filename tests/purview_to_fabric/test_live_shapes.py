@@ -1495,3 +1495,43 @@ def test_a_file_whose_folder_holds_other_shortcuts_is_blocked_not_widened(monkey
     assert readme["status"] == "blocked"
     assert any("would expose that data twice" in b for b in readme["blockers"])
     assert "shortcut|data_map:asset:g-budgets" in ops
+
+
+def test_a_viewer_who_is_a_fabric_administrator_still_lists_who_can_write(monkeypatch):
+    """Demo dry run: "Who can write is unknown" for Contoso Finance, whose role
+    assignments Fabric lists only to Members and above; the hand-off author is a
+    Viewer there and a Fabric administrator."""
+
+    from sempy_labs.migration._purview_to_fabric._fabric import FabricOperationError
+
+    adapter = _fabric_api(
+        monkeypatch,
+        {
+            f"/v1/workspaces/{WS}/roleAssignments": FabricOperationError(
+                "denied", "Forbidden", 403
+            ),
+            f"/v1/admin/workspaces/{WS}/users": {
+                "accessDetails": [
+                    {
+                        "principal": {
+                            "id": "oid-ren",
+                            "displayName": "Ren Tanaka",
+                            "type": "User",
+                            "userDetails": {"userPrincipalName": "ren@contoso.com"},
+                        },
+                        "workspaceAccessDetails": {
+                            "type": "Workspace",
+                            "workspaceRole": "Contributor",
+                        },
+                    }
+                ]
+            },
+        },
+    )
+    (ren,) = adapter.list_workspace_principals(WS)
+    assert (ren["name"], ren["upn"], ren["role"]) == (
+        "Ren Tanaka",
+        "ren@contoso.com",
+        "Contributor",
+    )
+    assert ren["object_id"] == "oid-ren"

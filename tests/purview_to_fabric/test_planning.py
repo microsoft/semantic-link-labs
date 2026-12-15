@@ -269,6 +269,44 @@ def test_a_domain_already_in_fabric_at_run_time_is_reused_never_created_or_undon
     assert kept["kind"] == "keep" and "never deletes it" in kept["note"]
 
 
+def test_a_clean_run_is_not_reported_as_changed_in_fabric_while_admin_reads_lag(
+    monkeypatch,
+):
+    """Demo dry run: right after a clean 14/14 run, Results and Verify said "2 need
+    attention: changed in Fabric". The workspace domains (Contoso Sales adopted) read
+    back unchanged from Fabric's admin API for a while after the writes."""
+
+    from sempy_labs.migration._purview_to_fabric import _engine
+
+    session, fabric, _ = _session()
+    op = _domain_op(session.plan(), "Sales")
+    session.approve()
+    planned = [dict(d) for d in fabric.domains]
+    session._planning_fabric.list_domains = lambda: [dict(d) for d in planned]
+    adopted = "fb5cce31-0000-0000-0000-000000000001"
+    fabric.domains.append(
+        {
+            "id": adopted,
+            "displayName": "Sales",
+            "description": "",
+            "parentDomainId": None,
+        }
+    )
+    summary = session.execute()
+    del session._planning_fabric.list_domains
+    assigned = f"workspace_domain|{fakes.WS_SALES}"
+    assert {op["op_id"], assigned} <= set(summary["applied"])
+    assert session.state.get("tasks", op["op_id"])["result"]["existing"] is True
+    # The admin read still shows the workspace's domain from before the run.
+    monkeypatch.setattr(fabric, "get_workspace_domain", lambda workspace_id: None)
+    ops = {o["op_id"]: o for o in session.plan()["operations"]}
+    assert not [o for o in ops.values() if o.get("drifted")]
+    # Long after the run, a change still missing in Fabric is reported.
+    monkeypatch.setattr(_engine, "DRIFT_SETTLE_SECONDS", 0)
+    ops = {o["op_id"]: o for o in session.plan()["operations"]}
+    assert [o for o in ops.values() if o.get("drifted")] == [ops[assigned]]
+
+
 def test_unsupported_hierarchy_depth_needs_a_flattening_decision():
     session, _, _ = _session(
         extra_domains=[{"id": "dom-z", "name": "Iberia", "parentId": fakes.DOMAIN_EMEA}]

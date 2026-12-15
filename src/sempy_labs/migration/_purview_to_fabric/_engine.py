@@ -10,6 +10,7 @@ from sempy_labs.migration._purview_to_fabric._timings import phase
 from sempy_labs.migration._purview_to_fabric._timings import timed as _timed
 import concurrent.futures
 import contextlib
+import datetime
 import json
 import re
 import time
@@ -230,6 +231,42 @@ def _ids_in(values: Any) -> set:
     """Every GUID mentioned in ``values`` (operation IDs, destinations)."""
 
     return {m.lower() for m in _GUID.findall(json.dumps(values, default=str))}
+
+
+# Changes verified through Fabric admin reads, which can lag a write by minutes.
+_ADMIN_VERIFIED_KINDS = (
+    "create_domain",
+    "reuse_domain",
+    "set_domain_description",
+    "assign_domain_role",
+    "set_domain_certifiers",
+    "assign_workspace_domain",
+)
+# How long after the tool applied such a change it is not reported as changed in
+# Fabric when a plan's read does not show it yet.
+DRIFT_SETTLE_SECONDS = 15 * 60
+
+
+def _admin_read_may_lag(op: Dict[str, Any], task: Dict[str, Any]) -> bool:
+    """Whether ``task`` was applied so recently that Fabric's admin reads may not show
+    it yet."""
+
+    if op.get("kind") not in _ADMIN_VERIFIED_KINDS:
+        return False
+    applied = [
+        o.get("at")
+        for o in task.get("outcomes") or []
+        if o.get("status") == contract.APPLIED and o.get("at")
+    ]
+    if not applied:
+        return False
+    try:
+        at = datetime.datetime.fromisoformat(
+            str(applied[-1]).replace("Z", "+00:00")
+        ).timestamp()
+    except ValueError:
+        return False
+    return 0 <= time.time() - at < DRIFT_SETTLE_SECONDS
 
 
 class MigrationBlockedError(Exception):
@@ -569,6 +606,12 @@ class MigrationSession:
                 {
                     "purview_account": self.purview_account,
                     "experiences": {k: v.get("state") for k, v in experiences.items()},
+                    # So other people's sessions show this person by name.
+                    **(
+                        {"display_name": actor["display_name"]}
+                        if actor.get("display_name")
+                        else {}
+                    ),
                 },
             )
             if not self._try_save("The connection record"):
@@ -3511,6 +3554,12 @@ class MigrationSession:
                     present = None
                 if record is not None:
                     record[op["op_id"]] = present
+            if present is False and _admin_read_may_lag(op, task):
+                # Fabric's admin reads can show a change the tool just made only
+                # minutes later (seen after a clean run: workspace domains read back
+                # unchanged). Not reported as changed in Fabric yet; Reassess checks.
+                timings.note("plan.drift_settling")
+                continue
             if present is False:
                 op["drifted"] = True
                 op["warnings"].append(

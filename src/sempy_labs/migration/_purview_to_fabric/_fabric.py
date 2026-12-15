@@ -598,6 +598,13 @@ class FabricAdapter:
         why = {"problem": "Microsoft Graph is not available to name it"}
         return {i: found.get(i.casefold()) or dict(why) for i in wanted}
 
+    def resolve_user_names(self, upns: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Display names of people by user principal name (as an actor is recorded),
+        for display only: ``{upn: {"name", "upn", "type"}}`` or ``{"problem": why}``."""
+
+        why = {"problem": "Microsoft Graph is not available to name it"}
+        return {str(u): dict(why) for u in dict.fromkeys(upns or []) if u}
+
     def search_people(self, text: str, limit: int = 8) -> Dict[str, Any]:
         """People in Microsoft Entra whose name or user principal name starts with
         ``text``: ``{"people": [{object_id, type, name, upn}], "problem": why}``."""
@@ -951,13 +958,42 @@ class SemanticLinkFabricAdapter(FabricAdapter):
     def list_workspace_principals(self, workspace_id):
         from sempy_labs._helper_functions import _base_api
 
-        responses = self._call(
-            lambda: _base_api(
-                request=f"/v1/workspaces/{workspace_id}/roleAssignments",
-                uses_pagination=True,
-                client="fabric_sp",
+        try:
+            responses = self._call(
+                lambda: _base_api(
+                    request=f"/v1/workspaces/{workspace_id}/roleAssignments",
+                    uses_pagination=True,
+                    client="fabric_sp",
+                )
             )
-        )
+        except FabricOperationError as exc:
+            # Listing role assignments needs Member or higher; a Fabric administrator
+            # (for example a Viewer of the workspace) reads them with Workspaces - List
+            # Workspace Access Details (admin) instead.
+            if exc.kind != "denied":
+                raise
+            try:
+                payload = self._call(
+                    lambda: _base_api(
+                        request=f"/v1/admin/workspaces/{workspace_id}/users",
+                        client="fabric_sp",
+                    ).json()
+                )
+            except FabricOperationError:
+                raise exc
+            return [
+                workspace_principal(
+                    {
+                        # A workspace role assignment's ID is its principal's ID.
+                        "id": (a.get("principal") or {}).get("id"),
+                        "principal": a.get("principal") or {},
+                        "role": (a.get("workspaceAccessDetails") or {}).get(
+                            "workspaceRole"
+                        ),
+                    }
+                )
+                for a in (payload or {}).get("accessDetails") or []
+            ]
         return [
             workspace_principal(v)
             for response in responses
@@ -1293,6 +1329,47 @@ class SemanticLinkFabricAdapter(FabricAdapter):
             "to Purview with a device code or a service principal (with "
             "User.ReadBasic.All) to see names"
         )
+
+    def resolve_user_names(self, upns):
+        from urllib.parse import quote
+
+        wanted = [str(u) for u in dict.fromkeys(upns or []) if u and "@" in str(u)]
+        cache = self.__dict__.setdefault("_user_names", {})
+        todo = [u for u in wanted if u.casefold() not in cache]
+        if todo:
+            send, via = self._graph_route()
+            got = (
+                self._graph_batch(
+                    send,
+                    {
+                        u: f"/users/{quote(u, safe='')}?$select=id,displayName,userPrincipalName,mail"
+                        for u in todo
+                    },
+                )
+                if send is not None
+                else {}
+            )
+            for u in todo:
+                status, body = got.get(u, (0, None))
+                entry = (
+                    self._directory_entry(
+                        dict(body, **{"@odata.type": "#microsoft.graph.user"})
+                    )
+                    if status == 200 and body
+                    else None
+                )
+                cache[u.casefold()] = entry or {
+                    "problem": (
+                        via
+                        if send is None
+                        else (
+                            "needs User.ReadBasic.All"
+                            if status in (401, 403)
+                            else "Microsoft Graph could not name it"
+                        )
+                    )
+                }
+        return {u: dict(cache[u.casefold()]) for u in wanted}
 
     def resolve_directory_names(self, identities):
         import time

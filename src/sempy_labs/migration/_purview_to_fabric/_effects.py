@@ -114,7 +114,7 @@ def observe_effect(
             current = fabric.get_workspace_domain(dest["workspace_id"])
             return (
                 {"id": dest["workspace_id"]}
-                if current and current == dest["domain"]
+                if current and str(current).casefold() == str(dest["domain"]).casefold()
                 else {}
             )
         if kind == "restore_workspace_domain":

@@ -8645,8 +8645,41 @@ class MigrationController(
         if name in _OP_VIEWS:
             # Comments travel with the operations on the page only.
             page["rows"] = [self._with_comments(r) for r in page["rows"]]
+        page["rows"] = self._named_rows(page.get("rows") or [])
         page["params"] = {k: v for k, v in params.items() if k != "offset"}
         setattr(self.widget, f"view_{name}", page)
+
+    _ACTOR_FIELDS = ("outcome_actor", "decision_actor", "actor")
+
+    def _named_rows(self, rows: List[Any]) -> List[Any]:
+        """Rows of a page with the people who ran or decided their changes named
+        (recorded by sign-in), for display only."""
+
+        actors = [
+            r.get(k)
+            for r in rows
+            if isinstance(r, dict)
+            for k in self._ACTOR_FIELDS
+            if r.get(k) and "@" in str(r.get(k))
+        ]
+        if not actors:
+            return rows
+        self._name_people(actors)
+        return [
+            (
+                dict(
+                    r,
+                    **{
+                        k: self._person_label(r[k])
+                        for k in self._ACTOR_FIELDS
+                        if r.get(k)
+                    },
+                )
+                if isinstance(r, dict)
+                else r
+            )
+            for r in rows
+        ]
 
     def _landing_states(self) -> Dict[str, Dict[str, Any]]:
         """The last readiness check of each landing, by its title."""
@@ -9178,23 +9211,40 @@ class MigrationController(
             and r.get("status") in ("blocked", "needs_decision")
         ]
 
+    _WRITERS_RETRY_SECONDS = 60.0
+
     def _writers(self, workspace_id: str) -> Optional[List[str]]:
-        """Who can write to a workspace (its role assignments), when they can be listed."""
+        """Who can write to a workspace (its role assignments), when they can be listed.
+
+        A failed read is tried again a minute later (it is not "unknown" for the
+        rest of the session), and people Microsoft Entra cannot name are still
+        listed."""
+
+        import time
 
         cache = self.__dict__.setdefault("_writers_cache", {})
-        if workspace_id not in cache:
-            try:
-                rows = self.session.entra_named(
-                    self.session.fabric.list_workspace_principals(workspace_id)
-                )
-                cache[workspace_id] = [
-                    person_text(dict(p, tenant_id=None))
-                    for p in rows
-                    if p.get("role") in ("Admin", "Member", "Contributor")
-                ]
-            except Exception:
-                cache[workspace_id] = None
-        return cache[workspace_id]
+        hit = cache.get(workspace_id)
+        if hit is not None and (
+            hit[1] is not None
+            or time.monotonic() - hit[0] < self._WRITERS_RETRY_SECONDS
+        ):
+            return hit[1]
+        try:
+            rows = self.session.fabric.list_workspace_principals(workspace_id)
+        except Exception:  # noqa: BLE001 - shown as "who can write is unknown"
+            cache[workspace_id] = (time.monotonic(), None)
+            return None
+        try:
+            rows = self.session.entra_named(rows)
+        except Exception:  # noqa: BLE001 - names are display only
+            pass
+        writers = [
+            person_text(dict(p, tenant_id=None))
+            for p in rows
+            if str(p.get("role") or "").casefold() in ("admin", "member", "contributor")
+        ]
+        cache[workspace_id] = (time.monotonic(), writers)
+        return writers
 
     def _handoff(self) -> Dict[str, Any]:
         """Work handed to someone who can run it: what this person cannot run (by
@@ -9409,7 +9459,7 @@ class MigrationController(
                     "outcome": r.get("outcome"),
                     "approval": r.get("approval"),
                     "decision_source": decision_source(r),
-                    "decision_actor": r.get("decision_actor"),
+                    "decision_actor": self._person_label(r.get("decision_actor")),
                     "rule": r.get("rule"),
                     "blocked": r.get("status") == "blocked"
                     or (r.get("outcome") in ("failed", "blocked")),
@@ -11981,6 +12031,10 @@ class MigrationController(
         self._lists["activity"] = history_query.activity_events(
             session.state, _actor_label, undoable
         )
+        # Who, by name (recorded by sign-in); the Who filter offers the same names.
+        self._name_people(r.get("actor") for r in self._lists["activity"])
+        for row in self._lists["activity"]:
+            row["actor"] = self._person_label(row.get("actor")) or ""
         history["activity_total"] = len(self._lists["activity"])
         self.widget.history = history
         # The page shown is rebuilt from the new list, so an execution or an undo

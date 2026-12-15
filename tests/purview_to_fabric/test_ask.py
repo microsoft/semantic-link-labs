@@ -123,17 +123,17 @@ def test_adi_asks_ren_ren_confirms_and_adi_sees_who_answered():
     assert rw.status["kind"] == "success"
     assert not any(r["id"] == row["id"] for r in _rows(rw))
     answer = rw.decide["worklist"]["asks"]["answered"][0]["answer"]
-    assert answer["action"] == "confirmed" and answer["by"] == REN
+    assert answer["action"] == "confirmed" and answer["by"] == "Ren"
 
     # Adi notices it without re-planning: who answered, what and when.
     adi.handle({"action": "poll_reviews"})
     answered = aw.decide["worklist"]["asks"]["answered"][0]
     assert (
-        answered["answer"]["by"] == REN and answered["answer"]["action"] == "confirmed"
+        answered["answer"]["by"] == "Ren" and answered["answer"]["action"] == "confirmed"
     )
     assert answered["answer"]["value_label"] == rec["text"]
     card = next(r for r in _rows(aw) if r["id"] == row["id"])
-    assert "request" not in card and card["answered"]["answer"]["by"] == REN
+    assert "request" not in card and card["answered"]["answer"]["by"] == "Ren"
     assert aw.home["asks"]["answered"][0]["label"] == "Finance domain"
     history = aw.history["asks"][0]
     assert history["to"] == "Ren" and history["answer"]["action"] == "confirmed"
@@ -316,7 +316,7 @@ def test_a_decided_destination_can_be_asked_for_review():
     assert not any(r["type"] == "review" for r in _rows(rw))
     adi.handle({"action": "poll_reviews"})
     answer = aw.decide["worklist"]["asks"]["answered"][0]["answer"]
-    assert answer["by"] == REN and answer["action"] == "confirmed"
+    assert answer["by"] == "Ren" and answer["action"] == "confirmed"
 
 
 def test_one_applied_operation_can_be_asked_for_review_from_its_details():

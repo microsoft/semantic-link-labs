@@ -172,13 +172,13 @@ def test_adi_asks_ren_to_run_ren_approves_and_runs_and_adi_sees_the_outcome():
             break
     assert any(w[0] == "set_item_description" for w in fabric.writes)
     answer = rw.decide["worklist"]["asks"]["answered"][0]["answer"]
-    assert answer["action"] == "ran" and answer["by"] == REN
+    assert answer["action"] == "ran" and answer["by"] == "Ren"
     assert answer["outcomes"]["applied"] >= 1
 
     fabric._actor = ADI
     adi.handle({"action": "poll_reviews"})
     seen = aw.decide["worklist"]["asks"]["answered"][0]
-    assert seen["answer"]["action"] == "ran" and seen["answer"]["by"] == REN
+    assert seen["answer"]["action"] == "ran" and seen["answer"]["by"] == "Ren"
     assert aw.home["asks"]["answered"][0]["answer"]["value_label"]
     assert aw.history["asks"][0]["answer"]["action"] == "ran"
     assert not aw.tasks["handoff"]["blocked"][0]["request"]
@@ -679,3 +679,66 @@ def test_a_plan_saved_before_permission_marks_is_still_checked_again():
         # Waiting for something the check did not block: kept.
         ("blocked", ["Waiting for its prerequisite 'Other' (blocked)."], []),
     ]
+
+
+def test_people_are_named_where_their_work_is_shown_not_by_their_sign_in():
+    """Demo dry run: Results, History and the request card showed
+    p2f-demo-presenter@... (and "P2f-demo-presenter" as an owner). Each person's own
+    session records the name their token carries; others show that name."""
+
+    store, fabric = MemoryStateStore(), _fabric()
+    fabric.display_names = {ADI: "Adi Rao", REN: "Ren Tanaka"}
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": "Ren (ren@contoso.com)",
+            "label": f"{group['count']} changes in Sales EMEA",
+        }
+    )
+    ren, rw = _person(store, fabric, REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+
+    fabric._actor = ADI
+    adi.handle({"action": "plan"})
+    adi.handle({"action": "view", "view": "outcomes"})
+    ran = [r for r in aw.view_outcomes["rows"] if r.get("outcome") == "applied"]
+    assert ran and {r["outcome_actor"] for r in ran} == {"Ren Tanaka"}
+    adi._publish_history()
+    who = {r["actor"] for r in adi._lists["activity"]}
+    assert {"Adi Rao", "Ren Tanaka"} <= who and not [w for w in who if "@" in w]
+    # A sign-in nobody recorded a name for is left as it is.
+    assert adi._person_label("someone@contoso.com") == "someone@contoso.com"
+
+
+def test_who_can_write_survives_an_unnamed_person_and_a_failed_read(monkeypatch):
+    store, fabric = MemoryStateStore(), _fabric()
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    adi._writers_cache = {}
+
+    def unnamed(rows):
+        raise RuntimeError("Microsoft Graph is not available")
+
+    monkeypatch.setattr(adi.session, "entra_named", unnamed)
+    assert adi._writers(fakes.WS_SALES) == ["Ren \u00b7 ren@contoso.com"]
+    adi._writers_cache = {}
+    real = fabric.list_workspace_principals
+    monkeypatch.setattr(
+        fabric,
+        "list_workspace_principals",
+        lambda ws: (_ for _ in ()).throw(RuntimeError("throttled")),
+    )
+    assert adi._writers(fakes.WS_SALES) is None
+    monkeypatch.setattr(fabric, "list_workspace_principals", real)
+    monkeypatch.setattr(type(adi), "_WRITERS_RETRY_SECONDS", 0.0)
+    assert adi._writers(fakes.WS_SALES) == ["Ren \u00b7 ren@contoso.com"]
