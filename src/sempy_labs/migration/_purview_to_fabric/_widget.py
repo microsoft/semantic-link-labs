@@ -2615,6 +2615,21 @@ function render({ model, el }) {
     const allSel = (scope) => ({ all: Object.assign({ group: "", sub: "" }, scope) });
     let undoSeq = 0;
     function bulkPayload(op, selection, extra = {}) { return Object.assign({ op, selection, undo_key: `u${Date.now().toString(36)}${++undoSeq}` }, extra); }
+    function toastApplied(count, undo) {
+        const text = (n) => `Applied to ${num(n)} change${n === 1 ? "" : "s"}`;
+        const active = s.appliedToast;
+        if (active && active.el.updateMessage(text(active.count + count))) {
+            active.count += count;
+            active.undo = undo;
+            return;
+        }
+        const batch = { count, undo };
+        batch.el = K.toast(text(count), {
+            undo: () => batch.undo(),
+            hold: () => !!model.get("busy") || !!s.pending,
+        });
+        s.appliedToast = batch;
+    }
     function askConfirm(text, payload) { s.confirm = { text, payload }; drawDecide(); }
     function decideRail(qs, q) {
         const whereT = (destView().totals || {});
@@ -7118,7 +7133,7 @@ function render({ model, el }) {
             s.lastApply = { k: once, at: Date.now() };
             const payload = bulkPayload("set", allSel(Object.assign({ wl: true }, scope)), extra);
             dispatch("bulk", payload);
-            K.toast(`Applied to ${num(scope.count)} change(s).`, { undo: () => dispatch("bulk", bulkPayload("unset", { undo_key: payload.undo_key }, { intent: extra.intent, aspect: extra.aspect })), hold: () => !!model.get("busy") || !!s.pending });
+            toastApplied(scope.count, () => dispatch("bulk", bulkPayload("unset", { undo_key: payload.undo_key }, { intent: extra.intent, aspect: extra.aspect })));
             wlAdvance();
             return;
         }

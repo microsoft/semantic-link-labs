@@ -1,5 +1,5 @@
-// Demo take: after one Confirm, focus mode said "Decision 2 of 5" beside "Open
-// decisions 4", and two identical "Applied to 1 change(s)" toasts stacked.
+// Focus mode counts open decisions, records each Confirm once, and combines
+// successive confirmations into one toast whose Undo targets the latest answer.
 const live = require("./live.js");
 (async () => {
   const t = await live();
@@ -34,6 +34,25 @@ const live = require("./live.js");
     const pos = /Decision (\d+) of (\d+)( · (\d+) answered)?/.exec(text(".p2f-qcount"));
     const tab = Number((/Open decisions\s*(\d+)/.exec(text('[data-dtab="worklist"]')) || [])[1]);
     out(!!pos && Number(pos[2]) === tab && pos[4] === "1", `the position counts what is open now, as the tab does: ${text(".p2f-qcount")} / tab ${tab}`);
+    const toast = toasts[0];
+    out(!!toast && /^Applied to 1 change$/.test(toast.children[1].textContent), "one change uses the singular");
+    for (const question of [/Who should certify/, /Use the existing Fabric domain/]) {
+      const row = $$("[data-wl-pick]").find((b) => question.test(b.textContent));
+      out(!!row, `another group decision: ${question}`);
+      if (!row) break;
+      await click(row);
+      if (!$("[data-q-confirm][data-wl-apply]:enabled") && $("[data-q-opt]")) await click($("[data-q-opt]"));
+      const next = $("[data-q-confirm][data-wl-apply]:enabled");
+      out(!!next, "another answer can be confirmed");
+      if (!next) break;
+      await click(next);
+    }
+    const combined = $$(".ui-toast").filter((x) => /Applied to/.test(x.textContent));
+    out(combined.length === 1 && combined[0] === toast && toast.children[1].textContent === "Applied to 3 changes", "three changes update the original toast");
+    const answers = t.sent.filter((m) => m.action === "bulk" && m.op === "set");
+    if (combined.length) await click(combined[0].querySelector(".ui-toast-undo"));
+    const undos = t.sent.filter((m) => m.action === "bulk" && m.op === "unset");
+    out(answers.length === 3 && undos.length === 1 && undos[0].selection.undo_key === answers[2].undo_key, "Undo sends only the latest answer's undo key");
   }
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
   t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);

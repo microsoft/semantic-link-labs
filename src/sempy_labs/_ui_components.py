@@ -3307,7 +3307,7 @@ function sllsKit(root, opt) {
     let h = root.querySelector(".ui-toasts");
     if (!h) { h = document.createElement("div"); h.className = "ui-toasts"; h.setAttribute("role", "status"); h.setAttribute("aria-live", "polite"); root.appendChild(h); }
     // The same message again within moments is one toast, not a stack of copies.
-    const twin = [...h.children].find((x) => x.dataset.msg === String(msg) && Date.now() - (x.bornAt || 0) < 2000);
+    const twin = [...h.children].find((x) => !x.classList.contains("out") && x.dataset.msg === String(msg) && Date.now() - (x.bornAt || 0) < 2000);
     if (twin) return twin;
     const el = document.createElement("div");
     el.className = "ui-toast";
@@ -3327,7 +3327,15 @@ function sllsKit(root, opt) {
     while (h.children.length > 3) (h.querySelector(".ui-toast:not([data-undo])") || h.firstChild).remove();
     // The countdown pauses while the person hovers or focuses the toast, and while
     // o.hold() says the work it reports has not finished.
-    let left = o.ms || (o.undo ? 30000 : 4000);
+    const duration = o.ms || (o.undo ? 30000 : 4000);
+    let left = duration;
+    const message = el.children[1];
+    el.updateMessage = (next) => {
+      if (!el.isConnected || el.classList.contains("out")) return false;
+      el.dataset.msg = message.textContent = String(next);
+      left = duration;
+      return true;
+    };
     const tick = () => {
       if (!el.isConnected) return;
       const paused = el.matches(":hover") || el.contains(document.activeElement) || (o.hold && o.hold());
