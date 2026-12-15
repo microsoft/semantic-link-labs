@@ -720,6 +720,83 @@ def test_receiver_can_see_and_send_back_blocked_finished_shortcuts():
     assert returned["ask"]["label"].endswith("sent back 2 blocked changes")
 
 
+def test_receiver_who_cannot_use_the_senders_connection_sees_why_before_and_after():
+    """Demo on bfb31a6d: Ren (Contributor) opened Adi's saved plan; 2 handed shortcuts
+    read "Ready", were approved, then ended "2 blocked" with no reason, under a card
+    saying "3 selected changes". Fabric connections are per person: Ren could not
+    use Adi's. The receiver's view checks the connection for Ren, and a run that
+    blocks on it says so instead of "changed since approval"."""
+
+    from tests.purview_to_fabric.happy_path import (
+        SALES_SHORTCUTS,
+        adi_cannot_write,
+        controller,
+    )
+
+    adi, aw, fabric = adi_cannot_write()
+    picked = [f"shortcut|data_map:asset:{g}" for g in SALES_SHORTCUTS[:3]]
+    adi._publish_plan(
+        adi.session.decide_many([(picked[0], "review", {"status": "deferred"})])
+    )
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": "Ren (ren@contoso.com)",
+            "selection": {"op_ids": picked},
+            "label": "3 selected changes",
+        }
+    )
+    assert aw.status["kind"] == "success", aw.status
+    (connection,) = {
+        i["value"]
+        for op in adi.session.plan()["operations"]
+        if op["op_id"] in picked
+        for i in op["inputs"]
+        if i["aspect"] == "connection"
+    }
+
+    def opens():
+        ren, rw, _ = controller(
+            store=adi.session.store, fabric=fabric, actor=REN, plan=False
+        )
+        ren.handle({"action": "plan", "saved": True})
+        (asked,) = rw.tasks["handoff"]["for_me"]
+        return ren, rw, asked
+
+    # Before approval: the rows say Ren cannot use the connection; nothing is ready.
+    fabric.connection_denied = {connection}
+    _, _, asked = opens()
+    assert asked["total"] == 2 and asked["label"] == "2 selected changes"
+    assert asked["ready"] == 0
+    assert all(
+        "Connection 'contososales lake' cannot be used by your identity" in c["why"]
+        for c in asked["changes"]
+    ), asked["changes"]
+
+    # Shared, approved, then refused again before the run: the run says why.
+    fabric.connection_denied = set()
+    ren, rw, asked = opens()
+    assert asked["ready"] == 2, asked["changes"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    assert rw.status["kind"] == "success", rw.status
+    fabric.connection_denied = {connection}
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    (finished,) = rw.tasks["handoff"]["done_for_me"]
+    assert finished["total"] == 2 and finished["results"] == {"blocked": 2}
+    assert finished["can_send_back"]
+    assert all(
+        r["reason"].startswith("Connection ")
+        and "cannot be used by your identity" in r["reason"]
+        for r in finished["blocked_changes"]
+    ), finished["blocked_changes"]
+
+
 def test_receiver_row_explains_a_prerequisite_outside_the_request():
     """A handed change whose prerequisite is neither applied nor in the request is
     not counted as ready (it would end blocked, "not run"): its row says why."""

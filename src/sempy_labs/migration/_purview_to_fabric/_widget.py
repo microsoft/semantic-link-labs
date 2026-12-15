@@ -9236,6 +9236,16 @@ class MigrationController(
             )
             return
         person = self._resolve_assignee(text)
+        label = str(data.get("label") or "") or None
+        if (
+            mode == "run"
+            and ops
+            and label
+            and re.fullmatch(r"[\d.,\s]+ selected changes?", label.strip())
+        ):
+            # The selection's count, before what is kept back is left out and open
+            # prerequisites are added: the request names what is handed off.
+            label = f"{len(ops):,} selected change{'' if len(ops) == 1 else 's'}"
         record, plan = ask_person(
             session,
             ASK_PREFIX + row_id,
@@ -9243,7 +9253,7 @@ class MigrationController(
             mode=mode,
             note=str(data.get("note") or "").strip() or None,
             op_ids=ops or [],
-            label=str(data.get("label") or "") or None,
+            label=label,
             value=value,
             value_label=str(data.get("value_label") or "") or None,
             due=(str(data.get("due") or "") or None) if mode == "run" else None,

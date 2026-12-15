@@ -969,10 +969,16 @@ class Executor:
             summary["verified"].append(op_id)
             return "done"
         if approved[op_id] != op["fingerprint"]:
+            # A change that is now blocked says why (e.g. a connection this identity
+            # cannot use), not only that it no longer matches its approval.
+            blockers = (
+                op.get("blockers") if not ready_to_approve(op, self.decisions) else None
+            )
             self.record(
                 op,
                 contract.BLOCKED,
-                "Changed since approval (source, destination or plan); review and approve again.",
+                ("; ".join(blockers).rstrip(".") + ". " if blockers else "")
+                + "Changed since approval (source, destination or plan); review and approve again.",
             )
             summary["blocked"].append(op_id)
             return "done"

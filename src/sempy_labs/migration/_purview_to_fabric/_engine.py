@@ -4874,6 +4874,7 @@ class MigrationSession:
                     "it stays available for someone who can."
                 )
         self._annotate_workspace_writes(operations)
+        self._annotate_connection_use(operations)
         # Work that waits for something this actor cannot do is not ready either (AC-44.2).
         by_id = {op["op_id"]: op for op in operations}
         changed = True
@@ -4893,6 +4894,51 @@ class MigrationSession:
                         f"Waiting for its prerequisite '{waiting[0]['title']}' (blocked)."
                     )
                     changed = True
+
+    def _annotate_connection_use(self, operations: List[Dict[str, Any]]) -> None:
+        """Work that reads through a Fabric connection this actor cannot use is blocked
+        for them (AC-21.1). Connections are per person: a saved plan someone else made
+        is checked with this actor's own read, so it is never shown ready and then
+        blocked only when it runs."""
+
+        usable: Dict[str, Optional[str]] = {}
+        for op in operations:
+            if op["status"] != READY:
+                continue
+            connection_id = next(
+                (
+                    i.get("value")
+                    for i in op.get("inputs") or []
+                    if i.get("aspect") == "connection"
+                ),
+                None,
+            )
+            if not connection_id:
+                continue
+            if connection_id not in usable:
+                try:
+                    self._planning_fabric.get_connection(connection_id)
+                    usable[connection_id] = None
+                except Exception as exc:  # noqa: BLE001 - any refusal blocks the use
+                    usable[connection_id] = getattr(exc, "kind", None) or "unverifiable"
+            kind = usable[connection_id]
+            if kind is None:
+                continue
+            named = next(
+                (
+                    m.group(1)
+                    for w in op.get("warnings") or []
+                    for m in [re.match(r"Uses connection '(.+)' \(", str(w))]
+                    if m
+                ),
+                None,
+            )
+            op["status"] = BLOCKED
+            op["blockers"].append(
+                f"Connection {f'{named!r}' if named else connection_id} cannot be used "
+                f"by your identity ({kind}); nothing is retried under other credentials. "
+                "Ask its owner to share it with you, or choose another."
+            )
 
     def _annotate_workspace_writes(self, operations: List[Dict[str, Any]]) -> None:
         """Work in a workspace this actor cannot write to is blocked for them and stays
