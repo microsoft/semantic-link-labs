@@ -797,6 +797,76 @@ def test_receiver_who_cannot_use_the_senders_connection_sees_why_before_and_afte
     ), finished["blocked_changes"]
 
 
+def test_receiver_runs_handed_shortcuts_that_already_exist_where_the_owner_cannot_look():
+    """Demo on 50cd2821: Adi (Viewer) handed Ren 2 Ready shortcuts; Ren approved and
+    ran them: "2 blocked · Changed since approval". An earlier take had created them:
+    Adi cannot list the lakehouse's shortcuts, so his saved plan creates them; Ren's
+    run sees them and reuses them. The approved end state is there: nothing blocks."""
+
+    from tests.purview_to_fabric.happy_path import SALES_SHORTCUTS, adi_cannot_write
+    from tests.purview_to_fabric.happy_path import controller
+    from tests.purview_to_fabric.test_handoff import _KeepsRows
+
+    store = _KeepsRows()
+    adi, aw, fabric = adi_cannot_write()
+    adi.session.store.__class__ = type(store)
+    picked = [f"shortcut|data_map:asset:{g}" for g in SALES_SHORTCUTS[:2]]
+    ops = {o["op_id"]: o for o in adi.session.plan()["operations"]}
+    for op_id in picked:
+        d = ops[op_id]["destination"]
+        fabric.create_shortcut(
+            d["workspace_id"], d["lakehouse_id"], d["path"], d["name"], d["target"]
+        )
+
+    def owner_cannot_list(read):
+        def wrapped(*args, **kwargs):
+            if fabric._actor in (None, ADI):
+                raise fakes.fabric_error("denied", 403)
+            return read(*args, **kwargs)
+
+        return wrapped
+
+    fabric.list_shortcuts = owner_cannot_list(fabric.list_shortcuts)
+    fabric.get_shortcut = owner_cannot_list(fabric.get_shortcut)
+    # The owner's migration is saved in a lakehouse-like store, then handed off.
+    adi.session.store.kept = {}
+    adi.session.refresh_fabric_reads()
+    adi.handle({"action": "plan"})
+    assert {
+        o["kind"] for o in adi.session.plan()["operations"] if o["op_id"] in picked
+    } == {"create_shortcut"}
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": "Ren (ren@contoso.com)",
+            "selection": {"op_ids": picked},
+            "label": "2 selected changes",
+        }
+    )
+    assert aw.status["kind"] == "success", aw.status
+
+    ren, rw, _ = controller(
+        store=adi.session.store, fabric=fabric, actor=REN, plan=False
+    )
+    ren.handle({"action": "plan", "saved": True})
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert asked["ready"] == asked["total"] == 2, asked["changes"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    assert rw.status["kind"] == "success", rw.status
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    assert rw.execution["run"]["blocked"] == 0, rw.execution
+    tasks = {t["task_id"]: t for t in ren.session.state.records("tasks")}
+    assert all(tasks[o]["status"] == "applied" for o in picked), {
+        o: tasks[o]["outcomes"][-1] for o in picked
+    }
+
+
 def test_receiver_row_explains_a_prerequisite_outside_the_request():
     """A handed change whose prerequisite is neither applied nor in the request is
     not counted as ready (it would end blocked, "not run"): its row says why."""

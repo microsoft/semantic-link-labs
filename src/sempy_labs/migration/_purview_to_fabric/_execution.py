@@ -947,6 +947,61 @@ class Executor:
             return True
         return False
 
+    def _what_changed(self, op: Dict[str, Any], approved_fingerprint: str) -> str:
+        """In words, what differs from the approved row of ``op`` (read back from the
+        approved plan revision): which part of the change, or its organization. Falls
+        back to the generic wording when the approved row cannot be read."""
+
+        generic = "source, destination or plan"
+        try:
+            from sempy_labs.migration._purview_to_fabric import (
+                _plan_storage as plan_storage,
+            )
+            from sempy_labs.migration._purview_to_fabric._planning import (
+                FINGERPRINT_FIELDS,
+                organization_of,
+            )
+
+            plan_id = next(
+                a.get("plan_id")
+                for a in reversed(self.state.records("approvals"))
+                if not a.get("revoked")
+                and (a.get("operations") or {}).get(op["op_id"]) == approved_fingerprint
+            )
+            headers = {p["plan_id"]: p for p in self.state.records("plans")}
+            chain = [
+                h["plan_id"] for h in plan_storage.chain_of(headers[plan_id], headers)
+            ]
+            rows = {
+                r["plan_id"]: r
+                for r in self.store.load_plan_operations(
+                    self.state.migration["migration_id"], chain, [op["op_id"]]
+                )
+            }
+            row = next(rows[p] for p in reversed(chain) if p in rows)["operation"]
+        except Exception:  # noqa: BLE001 - only the wording is less specific
+            return generic
+        changed = [
+            k
+            for k in FINGERPRINT_FIELDS
+            if contract.canonical_json(row.get(k)) != contract.canonical_json(op.get(k))
+        ]
+        if contract.canonical_json(
+            contract.key_tenant_ids(organization_of(row))
+        ) != contract.canonical_json(contract.key_tenant_ids(organization_of(op))):
+            changed.append("assignment, wave or priority")
+        _log.warning(
+            "Changed since approval: %s differs for %s",
+            ",".join(changed) or "nothing comparable",
+            op["op_id"],
+        )
+        words = {
+            "source_hashes": "source",
+            "depends_on": "prerequisites",
+            "kind": "kind of change",
+        }
+        return ", ".join(words.get(k, k) for k in changed) or generic
+
     def _run_claimed(self, op, approved, summary, label_queue) -> str:
         """Handle one approved operation while holding its lease."""
 
@@ -968,7 +1023,13 @@ class Executor:
             )
             summary["verified"].append(op_id)
             return "done"
-        if approved[op_id] != op["fingerprint"]:
+        if approved[op_id] != op["fingerprint"] and _reuse_of_approved_create(
+            op, approved[op_id]
+        ):
+            # Planned as a create (whoever planned it could not see it), found already
+            # in place now: the approved end state, so it is recorded, not written.
+            pass
+        elif approved[op_id] != op["fingerprint"]:
             # A change that is now blocked says why (e.g. a connection this identity
             # cannot use), not only that it no longer matches its approval.
             blockers = (
@@ -978,7 +1039,9 @@ class Executor:
                 op,
                 contract.BLOCKED,
                 ("; ".join(blockers).rstrip(".") + ". " if blockers else "")
-                + "Changed since approval (source, destination or plan); review and approve again.",
+                + "Changed since approval ("
+                + self._what_changed(op, approved[op_id])
+                + "); review and approve again.",
             )
             summary["blocked"].append(op_id)
             return "done"
@@ -1199,6 +1262,19 @@ class Executor:
         finally:
             for op in ops:
                 self.store.release(self.migration_id, op["op_id"], self.session_id)
+
+
+def _reuse_of_approved_create(op: Dict[str, Any], approved: str) -> bool:
+    """Whether ``op`` reuses what already exists where the approved change would have
+    created exactly that (same target, same organization): never the other way round,
+    so an approval to reuse never becomes a write."""
+
+    from sempy_labs.migration._purview_to_fabric._planning import approval_fingerprint
+
+    kind = str(op.get("kind") or "")
+    if not kind.startswith("reuse_") or not op.get("core_fingerprint"):
+        return False
+    return approval_fingerprint(op, "create_" + kind[6:]) == approved
 
 
 def exc_text(exc: BaseException) -> str:

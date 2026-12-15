@@ -250,15 +250,21 @@ def _tag_key(name: str) -> str:
 def set_fingerprint(op: Dict[str, Any]) -> None:
     """The approval fingerprint: the core fingerprint plus organization."""
 
+    op["fingerprint"] = approval_fingerprint(op)
+
+
+def approval_fingerprint(op: Dict[str, Any], kind: Optional[str] = None) -> str:
+    """The approval fingerprint of ``op`` (as :func:`set_fingerprint`), or of the same
+    change as ``kind`` (an approved create still covers finding it already there)."""
+
+    core = fingerprint(dict(op, kind=kind)) if kind else op["core_fingerprint"]
     organization = organization_of(op)
     # Assignment, wave and priority changes need a fresh approval (AC-44.3,
     # AC-52.5, AC-53.5) but never make applied work look superseded.
-    op["fingerprint"] = (
-        contract.payload_hash(
-            {"core": op["core_fingerprint"], "organization": organization}
-        )
+    return (
+        contract.payload_hash({"core": core, "organization": organization})
         if organization
-        else op["core_fingerprint"]
+        else core
     )
 
 
@@ -266,23 +272,21 @@ def plan_fingerprint(ops: List[Dict[str, Any]]) -> str:
     return contract.payload_hash([op["fingerprint"] for op in ops if op["included"]])
 
 
+FINGERPRINT_FIELDS = (
+    "op_id",
+    "kind",
+    "source_hashes",
+    "destination",
+    "before",
+    "after",
+    "depends_on",
+    "attestation",
+    "items",
+)
+
+
 def fingerprint(op: Dict[str, Any]) -> str:
-    return contract.payload_hash(
-        {
-            k: op.get(k)
-            for k in (
-                "op_id",
-                "kind",
-                "source_hashes",
-                "destination",
-                "before",
-                "after",
-                "depends_on",
-                "attestation",
-                "items",
-            )
-        }
-    )
+    return contract.payload_hash({k: op.get(k) for k in FINGERPRINT_FIELDS})
 
 
 _GENERATION = re.compile(r"^gen(\d+)\|(.+)$")

@@ -593,14 +593,11 @@ class LandingPlanner:
             lambda: self.p.fabric.get_connection(connection_id),
         )
         if error is not None:
-            _block(
-                op,
-                BLOCKED,
-                f"Connection {connection_id} cannot be used by your identity "
-                f"({getattr(error, 'kind', 'unverifiable')}); nothing is retried under other "
-                "credentials. Ask its owner to share it with you, or choose another.",
-            )
-            return None
+            # Who can use a connection is per person: the actor permission pass
+            # (MigrationSession._annotate_connection_use) blocks the change for whoever
+            # cannot, so a saved plan stays the same change for everyone (its
+            # fingerprint never depends on who planned it).
+            return connection_id
         details = connection.get("connectionDetails") or {}
         op["warnings"].append(
             f"Uses connection '{connection.get('displayName') or connection_id}' "
