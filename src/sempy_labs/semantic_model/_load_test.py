@@ -425,7 +425,7 @@ def _assets() -> tuple[str, str]:
         + Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
     )
     header = ui.render_header_html(
-        "DAX load test",
+        "DAX Load Test",
         workspace_name="No semantic model selected",
         title_icon=ui.ICONS["activity"],
         theme_btn_id="load-theme",
@@ -451,7 +451,7 @@ def _assets() -> tuple[str, str]:
         "upload",
         "workspace",
         "semantic_model",
-        "wand",
+        "daxformatter",
     )
     js = (
         ui.SEARCH_SELECT_JS
@@ -604,7 +604,11 @@ def load_test(
             return {"lakehouses": ui.list_picker_lakehouses(data["destination"])}
         if action == "format":
             queries = _format_queries([str(q) for q in data["queries"]])
-            return {"queries": queries, "tokens": [_dax_spans(q) for q in queries]}
+            return {
+                "queries": queries,
+                "tokens": [_dax_spans(q) for q in queries],
+                "index": data.get("index"),
+            }
         if action not in ("preview", "probe", "start"):
             raise ValueError("No active load test.")
         if action == "preview":

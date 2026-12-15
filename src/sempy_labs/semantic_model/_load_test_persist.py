@@ -705,7 +705,7 @@ def write_run(
     def described(name: str, fn):
         def run_write():
             try:
-                context.setJobDescription(f"DAX load test: {name} [{run_id[:12]}]")
+                context.setJobDescription(f"DAX Load Test: {name} [{run_id[:12]}]")
                 return fn()
             finally:
                 context.setJobDescription(None)

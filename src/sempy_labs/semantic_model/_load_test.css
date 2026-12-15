@@ -147,7 +147,30 @@
 .slls-load .lt-grid, .slls-load .lt-segments, .slls-load [data-source], .slls-load .lt-inline label,
 .slls-load .lt-users-file { margin-top: 12px; }
 .slls-load .lt-queries { max-height: 380px; overflow: auto; padding: 4px; margin: -4px; }
-.slls-load .lt-queries b { font-size: 12px; font-weight: 500; color: var(--ui-text-secondary); }
+.slls-load .lt-query { display: grid; gap: 6px; }
+.slls-load .lt-query + .lt-query { margin-top: 12px; }
+.slls-load .lt-query-head { display: flex; align-items: center; gap: 6px; }
+.slls-load .lt-query-head b { flex: 1; font-size: 12px; font-weight: 500; color: var(--ui-text-secondary); }
+.slls-load .lt-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid var(--ui-border);
+    background: var(--ui-surface);
+    color: var(--ui-text-secondary);
+    cursor: pointer;
+}
+.slls-load .lt-icon-btn:hover:not(:disabled) { border-color: var(--ui-accent); background: var(--ui-surface-2); color: var(--ui-text); }
+.slls-load .lt-icon-btn svg { width: 14px; height: 14px; display: block; }
+.slls-load .lt-daxformat svg { width: 18px; height: auto; }
+.slls-load .lt-icon-btn.lt-loading { cursor: progress; }
+.slls-load .lt-icon-btn.lt-loading svg { animation: lt-pulse 0.9s ease-in-out infinite; }
+@keyframes lt-pulse { 50% { opacity: 0.35; } }
+.slls-load [data-btn=add] { margin-top: 8px; }
 .slls-load .lt-editor { position: relative; }
 .slls-load .lt-editor pre, .slls-load .lt-editor textarea {
     margin: 0;

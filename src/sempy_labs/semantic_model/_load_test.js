@@ -60,10 +60,7 @@ function render({ model, el }) {
                         </div>
                         <div data-source="dax">
                             <div class="lt-queries"></div>
-                            <div class="lt-row">
-                                <button class="lt-link" data-btn="add">${icons.plus}Add query</button>
-                                <button class="lt-link" data-btn="format" title="Format the DAX queries with DAX Formatter">${icons.wand}Format DAX</button>
-                            </div>
+                            <button class="lt-link" data-btn="add">${icons.plus}Add query</button>
                         </div>
                         <div data-source="upload" hidden>
                             <label class="lt-drop">${icons.upload}Choose a JSON or JSONL file
@@ -300,6 +297,7 @@ function render({ model, el }) {
     }
     function paint(editor) {
         editor.overlay.innerHTML = colorize(editor.value, editor.spans) + "\n";
+        editor.closest(".lt-query").querySelector('[data-action="format"]').disabled = !editor.value.trim();
         grow(editor);
     }
     let editorKey = 0, highlightSeq = 0, highlightTimer;
@@ -330,9 +328,20 @@ function render({ model, el }) {
     // Each DAX editor is a transparent textarea over a colored copy of its text.
     function addQuery(text) {
         const row = document.createElement("div");
-        row.innerHTML = `<div class="lt-row"><b></b><button type="button" class="lt-link" title="Remove query">${icons.trash}</button></div>
+        row.className = "lt-query";
+        row.innerHTML = `<div class="lt-query-head"><b></b>
+                <button type="button" class="lt-icon-btn lt-daxformat" data-action="format"
+                    title="Format the DAX query using DAX Formatter by SQLBI" aria-label="Format DAX with DAX Formatter">${icons.daxformatter}</button>
+                <button type="button" class="lt-icon-btn" data-action="remove" title="Remove query" aria-label="Remove query">${icons.trash}</button>
+            </div>
             <div class="lt-editor"><pre aria-hidden="true"></pre><textarea rows="5" spellcheck="false" placeholder="EVALUATE …"></textarea></div>`;
         const editor = row.querySelector("textarea");
+        const format = row.querySelector('[data-action="format"]');
+        format.onclick = () => {
+            if (!editor.value.trim()) return notice("Enter DAX to format.");
+            format.classList.add("lt-loading");
+            send("format", { queries: [editor.value], index: editors().indexOf(editor) });
+        };
         editor.overlay = row.querySelector("pre");
         editor.dataset.key = String(++editorKey);
         editor.value = text;
@@ -341,7 +350,7 @@ function render({ model, el }) {
             highlight(editor);
         };
         editor.onscroll = () => { editor.overlay.scrollTop = editor.scrollTop; };
-        row.querySelector("button").onclick = () => {
+        row.querySelector('[data-action="remove"]').onclick = () => {
             row.remove();
             refresh();
         };
@@ -352,10 +361,6 @@ function render({ model, el }) {
     }
     addQuery('EVALUATE ROW("ping", 1)');
     button("add").onclick = () => { addQuery("").focus(); refresh(); };
-    button("format").onclick = () => {
-        if (!queries().some(query => query.trim())) return notice("Enter DAX to format.");
-        send("format", { queries: queries() });
-    };
     root.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
         source = b.dataset.mode;
         refresh();
@@ -380,7 +385,7 @@ function render({ model, el }) {
             const label = `Query ${i + 1}`;
             row.querySelector("b").textContent = label;
             row.querySelector("textarea").setAttribute("aria-label", label);
-            row.querySelector("button").hidden = rows.length === 1;
+            row.querySelector('[data-action="remove"]').hidden = rows.length === 1;
             grow(row.querySelector("textarea"));
         });
         const identity = field("identity");
@@ -674,6 +679,7 @@ function render({ model, el }) {
         $("fieldset").disabled = r.running;
         $(".lt-busy").textContent = "";
         button("reload").classList.remove("sl-spinning");
+        root.querySelectorAll(".lt-icon-btn.lt-loading").forEach(b => b.classList.remove("lt-loading"));
         const saved = restore;
         restore = null;
         if (r.error) {
@@ -705,7 +711,9 @@ function render({ model, el }) {
                 preview.appendChild(warning);
             }
         } else if (r.action === "format") {
-            editors().forEach((editor, i) => {
+            const targets = r.index == null ? editors() : [editors()[r.index]];
+            targets.forEach((editor, i) => {
+                if (!editor) return;
                 editor.value = r.queries[i];
                 editor.spans = r.tokens[i];
                 paint(editor);

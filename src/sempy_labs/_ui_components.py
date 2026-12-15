@@ -219,6 +219,17 @@ ICONS: dict[str, str] = {
         '<path d="M12 22V12"/>'
         "</svg>"
     ),
+    # The DAX Formatter (daxformatter.com) logo mark, in SQLBI brand orange so
+    # it reads on both themes. Use it for every "Format DAX" button.
+    "daxformatter": (
+        '<svg viewBox="0 2.1 35 27.3" aria-hidden="true">'
+        '<rect x="0" y="2.1" width="19.8" height="7.2" fill="#E14E37"/>'
+        '<rect x="22.1" y="2.1" width="8.1" height="7.2" fill="#E14E37"/>'
+        '<rect x="11.6" y="12.2" width="16.5" height="7.2" fill="#E14E37"/>'
+        '<rect x="30.1" y="12.2" width="4.9" height="7.2" fill="#E14E37"/>'
+        '<rect x="6.2" y="22.2" width="10.5" height="7.2" fill="#E14E37"/>'
+        "</svg>"
+    ),
     "vertipaq": (
         '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" '
         'stroke="currentColor" stroke-width="1.3" stroke-linecap="round" '
