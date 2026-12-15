@@ -5039,6 +5039,7 @@ function render({ model, el }) {
         })() : "";
         const toApprove = st.to_approve != null ? st.to_approve : ready;
         const sel = Object.keys(s.readySel).length;
+        const handSelected = `<button type="button" class="slls-p2f-btn" data-hand-ready-selected data-testid="run-hand-selected" ${sel && !running ? busyAttr() : "disabled"}>${HAND_ICON()}<span>Hand off selected\u2026</span></button>`;
         const qLeft = qOpen(qRows()).length;
         const qLeftChanges = Math.max(wlData().changes || 0, polCounts().left || 0) || qOpen(qRows()).reduce((n, r) => n + (qChanges(r) || 0), 0);
         const sources = st.approval_sources || {};
@@ -5061,7 +5062,7 @@ function render({ model, el }) {
         const runDetail = s.detailFrom === "execute" ? detailHtml() : "";
         const chooseCard = ready ? `<div data-testid="run-choose">` + card(I.check, "Choose changes to approve", `<p class="slls-p2f-hint">Tick changes (or search, then <button class="slls-p2f-link" data-ready-page data-testid="ready-pick-page">select this page</button>) and approve them: what they depend on is added.</p>` +
                 (earlier ? `<p class="p2f-reline" data-testid="reapprove-line">${I.info}<span>${esc(num(earlier))} ${earlier === 1 ? "was" : "were"} approved in an earlier session and need${earlier === 1 ? "s" : ""} approving again.</span>${earlierHere ? `<button class="slls-p2f-link" data-ready-earlier data-testid="ready-pick-earlier">Select the ${esc(num(earlierHere))} on this page</button>` : ""}</p>` : "") +
-                pager("ready", true, "Search ready changes") + `<div class="gl-objwrap p2f-plan p2f-readywrap ${runDetail ? "with-detail" : ""}"><div class="gl-objmain p2f-readylist"><div class="gl-olist p2f-rlist" role="list" aria-label="Changes ready to approve"><div class="gl-ohead p2f-rrow" aria-hidden="true"><span></span><span>From Purview</span><span></span><span>In Fabric</span><span>Change</span><span>Decided by</span><span>Outcome</span></div>${readyRows.join("") || `<div class="p2f-oempty">${K.empty("search", "No ready change matches", "Clear the search to see them all.")}</div>`}</div>${pagerFoot("ready")}</div>${runDetail}</div>`, sel ? `<button class="slls-p2f-btn primary" data-approve-selected data-testid="approve-selected" ${!running ? busyAttr() : "disabled"}>${I.check}<span>Approve ${esc(num(sel))} selected</span></button>` : `<button class="slls-p2f-btn" data-approve-selected data-testid="approve-selected" disabled title="Tick changes to approve them">Approve selected</button>`) + "</div>"
+                pager("ready", true, "Search ready changes") + `<div class="gl-objwrap p2f-plan p2f-readywrap ${runDetail ? "with-detail" : ""}"><div class="gl-objmain p2f-readylist"><div class="gl-olist p2f-rlist" role="list" aria-label="Changes ready to approve"><div class="gl-ohead p2f-rrow" aria-hidden="true"><span></span><span>From Purview</span><span></span><span>In Fabric</span><span>Change</span><span>Decided by</span><span>Outcome</span></div>${readyRows.join("") || `<div class="p2f-oempty">${K.empty("search", "No ready change matches", "Clear the search to see them all.")}</div>`}</div>${pagerFoot("ready")}</div>${runDetail}</div>`, (sel ? `<button class="slls-p2f-btn primary" data-approve-selected data-testid="approve-selected" ${!running ? busyAttr() : "disabled"}>${I.check}<span>Approve ${esc(num(sel))} selected</span></button>` : `<button class="slls-p2f-btn" data-approve-selected data-testid="approve-selected" disabled title="Tick changes to approve them">Approve selected</button>`) + handSelected) + "</div>"
             : `<button class="slls-p2f-btn" data-approve-selected data-testid="approve-selected" hidden disabled>Approve selected</button>`;
         // Run follows the admin's order of work: approve, run, manual tasks, results (UX v3).
         const hf = (model.get("tasks") || {}).handoff || {};
@@ -6474,12 +6475,20 @@ function render({ model, el }) {
             if (group.count && group.ready_digest) dispatch("approve", { source: sourceApproval.dataset.approveSource, ready_digest: group.ready_digest, count: group.count });
             return;
         }
-        if (event.target.closest("[data-approve-selected]")) {
+        const handReadySelected = event.target.closest("[data-hand-ready-selected]");
+        if (handReadySelected || event.target.closest("[data-approve-selected]")) {
             // Boxes ticked on screen count too (a tick made while Run was redrawing).
             root.querySelectorAll("[data-ready-pick]:checked").forEach((el) => { s.readySel = s.readySel || {}; if (!s.readySel[el.dataset.readyPick]) s.readySel[el.dataset.readyPick] = el.dataset.fp; });
             const fingerprints = Object.assign({}, s.readySel || {});
+            const opIds = Object.keys(fingerprints);
+            if (!opIds.length) return;
+            if (handReadySelected) {
+                const label = `${num(opIds.length)} selected change${opIds.length === 1 ? "" : "s"}`;
+                openHand({ selection: { op_ids: opIds } }, { n: opIds.length, label, title: `Hand off ${label} to run` });
+                return;
+            }
             s.readySel = {};
-            dispatch("approve", { op_ids: Object.keys(fingerprints), fingerprints, with_dependencies: true });
+            dispatch("approve", { op_ids: opIds, fingerprints, with_dependencies: true });
             return;
         }
         if (event.target.closest("[data-ready-page]")) {
@@ -8058,7 +8067,7 @@ _LIGHT_ACTIONS = frozenset(
 # Seconds an action may run before it is stopped with an error (see _watchdog.py).
 # Steps that legitimately take long (connecting, inventory, execution) have no limit.
 ACTION_TIME_LIMIT_SECONDS = 600.0
-ACTION_TIME_LIMITS = {"plan": 1800.0, "home_summary": 30.0}
+ACTION_TIME_LIMITS = {"plan": 1800.0, "home_summary": 30.0, "ask_approve": 25.0}
 UNLIMITED_ACTIONS = frozenset(
     {
         "connect",
@@ -9550,29 +9559,45 @@ class MigrationController(
         """Approve, as this person, the asked operations that are ready for them
         (only what was shown: AC-11)."""
 
-        from sempy_labs.migration._purview_to_fabric._proposals import asks
+        from sempy_labs.migration._purview_to_fabric._proposals import asked_of, asks
 
         session = self._require_session()
+        self._report_stage("Approving the ready changes in this request")
+        me = session._actor_identity()
         record = next(
             (
                 c
                 for c in asks(session.state)
                 if c["comment_id"] == str(data.get("ask_id") or "")
+                and c["ask"].get("mode") == "run"
+                and not c.get("resolved_by")
+                and asked_of(c, me)
             ),
             None,
         )
         if record is None:
-            self._status("That request no longer exists.", "error")
+            self._status("That run request is no longer assigned to you.", "error")
             return
         wanted = set((record.get("ask") or {}).get("op_ids") or [])
         rows = [r for r in self.rows if r["op_id"] in wanted and is_ready(r)]
         fingerprints = self._shown_fingerprints(rows, data.get("digest"))
-        if fingerprints is None or not rows:
-            self._publish_plan()
-            self._status(self._CHANGED_SINCE_SHOWN, "error")
+        plan = session.held_plan()
+        if fingerprints is None or not rows or plan is None:
+            self._status(
+                "The request changed since it was shown. Nothing was approved. "
+                "Reopen the migration to load the latest request and try again.",
+                "error",
+            )
             return
-        approval = session.approve(fingerprints=fingerprints)
-        self._publish_plan()
+        approval = session.approve(fingerprints=fingerprints, plan=plan)
+        self._publish_approvals()
+        if approval.get("not_approved"):
+            self._status(
+                f"Approved {len(approval['operations'])} change(s). "
+                "Some changes are no longer ready or have changed. Review them before approving again.",
+                "error",
+            )
+            return
         self._status(
             f"Approved {len(approval['operations'])} change(s) as "
             f"{approval['actor']}. Run them from here; nothing has been changed yet.",
@@ -11430,6 +11455,12 @@ class MigrationController(
                 self._status(
                     f"The migration summary did not finish within {limit:g} seconds. "
                     "Saved information is shown where available.",
+                    "error",
+                )
+            elif action == "ask_approve":
+                self._status(
+                    "Approval did not finish in time. Reopen the migration before trying again. "
+                    "No Fabric changes were run.",
                     "error",
                 )
             else:

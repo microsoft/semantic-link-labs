@@ -10,7 +10,7 @@ import pytest
 from sempy_labs.migration._purview_to_fabric import _proposals as proposals
 from sempy_labs.migration._purview_to_fabric._state import MemoryStateStore
 from tests.purview_to_fabric import fakes
-from tests.purview_to_fabric.happy_path import ren_cold_start
+from tests.purview_to_fabric.happy_path import ren_asked_to_run, ren_cold_start
 from tests.purview_to_fabric.test_ask import ADI, REN, _person
 from tests.purview_to_fabric.test_handoff import _fabric
 
@@ -98,6 +98,54 @@ def test_the_receiver_gets_run_mode_and_a_request_with_its_changes():
     (mine,) = aw.tasks["handoff"]["by_me"]
     assert not mine["open"] and mine["answer"]["action"] == "ran"
     assert mine["applied"] == len(ready) and aw.tasks["handoff"]["waiting"] == 0
+
+
+def test_receiver_approves_and_runs_only_ready_changes_without_replanning(monkeypatch):
+    ren, rw, _ = ren_asked_to_run(decide="me")
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert asked["decide_by"] == "me" and asked["decide"] > 0
+    ready = {c["op"] for c in asked["changes"] if c["status"] == "ready"}
+    assert len(ready) == asked["ready"] and 0 < len(ready) < asked["total"]
+
+    def no_rebuild(*args, **kwargs):
+        pytest.fail("Approving the reviewed request must not rebuild the plan or views")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ren.session, "plan", no_rebuild)
+        patch.setattr(ren, "_publish_plan", no_rebuild)
+        ren.handle(
+            {
+                "action": "ask_approve",
+                "ask_id": asked["id"],
+                "digest": asked["digest"],
+                "seq": 1,
+            }
+        )
+    assert rw.done["ok"] and not rw.busy
+    assert rw.tasks["handoff"]["for_me"][0]["approved"] == len(ready)
+    assert set(ren.session.execute()["applied"]) == ready
+
+
+def test_slow_receiver_approval_releases_busy_state_with_an_error(monkeypatch):
+    ren, rw, _ = ren_asked_to_run(decide="me")
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    monkeypatch.setattr(ren, "time_limits", {"ask_approve": 0.05})
+
+    def wait_for_storage(*args, **kwargs):
+        time.sleep(0.25)
+        pytest.fail("The approval should have been interrupted")
+
+    monkeypatch.setattr(ren.session, "approve", wait_for_storage)
+    ren.handle(
+        {
+            "action": "ask_approve",
+            "ask_id": asked["id"],
+            "digest": asked["digest"],
+            "seq": 1,
+        }
+    )
+    assert not rw.busy and not rw.done["ok"]
+    assert "Approval did not finish in time" in rw.status["message"]
 
 
 def test_receiver_startup_reports_a_saved_plan_read_failure_and_can_retry(monkeypatch):

@@ -835,7 +835,7 @@ def adi_leaves_decisions():
     return adi_cannot_write(decide_connection=False)
 
 
-def ren_asked_to_run(plan=True):
+def ren_asked_to_run(plan=True, *, decide=None):
     """Adi asks Ren to approve and run the Sales shortcuts; Ren opens the migration."""
 
     adi, widget, fabric = adi_cannot_write()
@@ -848,6 +848,7 @@ def ren_asked_to_run(plan=True):
             "person": "Ren (ren@contoso.com)",
             "note": "You can write to Sales; please run these.",
             "label": f"{group['count']} operations in Sales",
+            **({"decide": decide} if decide else {}),
         }
     )
     return controller(

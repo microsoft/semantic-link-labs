@@ -61,7 +61,7 @@ const ROUTES = [
   ["Run › Run", "execute, pause, cancel, waves and the pre-run check", ['[data-step="run"]', '[data-run-tab="run"]'], ["[data-execute]", "[data-pause]", "[data-cancel]", '[data-testid="run-prerun"]']],
   ["Run", "by change type", ['[data-step="run"]', '[data-run-tab="approve"]'], ['[data-testid="run-by-kind"]']],
   ["Run", "approve settled by policy: preview, Low on their own, typed confirm", ['[data-step="run"]', '[data-run-tab="approve"]', '[data-testid="approve-policy"]'], ['[data-testid="policy-approve-dialog"]', "[data-pol-approve]", "[data-pol-approve-cancel]"]],
-  ["Run", "choose changes to approve", ['[data-step="run"]', '[data-run-tab="approve"]', "[data-run-choose]"], ["[data-ready-pick]", "[data-approve-selected]"]],
+  ["Run", "choose changes to approve or hand off", ['[data-step="run"]', '[data-run-tab="approve"]', "[data-run-choose]"], ["[data-ready-pick]", "[data-approve-selected]", "[data-hand-ready-selected]"]],
   ["Run › Manual tasks", "manual tasks, to do / done / mine, open them in Plan", ['[data-step="run"]', '[data-run-tab="tasks"]'], ['[data-testid="run-guided"]', '[data-testid="run-guided-open"]', "[data-run-manual-show]"]],
   ["Run › Results", "landing readiness, created but not ready", ['[data-step="run"]', '[data-run-tab="results"]'], ["[data-readiness], [data-readiness-refresh]", '[data-testid="results-filter-not_ready"]']],
   ["Run › Organize", "assign, wave and priority", ['[data-step="run"]', '[data-run-tab="run"]', "?[data-run-organize]", "?[data-organize] summary"], ["[data-org-assign]", "[data-org-wave]", "[data-org-priority]", "[data-task-filter]"]],
