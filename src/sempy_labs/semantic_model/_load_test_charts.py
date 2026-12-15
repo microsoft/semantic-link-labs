@@ -1,4 +1,4 @@
-"""Run charts for the DAX load tester."""
+"""Chart series for the DAX load tester."""
 
 import json
 import math
@@ -107,171 +107,63 @@ def _cpu_per_second(trace_csv_path, df, duration_s):
     return centers, cpu, throttle, bucket_s
 
 
-def plot_run(
-    csv_path: Union[str, Path],
-    *,
-    title: Optional[str] = None,
-    trace_csv_path: Optional[Union[str, Path]] = None,
-):
-    """
-    Plots query duration, throughput, active users and (with a trace) engine
-    CPU-seconds per second from a load test's executions CSV.
+def _round(values) -> list:
+    return [None if v is None or math.isnan(v) else round(float(v), 2) for v in values]
 
-    Returns the matplotlib figure without displaying it.
+
+def run_series(
+    csv_path: Union[str, Path], trace_csv_path: Optional[Union[str, Path]] = None
+) -> dict:
+    """
+    Buckets a load test's executions (and, with a trace, engine CPU) into the
+    series the widget charts: client duration (mean and min–max), queries per
+    second (success and error), active users and engine CPU-seconds per second.
+
+    Buckets are aligned to the test start and sized to about 20 per run.
     """
     import pandas as pd
-    import matplotlib.pyplot as plt
 
     df = pd.read_csv(csv_path)
     if df.empty:
         raise RuntimeError(f"The executions CSV is empty: {csv_path}")
+    duration_s = max(float(df["StartTimeMs"].max()) / 1000, 1.0)
+    bucket_s = _bucket_size(duration_s)
+    count = max(1, int(math.ceil(duration_s / bucket_s)))
+    df["bucket"] = (
+        (df["StartTimeMs"] // (bucket_s * 1000)).clip(upper=count - 1).astype(int)
+    )
+    buckets = pd.RangeIndex(count)
+    ok = df[df["Outcome"] == "Success"].groupby("bucket")["DurationMs"]
+    errors = (
+        df[df["Outcome"] == "Error"]
+        .groupby("bucket")
+        .size()
+        .reindex(buckets, fill_value=0)
+    )
+    successes = ok.size().reindex(buckets, fill_value=0)
+    # The last bucket may be partial, so rates use the time it covers.
+    widths = [min(bucket_s, max(duration_s - b * bucket_s, 1e-3)) for b in buckets]
+    users = df.groupby("bucket")["ActiveUsersAtStart"].max().reindex(buckets)
 
-    t_min, t_max = df["StartTimeMs"].min(), df["StartTimeMs"].max()
-    duration_s = max((t_max - t_min) / 1000, 1)
-    n_buckets = min(
-        max(1, int(math.ceil(duration_s / _bucket_size(duration_s)))), max(1, len(df))
-    )
-    df["bucket"] = pd.cut(df["StartTimeMs"], bins=n_buckets, labels=False)
-    ok = df[df["Outcome"] == "Success"]
-    agg = (
-        ok.groupby("bucket")
-        .agg(
-            count=("DurationMs", "count"),
-            mean_ms=("DurationMs", "mean"),
-            min_ms=("DurationMs", "min"),
-            max_ms=("DurationMs", "max"),
-            t=("StartTimeMs", "mean"),
-        )
-        .reset_index()
-        .merge(
-            df[df["Outcome"] == "Error"]
-            .groupby("bucket")
-            .agg(err_count=("DurationMs", "count"))
-            .reset_index(),
-            on="bucket",
-            how="left",
-        )
-        .merge(
-            df.groupby("bucket")
-            .agg(active_users=("ActiveUsersAtStart", "max"))
-            .reset_index(),
-            on="bucket",
-            how="left",
-        )
-        .fillna(0)
-    )
-    agg["time_s"] = (agg["t"] - t_min) / 1000
-
-    cpu_x, cpu_y, throttle_y, cpu_bw = _cpu_per_second(trace_csv_path, df, duration_s)
-    have_cpu = bool(cpu_x)
-    fig, axes = plt.subplots(
-        4 if have_cpu else 3,
-        1,
-        figsize=(14, 13 if have_cpu else 10),
-        sharex=True,
-        gridspec_kw={"height_ratios": [3, 1, 1, 2] if have_cpu else [3, 1, 1]},
-    )
-    ax1, ax2, ax3 = axes[0], axes[1], axes[2]
-    ax1.fill_between(
-        agg["time_s"],
-        agg["min_ms"],
-        agg["max_ms"],
-        alpha=0.15,
-        color="steelblue",
-        label="min–max",
-    )
-    ax1.plot(
-        agg["time_s"], agg["mean_ms"], color="steelblue", linewidth=1.5, label="mean"
-    )
-    ax1.plot(
-        agg["time_s"],
-        agg["max_ms"],
-        color="coral",
-        linewidth=0.8,
-        alpha=0.7,
-        label="max",
-    )
-    ax1.set_ylabel("Duration (ms)")
-    if title:
-        ax1.set_title(title)
-
-    width = duration_s / n_buckets
-    ax2.bar(
-        agg["time_s"],
-        agg["count"] / width,
-        width=width * 0.9,
-        color="steelblue",
-        alpha=0.6,
-        label="QPS (success)",
-    )
-    if agg["err_count"].sum() > 0:
-        ax2.bar(
-            agg["time_s"],
-            agg["err_count"] / width,
-            width=width * 0.9,
-            bottom=agg["count"] / width,
-            color="red",
-            alpha=0.6,
-            label="QPS (error)",
-        )
-    ax2.set_ylabel("Queries/sec")
-
-    ax3.plot(
-        agg["time_s"],
-        agg["active_users"],
-        color="green",
-        linewidth=1.5,
-        label="Active users",
-    )
-    ax3.fill_between(agg["time_s"], 0, agg["active_users"], alpha=0.1, color="green")
-    ax3.set_ylabel("Users")
-    ax3.set_ylim(bottom=0)
-    for axis in (ax1, ax2, ax3):
-        axis.legend(loc="upper left")
-        axis.grid(True, alpha=0.3)
-
-    if have_cpu:
-        ax4 = axes[3]
-        ax4.bar(
-            cpu_x,
-            cpu_y,
-            width=cpu_bw * 0.9,
-            color="purple",
-            alpha=0.65,
-            label="Engine CPU (CPU-seconds / second)",
-        )
-        ax4.set_ylabel("CPU s/s")
-        ax4.grid(True, alpha=0.3)
-        ax4.set_ylim(bottom=0)
-        legend = (
-            f"peak={max(cpu_y):.1f}  avg={sum(cpu_y) * cpu_bw / duration_s:.1f}  "
-            f"bucket={cpu_bw:g}s"
-        )
-        handles, labels = ax4.get_legend_handles_labels()
-        if throttle_y and any(v > 0 for v in throttle_y):
-            # Throttling is queued time, not CPU, so it gets its own axis.
-            right = ax4.twinx()
-            right.plot(
-                cpu_x,
-                throttle_y,
-                color="darkorange",
-                linewidth=3.0,
-                marker="o",
-                markersize=4,
-                label="Throttle (s / s, queued)",
-            )
-            right.set_ylabel("Throttle s/s", color="darkorange")
-            right.tick_params(axis="y", labelcolor="darkorange")
-            right.set_ylim(bottom=0)
-            legend += (
-                f"\nthrottle peak={max(throttle_y):.1f}  "
-                f"total={sum(throttle_y) * cpu_bw:.0f}s"
-            )
-            extra_handles, extra_labels = right.get_legend_handles_labels()
-            handles, labels = handles + extra_handles, labels + extra_labels
-        ax4.legend(handles, labels, loc="upper left", title=legend)
-    axes[-1].set_xlabel("Time (seconds)")
-    fig.tight_layout()
-    # Detach from pyplot so the inline backend doesn't display it too.
-    plt.close(fig)
-    return fig
+    series = {
+        "bucketSeconds": bucket_s,
+        "time": [b * bucket_s for b in buckets],
+        "meanMs": _round(ok.mean().reindex(buckets)),
+        "minMs": _round(ok.min().reindex(buckets)),
+        "maxMs": _round(ok.max().reindex(buckets)),
+        "successQps": _round(s / w for s, w in zip(successes, widths)),
+        "errorQps": _round(e / w for e, w in zip(errors, widths)),
+        "activeUsers": _round(users),
+        "cpu": None,
+    }
+    centers, cpu, throttle, cpu_bucket = _cpu_per_second(trace_csv_path, df, duration_s)
+    if centers:
+        series["cpu"] = {
+            "bucketSeconds": cpu_bucket,
+            "time": [c - cpu_bucket / 2 for c in centers],
+            "cpuPerSecond": _round(cpu),
+            "throttlePerSecond": _round(throttle) if throttle else None,
+            "peak": round(max(cpu), 2),
+            "average": round(sum(cpu) * cpu_bucket / duration_s, 2),
+        }
+    return series

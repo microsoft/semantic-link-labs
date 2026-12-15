@@ -404,7 +404,7 @@ def widget(monkeypatch, tmp_path, setup):
     monkeypatch.setattr(
         lt, "LoadTest", partial(engine.LoadTest, connect=server.connect)
     )
-    monkeypatch.setattr(lt._Run, "charts", lambda self: "chart")
+    monkeypatch.setattr(lt._Run, "charts", lambda self: {"time": [0]})
     lt.load_test("Sales")
     view = display.call_args.args[0]
     setup["log_folder"] = str(tmp_path)
@@ -439,7 +439,7 @@ def test_widget_needs_no_install_and_runs_in_process(widget, setup):
     report = reply["report"]
     assert not reply["running"] and report["phase"] == "Completed"
     assert report["summary"]["successfulExecutions"] > 0
-    assert report["chart"] == "chart"
+    assert report["charts"] == {"time": [0]}
     assert all(call[2] for call in widget.server.calls)
     assert set(report["files"]) == {"test.csv", "test.log", "result.json"}
     download = widget("download", {"name": "test.csv", "offset": 0})
@@ -532,3 +532,80 @@ def test_widget_close_aborts_a_run_that_does_not_drain(widget, setup, monkeypatc
     widget.view.close()
     threads[0].join(timeout=10)
     assert not threads[0].is_alive()
+
+
+def test_format_dax_keeps_blank_queries_and_returns_tokens(widget, monkeypatch):
+    calls = []
+
+    def fake_format(expressions):
+        expressions = [expressions] if isinstance(expressions, str) else expressions
+        calls.append(list(expressions))
+        return [e.upper() for e in expressions]
+
+    monkeypatch.setattr("sempy_labs._daxformatter._format_dax", fake_format)
+    reply = widget("format", {"queries": ["evaluate {1}", "  ", "evaluate {2}"]})
+    assert reply["queries"] == ["EVALUATE {1}", "  ", "EVALUATE {2}"]
+    assert calls == [["evaluate {1}", "evaluate {2}"]]
+    assert reply["tokens"][0][0] == {"text": "EVALUATE", "kind": "keyword"}
+    assert reply["tokens"][1] == [{"text": "  ", "kind": ""}]
+
+
+def test_format_dax_names_queries_the_formatter_rejects(widget, monkeypatch):
+    def fake_format(expressions):
+        expressions = [expressions] if isinstance(expressions, str) else expressions
+        # The formatter drops expressions with syntax errors.
+        return [e.upper() for e in expressions if "(" not in e]
+
+    monkeypatch.setattr("sempy_labs._daxformatter._format_dax", fake_format)
+    reply = widget(
+        "format", {"queries": ["evaluate {1}", "evaluate ROW(", "evaluate {2}"]}
+    )
+    assert "could not format query 2" in reply["error"]
+
+
+def test_dax_is_highlighted_outside_the_action_queue(widget):
+    run = widget.view.run
+    widget.view.highlight_request = {"seq": 3, "items": {"7": "EVALUATE {1}"}}
+    assert widget.view.run == run
+    highlights = widget.view.highlights
+    assert highlights["seq"] == 3
+    assert "".join(span["text"] for span in highlights["items"]["7"]) == "EVALUATE {1}"
+
+
+def test_chart_series_share_a_time_axis_and_include_engine_cpu(tmp_path):
+    from sempy_labs.semantic_model._load_test_charts import run_series
+
+    csv_path = tmp_path / "run.csv"
+    rows = [engine.EXECUTIONS_HEADER.strip()]
+    # 12 s run -> 1 s buckets; bucket 2 has no successes.
+    for start, outcome, duration, users in [
+        (100, "Success", 40, 1),
+        (900, "Success", 60, 2),
+        (1500, "Error", 5, 2),
+        (2500, "Error", 7, 3),
+        (11500, "Success", 30, 3),
+    ]:
+        stamp = f"2026-01-01T00:00:{start // 1000:02d}.{start % 1000:03d}Z"
+        rows.append(
+            f"run,0,,0,1,1,{stamp},{stamp},{start},{duration},{outcome},1,-1,,{users}"
+        )
+    csv_path.write_text("\n".join(rows) + "\n")
+    trace_path = tmp_path / "run.trace.csv"
+    metrics = json.dumps({"totalCpuTimeMs": 500, "durationMs": 1000}).replace('"', '""')
+    trace_path.write_text(
+        engine.TRACE_HEADER
+        + f'run,2026-01-01T00:00:02.000Z,ExecutionMetrics,0,0,,,,r,a,,"{metrics}"\n'
+    )
+
+    series = run_series(csv_path, trace_path)
+    assert series["bucketSeconds"] == 1 and series["time"][:3] == [0, 1, 2]
+    assert (
+        series["meanMs"][0] == 50
+        and series["minMs"][0] == 40
+        and series["maxMs"][0] == 60
+    )
+    assert series["meanMs"][2] is None and series["errorQps"][1:3] == [1, 1]
+    assert series["successQps"][0] == 2 and series["activeUsers"][2] == 3
+    # The last bucket is half a second wide.
+    assert series["successQps"][-1] == 2
+    assert series["cpu"]["peak"] == 0.5 and series["cpu"]["throttlePerSecond"] is None

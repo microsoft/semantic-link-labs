@@ -29,7 +29,15 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
 }
-.slls-load .lt-target { grid-template-columns: 1fr 1fr auto; align-items: end; margin-top: 8px; }
+.slls-load .lt-target { align-items: end; }
+.slls-load .lt-picker { display: grid; gap: 14px; margin-top: 8px; }
+.slls-load .lt-picker p { margin-top: 3px; }
+.slls-load .lt-picker-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.slls-load.lt-picking fieldset > :not(.lt-picker) { display: none; }
+.slls-load .lt-label, .slls-load .lt-sub { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.slls-load .lt-label svg, .slls-load .lt-sub svg { width: 14px; height: 14px; flex: none; color: var(--ui-accent); }
+.slls-load .lt-sub { gap: 5px; }
+.slls-load .lt-sub > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slls-load .lt-columns { grid-template-columns: 1.15fr 1fr; }
 .slls-load .lt-row, .slls-load .lt-footer {
     display: flex;
@@ -140,6 +148,49 @@
 .slls-load .lt-users-file { margin-top: 12px; }
 .slls-load .lt-queries { max-height: 380px; overflow: auto; padding: 4px; margin: -4px; }
 .slls-load .lt-queries b { font-size: 12px; font-weight: 500; color: var(--ui-text-secondary); }
+.slls-load .lt-editor { position: relative; }
+.slls-load .lt-editor pre, .slls-load .lt-editor textarea {
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font: 13px/1.55 ui-monospace, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+    resize: none;
+}
+/* The colored copy sits behind a transparent textarea and must wrap identically. */
+.slls-load .lt-editor pre {
+    position: absolute;
+    inset: 0;
+    max-height: none;
+    overflow: hidden;
+    pointer-events: none;
+    background: var(--ui-bg);
+}
+.slls-load .lt-editor textarea {
+    position: relative;
+    display: block;
+    min-height: 96px;
+    overflow: hidden;
+    resize: none;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--ui-text);
+    border-color: var(--ui-border-strong);
+}
+.slls-load .lt-editor textarea::placeholder { color: var(--ui-text-tertiary); }
+.slls-load .lt-editor textarea::selection { background: var(--ui-accent-soft); }
+.slls-load .lt-tk-keyword { color: var(--ui-syntax-keyword); }
+.slls-load .lt-tk-function { color: var(--ui-syntax-function); }
+.slls-load .lt-tk-variable { color: var(--ui-syntax-variable); }
+.slls-load .lt-tk-number { color: var(--ui-syntax-number); }
+.slls-load .lt-tk-virtual_column { color: var(--ui-syntax-virtual-column); }
+.slls-load .lt-tk-string { color: var(--ui-syntax-string); }
+.slls-load .lt-tk-comment { color: var(--ui-syntax-comment); font-style: italic; }
+.slls-load .lt-tk-operator { color: var(--ui-syntax-operator); }
+.slls-load .lt-tk-punctuation { color: var(--ui-syntax-punctuation); }
 .slls-load .lt-drop { padding: 18px; border: 1px dashed var(--ui-border-strong); border-radius: 8px; }
 .slls-load .lt-ramp {
     height: 38px;
@@ -171,12 +222,12 @@
 .slls-load .lt-trends div { display: flex; align-items: end; gap: 1px; height: 45px; margin-top: 6px; }
 .slls-load .lt-trends i { flex: 1; min-height: 1px; background: var(--ui-accent); border-radius: 2px; }
 .slls-load .lt-files { display: flex; flex-wrap: wrap; gap: 10px; overflow-wrap: anywhere; }
-.slls-load .lt-results img { display: block; width: 100%; margin-top: 14px; }
+.slls-load .lt-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 .slls-load .lt-results .lt-btn { margin-top: 12px; }
 @container (max-width: 670px) {
-    .slls-load .lt-columns { grid-template-columns: 1fr; }
-    .slls-load .lt-target { grid-template-columns: 1fr auto; }
-    .slls-load [data-picker=workspace], .slls-load .lt-footer label { grid-column: 1 / -1; flex-basis: 100%; }
+    .slls-load .lt-columns, .slls-load .lt-charts { grid-template-columns: 1fr; }
+    .slls-load .lt-target { grid-template-columns: 1fr; }
+    .slls-load .lt-footer label { flex-basis: 100%; }
     .slls-load .lt-summary { text-align: left; }
     .slls-load .lt-footer button { flex: auto; }
 }

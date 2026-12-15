@@ -197,6 +197,28 @@ ICONS: dict[str, str] = {
         '<path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>'
         "</svg>"
     ),
+    # A Fabric workspace (a grid of items).
+    "workspace": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<rect width="7" height="7" x="3" y="3" rx="1.5"/>'
+        '<rect width="7" height="7" x="14" y="3" rx="1.5"/>'
+        '<rect width="7" height="7" x="3" y="14" rx="1.5"/>'
+        '<rect width="7" height="7" x="14" y="14" rx="1.5"/>'
+        "</svg>"
+    ),
+    # A semantic model (dataset).
+    "semantic_model": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true">'
+        '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8'
+        'a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>'
+        '<path d="m3.3 7 8.7 5 8.7-5"/>'
+        '<path d="M12 22V12"/>'
+        "</svg>"
+    ),
     "vertipaq": (
         '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" '
         'stroke="currentColor" stroke-width="1.3" stroke-linecap="round" '
@@ -1440,6 +1462,11 @@ LIGHT_THEME_VARS: str = """\
 --ui-danger-text: #b91c1c;
 --ui-warning-bg: #fef3c7;
 --ui-warning-text: #92400e;
+--ui-chart-1: #0071e3;
+--ui-chart-2: #28a745;
+--ui-chart-3: #af52de;
+--ui-chart-4: #ff9500;
+--ui-chart-5: #ff2d55;
 --ui-shadow-sm: 0 1px 3px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.06);
 --ui-shadow-md: 0 4px 14px rgba(0,0,0,0.08), 0 2px 6px rgba(0,0,0,0.04);
 --ui-shadow-lg: 0 12px 40px rgba(0,0,0,0.12), 0 4px 12px rgba(0,0,0,0.06);
@@ -1469,6 +1496,11 @@ DARK_THEME_VARS: str = """\
 --ui-danger-text: #fca5a5;
 --ui-warning-bg: rgba(250, 204, 21, 0.22);
 --ui-warning-text: #fde047;
+--ui-chart-1: #0A84FF;
+--ui-chart-2: #30D158;
+--ui-chart-3: #BF5AF2;
+--ui-chart-4: #FF9F0A;
+--ui-chart-5: #FF375F;
 --ui-shadow-sm: 0 1px 3px rgba(0,0,0,0.3), 0 1px 2px rgba(0,0,0,0.4);
 --ui-shadow-md: 0 4px 14px rgba(0,0,0,0.4), 0 2px 6px rgba(0,0,0,0.3);
 --ui-shadow-lg: 0 12px 40px rgba(0,0,0,0.5), 0 4px 12px rgba(0,0,0,0.3);
@@ -1745,6 +1777,222 @@ function createSearchSelect(config) {
 SEARCH_SELECT_JS = SEARCH_SELECT_JS.replace(
     "__SLLS_SS_CARET__", ICONS["chevron_down"]
 ).replace("__SLLS_SS_SEARCH__", ICONS["search"])
+
+
+# ---------------------------------------------------------------------------
+# Time-series chart
+# ---------------------------------------------------------------------------
+# A native SVG chart for bucketed time series (lines, areas, min-max bands and
+# stacked bars) with a legend and a hover tooltip. Every color comes from the
+# ``--ui-*`` tokens (series use ``accent``, ``danger`` or ``chart-1`` …
+# ``chart-5``), so charts follow the light/dark theme without re-rendering.
+# Inject CHART_CSS into the widget stylesheet and CHART_JS into its ESM module,
+# then call ``sllsTimeChart(container, spec)`` where ``spec`` is::
+#
+#     { title, subtitle, x: [bucket start seconds], bucket: seconds,
+#       format: (v) => string, height,
+#       series: [{ name, type: "line" | "area" | "band" | "bar",
+#                  values | low + high, color, stack, dashed }] }
+CHART_CSS: str = """
+.slls-chart {
+    position: relative; padding: 12px 14px 8px; border: 1px solid var(--ui-border);
+    border-radius: 12px; background: var(--ui-bg); color: var(--ui-text);
+}
+.slls-chart-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.slls-chart-title { font-size: 13px; font-weight: 600; }
+.slls-chart-sub { font-size: 12px; color: var(--ui-text-secondary); font-variant-numeric: tabular-nums; }
+.slls-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 11.5px; color: var(--ui-text-secondary); }
+.slls-chart-key { display: inline-flex; align-items: center; gap: 5px; }
+.slls-chart-key i { width: 10px; height: 10px; border-radius: 3px; }
+.slls-chart-plot { position: relative; margin-top: 6px; }
+.slls-chart svg { display: block; width: 100%; overflow: visible; }
+.slls-chart-grid { stroke: var(--ui-border); stroke-width: 1; shape-rendering: crispEdges; }
+.slls-chart-baseline { stroke: var(--ui-border-strong); stroke-width: 1; shape-rendering: crispEdges; }
+.slls-chart-axis { fill: var(--ui-text-tertiary); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.slls-chart-cursor { fill: var(--ui-accent-soft); }
+.slls-chart-tip {
+    position: absolute; top: 0; z-index: 5; min-width: 120px; padding: 7px 10px;
+    border: 1px solid var(--ui-border-strong); border-radius: 8px; background: var(--ui-bg);
+    box-shadow: var(--ui-shadow-md); color: var(--ui-text); font-size: 12px;
+    pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.slls-chart-tip b { display: block; margin-bottom: 3px; font-weight: 600; }
+.slls-chart-tip div { display: flex; align-items: center; gap: 6px; }
+.slls-chart-tip i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.slls-chart-tip span { flex: 1; color: var(--ui-text-secondary); }
+"""
+
+CHART_JS: str = r"""
+function sllsTimeChart(target, spec) {
+    const NS = "http://www.w3.org/2000/svg";
+    const color = (c) => `var(--ui-${c || "accent"})`;
+    const format = spec.format || ((v) => (Math.round(v * 10) / 10).toLocaleString());
+    const x = spec.x || [], bucket = spec.bucket || 1, series = spec.series || [];
+    const wrap = document.createElement("div");
+    wrap.className = "slls-chart";
+    const head = document.createElement("div");
+    head.className = "slls-chart-head";
+    const title = document.createElement("div");
+    title.className = "slls-chart-title";
+    title.textContent = spec.title || "";
+    const sub = document.createElement("div");
+    sub.className = "slls-chart-sub";
+    sub.textContent = spec.subtitle || "";
+    head.append(title, sub);
+    const legend = document.createElement("div");
+    legend.className = "slls-chart-legend";
+    for (const s of series) {
+        const key = document.createElement("span");
+        key.className = "slls-chart-key";
+        const swatch = document.createElement("i");
+        swatch.style.background = color(s.color);
+        if (s.type === "band") swatch.style.opacity = "0.35";
+        key.append(swatch, document.createTextNode(s.name));
+        legend.appendChild(key);
+    }
+    const plot = document.createElement("div");
+    plot.className = "slls-chart-plot";
+    const tip = document.createElement("div");
+    tip.className = "slls-chart-tip";
+    tip.hidden = true;
+    wrap.append(head, legend, plot);
+    target.appendChild(wrap);
+
+    const valid = (v) => v !== null && v !== undefined && !Number.isNaN(v);
+    const stacks = {};
+    for (const s of series) {
+        if (s.type !== "bar") continue;
+        const key = s.stack || s.name;
+        stacks[key] = stacks[key] || x.map(() => 0);
+        s._base = stacks[key].slice();
+        (s.values || []).forEach((v, i) => { if (valid(v)) stacks[key][i] += v; });
+    }
+    let top = 0;
+    for (const s of series) {
+        const values = s.type === "band" ? s.high : s.type === "bar" ? s.values.map((v, i) => (v || 0) + s._base[i]) : s.values;
+        for (const v of values || []) if (valid(v)) top = Math.max(top, v);
+    }
+    function niceStep(range, count) {
+        const raw = range / count, power = Math.pow(10, Math.floor(Math.log10(raw)));
+        const scaled = raw / power;
+        return power * (scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 2.5 ? 2.5 : scaled <= 5 ? 5 : 10);
+    }
+    const yStep = top > 0 ? niceStep(top, 4) : 1;
+    const yMax = Math.max(yStep, Math.ceil(top / yStep) * yStep);
+    const xMax = x.length ? x[x.length - 1] + bucket : bucket;
+    const xLabel = (t) => t >= 120 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}` : `${Math.round(t)}s`;
+
+    function el(name, attrs, parent) {
+        const node = document.createElementNS(NS, name);
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+        if (parent) parent.appendChild(node);
+        return node;
+    }
+    function draw() {
+        plot.replaceChildren();
+        const width = Math.max(240, plot.clientWidth || 640), height = spec.height || 170;
+        const m = { left: 44, right: 10, top: 8, bottom: 22 };
+        const w = width - m.left - m.right, h = height - m.top - m.bottom;
+        const sx = (t) => m.left + (t / xMax) * w, sy = (v) => m.top + h - (v / yMax) * h;
+        const svg = el("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": spec.title || "Chart" }, plot);
+        for (let v = 0; v <= yMax + yStep / 2; v += yStep) {
+            el("line", { x1: m.left, x2: m.left + w, y1: sy(v), y2: sy(v), class: v === 0 ? "slls-chart-baseline" : "slls-chart-grid" }, svg);
+            el("text", { x: m.left - 6, y: sy(v) + 3.5, "text-anchor": "end", class: "slls-chart-axis" }, svg).textContent = format(v);
+        }
+        const xStep = niceStep(xMax, Math.max(2, Math.floor(w / 90)));
+        for (let t = 0; t <= xMax + 1e-9; t += xStep) {
+            el("text", { x: sx(t), y: m.top + h + 15, "text-anchor": t === 0 ? "start" : "middle", class: "slls-chart-axis" }, svg).textContent = xLabel(t);
+        }
+        const cursor = el("rect", { y: m.top, height: h, width: Math.max(1, (bucket / xMax) * w), class: "slls-chart-cursor", visibility: "hidden" }, svg);
+        const center = (i) => sx(x[i] + bucket / 2);
+        function path(values) {
+            let d = "", open = false;
+            values.forEach((v, i) => {
+                if (!valid(v)) { open = false; return; }
+                d += `${open ? "L" : "M"}${center(i).toFixed(1)},${sy(v).toFixed(1)}`;
+                open = true;
+            });
+            return d;
+        }
+        function region(low, high) {
+            let d = "";
+            let run = [];
+            const flush = () => {
+                if (!run.length) return;
+                d += "M" + run.map((i) => `${center(i).toFixed(1)},${sy(high[i]).toFixed(1)}`).join("L");
+                d += "L" + run.slice().reverse().map((i) => `${center(i).toFixed(1)},${sy(low ? low[i] : 0).toFixed(1)}`).join("L") + "Z";
+                run = [];
+            };
+            high.forEach((v, i) => (valid(v) && (!low || valid(low[i])) ? run.push(i) : flush()));
+            flush();
+            return d;
+        }
+        const barWidth = Math.max(1, (bucket / xMax) * w * 0.78);
+        for (const s of series) {
+            const stroke = color(s.color);
+            if (s.type === "band") {
+                el("path", { d: region(s.low, s.high), fill: stroke, "fill-opacity": 0.16, stroke: "none" }, svg);
+            } else if (s.type === "bar") {
+                s.values.forEach((v, i) => {
+                    if (!valid(v) || v <= 0) return;
+                    const y0 = sy(s._base[i]), y1 = sy(s._base[i] + v);
+                    el("rect", { x: center(i) - barWidth / 2, y: y1, width: barWidth, height: Math.max(0.5, y0 - y1), rx: Math.min(3, barWidth / 4), fill: stroke, "fill-opacity": 0.85 }, svg);
+                });
+            } else {
+                if (s.type === "area") el("path", { d: region(null, s.values), fill: stroke, "fill-opacity": 0.12, stroke: "none" }, svg);
+                const attrs = { d: path(s.values), fill: "none", stroke, "stroke-width": s.width || 2, "stroke-linejoin": "round", "stroke-linecap": "round" };
+                if (s.dashed) attrs["stroke-dasharray"] = "4 3";
+                el("path", attrs, svg);
+                // Single points would otherwise be invisible.
+                s.values.forEach((v, i) => {
+                    const prev = s.values[i - 1], next = s.values[i + 1];
+                    if (valid(v) && !valid(prev) && !valid(next)) el("circle", { cx: center(i), cy: sy(v), r: 2.5, fill: stroke }, svg);
+                });
+            }
+        }
+        plot.appendChild(tip);
+        svg.addEventListener("pointermove", (event) => {
+            const box = svg.getBoundingClientRect();
+            const px = ((event.clientX - box.left) / (box.width || width)) * width;
+            const i = x.findIndex((t) => px >= sx(t) && px < sx(t + bucket));
+            if (i < 0) { cursor.setAttribute("visibility", "hidden"); tip.hidden = true; return; }
+            cursor.setAttribute("x", sx(x[i]));
+            cursor.setAttribute("visibility", "visible");
+            tip.replaceChildren();
+            const heading = document.createElement("b");
+            heading.textContent = `${xLabel(x[i])} – ${xLabel(x[i] + bucket)}`;
+            tip.appendChild(heading);
+            for (const s of series) {
+                const row = document.createElement("div");
+                const swatch = document.createElement("i");
+                swatch.style.background = color(s.color);
+                const label = document.createElement("span");
+                label.textContent = s.name;
+                const value = document.createElement("strong");
+                const v = s.type === "band" ? s.high[i] : s.values[i];
+                value.textContent = !valid(v) ? "—" : s.type === "band" ? `${format(s.low[i])} – ${format(v)}` : format(v);
+                row.append(swatch, label, value);
+                tip.appendChild(row);
+            }
+            tip.hidden = false;
+            const left = (center(i) / width) * (box.width || width);
+            tip.style.left = `${Math.min(Math.max(0, left + 12), (box.width || width) - tip.offsetWidth)}px`;
+        });
+        svg.addEventListener("pointerleave", () => { cursor.setAttribute("visibility", "hidden"); tip.hidden = true; });
+    }
+    draw();
+    let lastWidth = plot.clientWidth;
+    if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(() => {
+            if (plot.clientWidth && plot.clientWidth !== lastWidth) {
+                lastWidth = plot.clientWidth;
+                draw();
+            }
+        }).observe(plot);
+    }
+    return wrap;
+}
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -2256,6 +2504,7 @@ def render_header_html(
     picker_btn_id: Optional[str] = None,
     title_icon: Optional[str] = None,
     extra_buttons: Optional[List[Dict[str, str]]] = None,
+    picker_label: str = "Change table / workspace",
 ) -> str:
     """Render the standard widget header as HTML.
 
@@ -2292,6 +2541,8 @@ def render_header_html(
         optional ``cls`` appended to the button's classes and an optional
         ``base`` class (defaults to ``"sl-theme-btn"``; use
         ``"sl-change-btn"`` for a change model/workspace control).
+    picker_label : str, default="Change table / workspace"
+        Tooltip and accessible label of the ``picker_btn_id`` button.
 
     Returns
     -------
@@ -2308,9 +2559,10 @@ def render_header_html(
     parts.append(f'<div class="sl-title">{_escape_html(title)}</div>')
 
     if picker_btn_id:
+        label = _escape_html(picker_label)
         parts.append(
             f'<button type="button" class="sl-change-btn" id="{picker_btn_id}" '
-            f'title="Change table / workspace" aria-label="Change table / workspace">{ICONS["swap"]}</button>'
+            f'title="{label}" aria-label="{label}">{ICONS["swap"]}</button>'
         )
 
     parts.append("</div>")  # title row

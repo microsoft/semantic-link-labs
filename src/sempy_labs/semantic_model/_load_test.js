@@ -29,11 +29,24 @@ function render({ model, el }) {
         </section>
         <form>
             <fieldset>
-                <div class="lt-target">
-                    <div class="lt-field" data-picker="workspace">Workspace</div>
-                    <div class="lt-field" data-picker="dataset">Semantic model</div>
-                    <button type="button" class="sl-reload-btn" title="Refresh lists" aria-label="Refresh lists" data-btn="reload">${icons.refresh}</button>
-                </div>
+                <section class="lt-card lt-picker" hidden>
+                    <div class="lt-row">
+                        <div>
+                            <strong>${icons.semantic_model}Connect to a semantic model</strong>
+                            <p>Select the workspace and semantic model to load test.</p>
+                        </div>
+                        <button type="button" class="sl-reload-btn" title="Reload workspaces and semantic models"
+                            aria-label="Reload workspaces and semantic models" data-btn="reload">${icons.refresh}</button>
+                    </div>
+                    <div class="lt-target">
+                        <div class="lt-field" data-picker="workspace"><span class="lt-label">${icons.workspace}Workspace</span></div>
+                        <div class="lt-field" data-picker="dataset"><span class="lt-label">${icons.semantic_model}Semantic model</span></div>
+                    </div>
+                    <div class="lt-picker-actions">
+                        <button class="lt-btn" data-btn="cancel_pick">Cancel</button>
+                        <button class="lt-btn lt-primary" data-btn="pick">Select</button>
+                    </div>
+                </section>
                 <div class="lt-columns">
                     <div class="lt-card">
                         <div class="lt-row"><strong>${icons.code}Workload</strong>
@@ -47,7 +60,10 @@ function render({ model, el }) {
                         </div>
                         <div data-source="dax">
                             <div class="lt-queries"></div>
-                            <button class="lt-link" data-btn="add">${icons.plus}Add query</button>
+                            <div class="lt-row">
+                                <button class="lt-link" data-btn="add">${icons.plus}Add query</button>
+                                <button class="lt-link" data-btn="format" title="Format the DAX queries with DAX Formatter">${icons.wand}Format DAX</button>
+                            </div>
                         </div>
                         <div data-source="upload" hidden>
                             <label class="lt-drop">${icons.upload}Choose a JSON or JSONL file
@@ -149,9 +165,8 @@ function render({ model, el }) {
         __CREDIT__`;
     root.querySelectorAll("button").forEach(b => b.type = "button");
     const form = $("form");
-    const theme = $("#load-theme"), full = $("#load-full");
-    theme.removeAttribute("id");
-    full.removeAttribute("id");
+    const theme = $("#load-theme"), full = $("#load-full"), change = $("#load-picker");
+    for (const control of [theme, full, change]) control.removeAttribute("id");
     function applyTheme() {
         const dark = model.get("dark_mode");
         root.classList.toggle("dark", dark);
@@ -192,7 +207,9 @@ function render({ model, el }) {
     function populate(p, rows, id) {
         p.setOptions(options(rows), id || (rows.length === 1 ? rows[0].id : ""));
     }
+    let models = [];
     function lists(info, selection) {
+        models = info.models;
         populate(pickers.workspace, info.workspaces, selection.workspace);
         populate(pickers.destination, info.workspaces, selection.destination || initial.workspace);
         populate(pickers.dataset, info.models, selection.dataset);
@@ -209,28 +226,136 @@ function render({ model, el }) {
         send("lakehouses", { destination: pickers.destination.value });
     }
     button("reload").onclick = reload;
+    // The model under test. The picker edits a pending choice until Select.
+    let chosen = null;
+    const selection = () => ({
+        workspace: pickers.workspace.value, dataset: pickers.dataset.value,
+        destination: pickers.destination.value, lakehouse_id: pickers.lakehouse.value
+    });
+    function subtitle() {
+        const sub = $(".sl-subtitle");
+        sub.title = "";
+        change.hidden = !chosen;
+        if (!chosen) {
+            sub.textContent = "No semantic model selected";
+            return;
+        }
+        sub.innerHTML = `<span class="lt-sub" title="Semantic model">${icons.semantic_model}<b></b></span>`
+            + `<span class="sl-sep">·</span><span class="lt-sub" title="Workspace">${icons.workspace}<span></span></span>`;
+        sub.querySelector("b").textContent = chosen.datasetName;
+        sub.querySelector(".lt-sub:last-child span").textContent = chosen.workspaceName;
+    }
+    function picking(open) {
+        root.classList.toggle("lt-picking", open);
+        $(".lt-picker").hidden = !open;
+        button("cancel_pick").hidden = !chosen;
+        if (open) notice();
+    }
+    function choose() {
+        chosen = {
+            workspace: pickers.workspace.value, dataset: pickers.dataset.value,
+            workspaceName: pickers.workspace.label, datasetName: pickers.dataset.label
+        };
+        picking(false);
+        refresh();
+    }
+    change.onclick = () => picking(true);
+    button("pick").onclick = () => pickers.dataset.value ? choose() : notice("Select a semantic model.");
+    button("cancel_pick").onclick = () => {
+        picking(false);
+        if (pickers.workspace.value === chosen.workspace) {
+            pickers.dataset.setOptions(options(models), chosen.dataset);
+            refresh();
+        } else {
+            restore = { ...selection(), workspace: chosen.workspace, dataset: chosen.dataset };
+            send("list", { workspace: chosen.workspace, destination: "" });
+        }
+    };
+    if (initial.dataset && pickers.dataset.value === initial.dataset) choose();
+    else picking(true);
     function notice(message = "") {
         $(".lt-notice").hidden = !message;
         $(".lt-notice").textContent = message;
         if (message) $(".lt-notice").scrollIntoView({ block: "nearest" });
     }
     function queries() {
-        return Array.from(root.querySelectorAll(".lt-queries textarea"), t => t.value);
+        return editors().map(editor => editor.value);
     }
+    const escapeHtml = text => text.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    // Spans may lag behind typing; color the prefix they still describe.
+    function colorize(text, spans = []) {
+        let html = "", at = 0;
+        for (const span of spans || []) {
+            if (text.substr(at, span.text.length) !== span.text) break;
+            const part = escapeHtml(span.text);
+            html += span.kind ? `<span class="lt-tk-${span.kind}">${part}</span>` : part;
+            at += span.text.length;
+        }
+        return html + escapeHtml(text.slice(at));
+    }
+    function grow(editor) {
+        if (!editor.offsetParent) return;
+        editor.style.height = "auto";
+        editor.style.height = `${editor.scrollHeight + 2}px`;
+    }
+    function paint(editor) {
+        editor.overlay.innerHTML = colorize(editor.value, editor.spans) + "\n";
+        grow(editor);
+    }
+    let editorKey = 0, highlightSeq = 0, highlightTimer;
+    const stale = new Set();
+    function highlight(editor) {
+        stale.add(editor);
+        clearTimeout(highlightTimer);
+        highlightTimer = setTimeout(() => {
+            const items = {};
+            for (const e of stale) if (e.isConnected) items[e.dataset.key] = e.value;
+            stale.clear();
+            model.set("highlight_request", { seq: ++highlightSeq, items });
+            model.save_changes();
+        }, 150);
+    }
+    function receiveHighlights() {
+        const items = model.get("highlights")?.items || {};
+        for (const editor of editors()) {
+            if (!(editor.dataset.key in items)) continue;
+            editor.spans = items[editor.dataset.key];
+            paint(editor);
+        }
+    }
+    model.on("change:highlights", receiveHighlights);
+    function editors() {
+        return Array.from(root.querySelectorAll(".lt-queries textarea"));
+    }
+    // Each DAX editor is a transparent textarea over a colored copy of its text.
     function addQuery(text) {
         const row = document.createElement("div");
         row.innerHTML = `<div class="lt-row"><b></b><button type="button" class="lt-link" title="Remove query">${icons.trash}</button></div>
-            <textarea rows="5" spellcheck="false" placeholder="EVALUATE …"></textarea>`;
-        row.querySelector("textarea").value = text;
+            <div class="lt-editor"><pre aria-hidden="true"></pre><textarea rows="5" spellcheck="false" placeholder="EVALUATE …"></textarea></div>`;
+        const editor = row.querySelector("textarea");
+        editor.overlay = row.querySelector("pre");
+        editor.dataset.key = String(++editorKey);
+        editor.value = text;
+        editor.oninput = () => {
+            paint(editor);
+            highlight(editor);
+        };
+        editor.onscroll = () => { editor.overlay.scrollTop = editor.scrollTop; };
         row.querySelector("button").onclick = () => {
             row.remove();
             refresh();
         };
         $(".lt-queries").appendChild(row);
-        return row.querySelector("textarea");
+        paint(editor);
+        if (text) highlight(editor);
+        return editor;
     }
     addQuery('EVALUATE ROW("ping", 1)');
     button("add").onclick = () => { addQuery("").focus(); refresh(); };
+    button("format").onclick = () => {
+        if (!queries().some(query => query.trim())) return notice("Enter DAX to format.");
+        send("format", { queries: queries() });
+    };
     root.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
         source = b.dataset.mode;
         refresh();
@@ -245,7 +370,8 @@ function render({ model, el }) {
     function refresh() {
         $(".lt-preview").hidden = true;
         $(".lt-probe").replaceChildren();
-        $(".sl-subtitle").textContent = [pickers.dataset.label, pickers.workspace.label].filter(Boolean).join(" · ");
+        subtitle();
+        button("pick").disabled = !pickers.dataset.value;
         root.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === source)));
         root.querySelectorAll("[data-source]").forEach(p => p.hidden = p.dataset.source !== source);
         $(".lt-file").textContent = upload.filename || "";
@@ -255,6 +381,7 @@ function render({ model, el }) {
             row.querySelector("b").textContent = label;
             row.querySelector("textarea").setAttribute("aria-label", label);
             row.querySelector("button").hidden = rows.length === 1;
+            grow(row.querySelector("textarea"));
         });
         const identity = field("identity");
         $(".lt-identity").textContent = identity.selectedOptions[0].textContent;
@@ -285,7 +412,9 @@ function render({ model, el }) {
             if (input.type !== "file") data[input.name] = input.type === "checkbox" ? input.checked :
                 input.type === "number" ? input.valueAsNumber : input.value.trim();
         }
-        for (const key of ["workspace", "dataset", "destination"]) data[key] = pickers[key].value;
+        data.workspace = chosen?.workspace || "";
+        data.dataset = chosen?.dataset || "";
+        data.destination = pickers.destination.value;
         data.lakehouse_id = pickers.lakehouse.value;
         data.lakehouse = pickers.lakehouse.label;
         data.schema = data.schema_mode === "auto" ? null : data.schema_mode === "flat" ? "" : data.schema_name;
@@ -342,7 +471,10 @@ function render({ model, el }) {
     }
     function request(action) {
         const data = config();
-        if (action !== "preview" && (!data.dataset || !data.workspace)) return notice("Select a workspace and semantic model.");
+        if (action !== "preview" && !chosen) {
+            picking(true);
+            return notice("Select a workspace and semantic model.");
+        }
         if (action === "start" && data.save && (!data.lakehouse || !data.destination)) return notice("Choose a destination workspace and lakehouse.");
         if (action === "start" && data.save && data.schema_mode === "custom" && !data.schema) return notice("Enter a schema name.");
         if (action !== "probe" && source === "upload" && !data.content) return notice("Choose a query file to upload.");
@@ -359,6 +491,7 @@ function render({ model, el }) {
     button("edit").onclick = () => {
         $(".lt-monitor").hidden = true;
         form.hidden = false;
+        change.disabled = false;
         notice();
     };
     button("stop").onclick = () => {
@@ -374,20 +507,22 @@ function render({ model, el }) {
         button("reload").classList.toggle("sl-spinning", action === "list");
         $(".lt-busy").textContent = ({
             start: "Preparing the workload and checking the first identity…",
-            probe: "Checking identity…", preview: "Reading queries…", list: "Loading models…",
+            probe: "Checking identity…", preview: "Reading queries…", list: "Loading models…", format: "Formatting DAX…",
             lakehouses: "Loading lakehouses…", stop: "Stopping…", download: "Downloading…"
         })[action] || "";
         model.set("pending_action", { action, data });
         model.set("run", model.get("run") + 1);
         model.save_changes();
     }
-    function block(parent, title, data, open = false) {
+    function block(parent, title, data, open = false, spans = null) {
         const details = document.createElement("details");
         details.open = open;
         const label = document.createElement("summary");
         label.textContent = title;
         const content = document.createElement("pre");
-        content.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+        const text = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+        if (spans) content.innerHTML = colorize(text, spans);
+        else content.textContent = text;
         details.append(label, content);
         parent.appendChild(details);
     }
@@ -452,6 +587,49 @@ function render({ model, el }) {
             $(".lt-metrics").appendChild(tile);
         }
     }
+    const compact = v => Math.abs(v) >= 10000 ? `${Math.round(v / 1000)}k` : Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k`
+        : (Math.round(v * 10) / 10).toLocaleString();
+    const highest = values => Math.max(0, ...(values || []).filter(v => v != null));
+    function charts(parent, data, summary) {
+        const grid = document.createElement("div");
+        grid.className = "lt-charts";
+        parent.appendChild(grid);
+        const axis = { x: data.time, bucket: data.bucketSeconds, format: compact };
+        sllsTimeChart(grid, {
+            ...axis, title: "Query duration (ms)",
+            subtitle: summary?.duration ? `mean ${compact(summary.duration.mean)} · p95 ${compact(summary.duration.p95)}` : "",
+            series: [
+                { name: "Min – max", type: "band", low: data.minMs, high: data.maxMs, color: "accent" },
+                { name: "Mean", type: "line", values: data.meanMs, color: "accent" },
+                { name: "Max", type: "line", values: data.maxMs, color: "chart-4", width: 1.25, dashed: true },
+            ],
+        });
+        const failed = data.errorQps.some(v => v > 0);
+        sllsTimeChart(grid, {
+            ...axis, title: "Queries per second",
+            subtitle: summary ? `${compact(summary.qps)} average` : "",
+            series: [
+                { name: "Successful", type: "bar", values: data.successQps, color: "accent", stack: "qps" },
+                ...(failed ? [{ name: "Failed", type: "bar", values: data.errorQps, color: "danger", stack: "qps" }] : []),
+            ],
+        });
+        sllsTimeChart(grid, {
+            ...axis, title: "Active users", subtitle: `peak ${compact(highest(data.activeUsers))}`,
+            series: [{ name: "Active users", type: "area", values: data.activeUsers, color: "chart-2" }],
+        });
+        if (data.cpu) {
+            const throttle = data.cpu.throttlePerSecond;
+            sllsTimeChart(grid, {
+                x: data.cpu.time, bucket: data.cpu.bucketSeconds, format: compact,
+                title: "Engine CPU (CPU-seconds per second)",
+                subtitle: `peak ${compact(data.cpu.peak)} · average ${compact(data.cpu.average)}`,
+                series: [
+                    { name: "Engine CPU", type: "bar", values: data.cpu.cpuPerSecond, color: "chart-3" },
+                    ...(throttle ? [{ name: "Capacity throttling (queued s/s)", type: "line", values: throttle, color: "chart-4" }] : []),
+                ],
+            });
+        }
+    }
     let chunks = [];
     function report(info) {
         const results = $(".lt-results");
@@ -476,12 +654,7 @@ function render({ model, el }) {
         }
         results.appendChild(files);
         if (info.delta) block(results, `Saved ${info.delta.executions_written} executions to Delta`, info.delta);
-        if (info.chart) {
-            const image = document.createElement("img");
-            image.src = `data:image/png;base64,${info.chart}`;
-            image.alt = "Query duration, throughput, active users and available engine CPU and throttling data";
-            results.appendChild(image);
-        }
+        if (info.charts) charts(results, info.charts, info.summary);
         if (info.summary) {
             const { sampleErrors, perUser, timeline, ...stats } = info.summary;
             if (sampleErrors?.length) block(results, "Sample errors", sampleErrors, true);
@@ -515,7 +688,8 @@ function render({ model, el }) {
                 button("edit").disabled = false;
             }
         } else if (r.action === "list") {
-            lists(r, saved || config());
+            lists(r, saved || selection());
+            if (saved?.dataset) pickers.dataset.value === saved.dataset ? choose() : picking(true);
             refresh();
         } else if (r.action === "lakehouses") {
             populate(pickers.lakehouse, r.lakehouses);
@@ -524,7 +698,18 @@ function render({ model, el }) {
             const preview = $(".lt-preview");
             preview.hidden = false;
             preview.replaceChildren();
-            block(preview, `${r.count} queries · ${r.visuals} visual bindings · ${r.source}`, [r.warning, r.sample].filter(Boolean).join("\n"), true);
+            block(preview, `${r.count} queries · ${r.visuals} visual bindings · ${r.source}`, r.sample, true, r.tokens);
+            if (r.warning) {
+                const warning = document.createElement("p");
+                warning.textContent = r.warning;
+                preview.appendChild(warning);
+            }
+        } else if (r.action === "format") {
+            editors().forEach((editor, i) => {
+                editor.value = r.queries[i];
+                editor.spans = r.tokens[i];
+                paint(editor);
+            });
         } else if (r.action === "probe") probe($(".lt-probe"), r.probe);
         else if (r.action === "start") {
             stopping = false;
@@ -532,6 +717,7 @@ function render({ model, el }) {
             peak = 0;
             $(".lt-trends").replaceChildren();
             form.hidden = true;
+            change.disabled = true;
             $(".lt-monitor").hidden = false;
             $(".lt-results").replaceChildren();
             $(".lt-info").textContent = `${r.queries} queries · ${r.visuals} visual bindings · ${r.identities} identities · ${r.source}. Keep this output open until the test finishes. ${r.warning}`;
@@ -560,12 +746,14 @@ function render({ model, el }) {
     refresh();
     if (model.get("reply")?.running) {
         form.hidden = true;
+        change.disabled = true;
         $(".lt-monitor").hidden = false;
         send("poll");
     }
     return () => {
         clearTimeout(timer);
         model.off("change:reply", receive);
+        model.off("change:highlights", receiveHighlights);
         model.off("change:dark_mode", applyTheme);
     };
 }

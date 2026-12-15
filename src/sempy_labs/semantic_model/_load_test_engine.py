@@ -319,6 +319,22 @@ class AdomdSession:
             pass
 
 
+def _trace_events(trace: Any) -> Any:
+    """
+    Returns a trace's event collection. pythonnet binds ``trace.Events`` to the
+    inherited ``Component.Events`` (an EventHandlerList), so read the typed
+    property through reflection.
+    """
+    import clr
+    import Microsoft.AnalysisServices.Tabular as TOM
+
+    return (
+        clr.GetClrType(TOM.Trace)
+        .GetProperty("Events", clr.GetClrType(TOM.TraceEventCollection))
+        .GetValue(trace)
+    )
+
+
 class XmlaTrace:
     """Server trace on the run's endpoint that streams events to a CSV."""
 
@@ -338,17 +354,23 @@ class XmlaTrace:
         self.events = 0
         self._file = path.open("a", encoding="utf-8", newline="")
         self._server = TOM.Server()
-        _authenticate(self._server, refresh)
-        self._server.Connect(connection_string)
-        self._trace = self._server.Traces.Add(f"SLL_LoadTest_{run_id}")
-        for name, columns in TRACE_EVENTS.items():
-            event = TOM.TraceEvent(getattr(AS.TraceEventClass, name))
-            for column in columns:
-                event.Columns.Add(AS.TraceColumn(column))
-            self._trace.Events.Add(event)
-        self._trace.OnEvent += TOM.TraceEventHandler(self._on_event)
-        self._trace.Update()
-        self._trace.Start()
+        self._trace = None
+        try:
+            _authenticate(self._server, refresh)
+            self._server.Connect(connection_string)
+            self._trace = self._server.Traces.Add(f"SLL_LoadTest_{run_id}")
+            events = _trace_events(self._trace)
+            for name, columns in TRACE_EVENTS.items():
+                event = TOM.TraceEvent(getattr(AS.TraceEventClass, name))
+                for column in columns:
+                    event.Columns.Add(AS.TraceColumn(column))
+                events.Add(event)
+            self._trace.OnEvent += TOM.TraceEventHandler(self._on_event)
+            self._trace.Update()
+            self._trace.Start()
+        except Exception:
+            self.close()
+            raise
 
     @staticmethod
     def _value(args: Any, column: str) -> str:
@@ -401,11 +423,12 @@ class XmlaTrace:
             pass
 
     def close(self) -> None:
-        try:
-            self._trace.Stop()
-            self._trace.Drop()
-        except Exception:
-            pass
+        if self._trace is not None:
+            try:
+                self._trace.Stop()
+                self._trace.Drop()
+            except Exception:
+                pass
         try:
             self._server.Disconnect()
             self._server.Dispose()

@@ -271,17 +271,10 @@ class _Run:
                     raise OSError(f"Unable to copy {file.name} to {remote}.")
         return remote
 
-    def charts(self) -> str:
-        from sempy_labs.semantic_model._load_test_charts import plot_run
+    def charts(self) -> dict:
+        from sempy_labs.semantic_model._load_test_charts import run_series
 
-        figure = plot_run(
-            self.csv,
-            title=self.cfg.load_test_name,
-            trace_csv_path=self.trace if self.trace.exists() else None,
-        )
-        image = io.BytesIO()
-        figure.savefig(image, format="png")
-        return base64.b64encode(image.getvalue()).decode("ascii")
+        return run_series(self.csv, self.trace if self.trace.exists() else None)
 
     def finish(self, result: RunResult) -> dict:
         stopped = result.returncode == 130
@@ -321,10 +314,11 @@ class _Run:
                 report["warnings"].append(f"Log copy failed: {exc}")
         if self.csv.exists():
             try:
-                report["chart"] = self.charts()
+                report["charts"] = self.charts()
             except Exception as exc:
                 report["warnings"].append(f"Charts unavailable: {exc}")
-        if self.cfg.enable_tracing and not self.trace.exists():
+        trace_failed = any(w.startswith("Engine trace") for w in self.engine.warnings)
+        if self.cfg.enable_tracing and not self.trace.exists() and not trace_failed:
             report["warnings"].append(
                 "No engine trace was captured. Check XMLA trace permissions."
             )
@@ -381,11 +375,49 @@ def _start(data: dict, probe_only: bool) -> tuple[Optional[_Run], dict]:
     }
 
 
+def _dax_spans(text: str) -> list:
+    """Splits DAX into ``{text, kind}`` spans for syntax coloring."""
+    from sempy_labs.semantic_model._dax_perf import _classify_dax_spans
+
+    return _classify_dax_spans(text)
+
+
+def _format_queries(queries: list[str]) -> list[str]:
+    """Formats DAX queries with DAX Formatter, leaving blank queries as they are."""
+    from sempy_labs._daxformatter import _format_dax
+
+    indexes = [i for i, query in enumerate(queries) if query.strip()]
+    if not indexes:
+        return list(queries)
+    texts = [queries[i] for i in indexes]
+    formatted = _format_dax(texts)
+    if len(formatted) != len(texts):
+        # Queries with syntax errors are dropped from a batch response, so
+        # format individually to find them.
+        formatted, failed = [], []
+        for number, text in zip(indexes, texts):
+            result = _format_dax(text)
+            formatted.append(result[0] if result else text)
+            if not result:
+                failed.append(str(number + 1))
+        if failed:
+            raise ValueError(
+                f"DAX Formatter could not format query {', '.join(failed)}. "
+                "Check the DAX for syntax errors."
+            )
+    result = list(queries)
+    for i, text in zip(indexes, formatted):
+        result[i] = text.replace("\r\n", "\n").replace("\r", "\n")
+    return result
+
+
 def _assets() -> tuple[str, str]:
     root = ".slls-load"
     css = (
-        f"{root} {{{ui.LIGHT_THEME_VARS}}} {root}.dark {{{ui.DARK_THEME_VARS}}}"
+        f"{root} {{{ui.LIGHT_THEME_VARS}{ui.SYNTAX_HIGHLIGHT_VARS}}} "
+        f"{root}.dark {{{ui.DARK_THEME_VARS}}}"
         + ui.SEARCH_SELECT_CSS
+        + ui.CHART_CSS
         + ui.scoped_header_css(root)
         + ui.scoped_attribution_css(root)
         + ui.scoped_button_press_css(root)
@@ -394,10 +426,12 @@ def _assets() -> tuple[str, str]:
     )
     header = ui.render_header_html(
         "DAX load test",
-        workspace_name="Configure a workload",
+        workspace_name="No semantic model selected",
         title_icon=ui.ICONS["activity"],
         theme_btn_id="load-theme",
         fullscreen_btn_id="load-full",
+        picker_btn_id="load-picker",
+        picker_label="Change model / workspace",
     )
     icons = (
         "sun",
@@ -415,9 +449,13 @@ def _assets() -> tuple[str, str]:
         "code",
         "download",
         "upload",
+        "workspace",
+        "semantic_model",
+        "wand",
     )
     js = (
         ui.SEARCH_SELECT_JS
+        + ui.CHART_JS
         + ui.fullscreen_setup_js()
         + Path(__file__)
         .with_suffix(".js")
@@ -493,6 +531,9 @@ def load_test(
         pending_action = traitlets.Dict().tag(sync=True)
         run = traitlets.Int().tag(sync=True)
         reply = traitlets.Dict().tag(sync=True)
+        # Syntax coloring runs outside the action queue so typing never waits.
+        highlight_request = traitlets.Dict().tag(sync=True)
+        highlights = traitlets.Dict().tag(sync=True)
 
         def close(self) -> None:
             if active is not None:
@@ -561,17 +602,22 @@ def load_test(
             }
         if action == "lakehouses":
             return {"lakehouses": ui.list_picker_lakehouses(data["destination"])}
+        if action == "format":
+            queries = _format_queries([str(q) for q in data["queries"]])
+            return {"queries": queries, "tokens": [_dax_spans(q) for q in queries]}
         if action not in ("preview", "probe", "start"):
             raise ValueError("No active load test.")
         if action == "preview":
             warnings = io.StringIO()
             with redirect_stderr(warnings):
                 queries, visuals, source = _scenario(data)
+            sample = queries[0][:3000]
             return {
                 "source": source,
                 "count": len(queries),
                 "visuals": sum(v is not None for v in visuals),
-                "sample": queries[0][:3000],
+                "sample": sample,
+                "tokens": _dax_spans(sample),
                 "warning": warnings.getvalue().strip(),
             }
         active, response = _start(data, action == "probe")
@@ -591,5 +637,16 @@ def load_test(
             **response,
         }
 
+    def highlight() -> None:
+        request = widget.highlight_request or {}
+        widget.highlights = {
+            "seq": request.get("seq"),
+            "items": {
+                key: _dax_spans(str(text))
+                for key, text in (request.get("items") or {}).items()
+            },
+        }
+
     widget.observe(lambda _: ui.run_widget_task(handle), names=["run"])
+    widget.observe(lambda _: ui.run_widget_task(highlight), names=["highlight_request"])
     display(widget)
