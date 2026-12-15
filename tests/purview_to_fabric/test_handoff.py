@@ -153,10 +153,13 @@ def test_adi_asks_ren_to_run_ren_approves_and_runs_and_adi_sees_the_outcome():
 
     ren, rw = _person(store, fabric, REN)
     (asked,) = rw.tasks["handoff"]["for_me"]
-    # Named as Microsoft Entra names the sender, not by their sign-in.
-    assert asked["by"] == "Adi" and asked["total"] == group["count"]
+    # Named as Microsoft Entra names the sender, not by their sign-in. The tag
+    # definitions the item tags need travel with them, so Ren can run all of it.
+    handed = len(record["ask"]["op_ids"])
+    assert handed == group["count"] + 2
+    assert asked["by"] == "Adi" and asked["total"] == handed
     assert asked["ready"] == asked["total"]
-    assert rw.home["asks"]["run_for_me"] == group["count"]
+    assert rw.home["asks"]["run_for_me"] == handed
     assert rw.home["asks"]["for_me"] == 0  # no decision is asked of Ren
     # AC-11: only what was shown is approved.
     ren.handle({"action": "ask_approve", "ask_id": asked["id"], "digest": "stale"})
@@ -711,6 +714,17 @@ def test_people_are_named_where_their_work_is_shown_not_by_their_sign_in():
 
     store, fabric = MemoryStateStore(), _fabric()
     fabric.display_names = {ADI: "Adi Rao", REN: "Ren Tanaka"}
+    # Microsoft Graph names people by object ID and sign-in, as in a notebook (the
+    # owner's session need not have re-read the receiver's own connect event).
+    entra = {"oid-ren": REN, "oid-adi": ADI}
+    fabric.resolve_directory_names = lambda ids: {
+        i: {"name": fabric.display_names[entra[i]], "upn": entra[i], "type": "User"}
+        for i in ids
+        if i in entra
+    }
+    fabric.resolve_user_names = lambda upns: {
+        u: {"name": fabric.display_names.get(u)} for u in upns
+    }
     adi, aw = _person(store, fabric, ADI, inventory=True)
     (group,) = aw.tasks["handoff"]["blocked"]
     adi.handle(

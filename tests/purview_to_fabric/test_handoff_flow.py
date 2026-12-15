@@ -561,3 +561,117 @@ def test_receiver_resolves_unrecorded_sender_with_notebook_identity(monkeypatch)
     ren.handle({"action": "plan", "saved": True, "seq": 2})
     assert looked_up == ["adi@contoso.com"]
     assert rw.tasks["handoff"]["for_me"][0]["by"] == "Adi Rao"
+
+
+def test_receiver_who_can_write_runs_what_the_viewer_owner_handed_off():
+    """Demo: Adi (Viewer on Sales EMEA) handed Ren (Contributor) the shortcuts there.
+    Ren's approval and run use Ren's own permissions, never the marks saved for Adi:
+    everything handed is approved and applied, nothing ends blocked or still open."""
+
+    from tests.purview_to_fabric.test_handoff import _KeepsRows, _opens_saved
+
+    store, fabric = _KeepsRows(), _fabric()
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": "Ren (ren@contoso.com)",
+            "label": f"{group['count']} changes in Sales EMEA",
+        }
+    )
+    assert aw.status["kind"] == "success", aw.status
+
+    ren, rw = _opens_saved(store, fabric, REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert asked["no_write"] == 0
+    assert asked["ready"] == asked["total"], asked["changes"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    assert rw.status["kind"] != "error", rw.status
+    assert rw.tasks["handoff"]["for_me"][0]["approved"] == asked["total"]
+    handed = {c["op"] for c in asked["changes"]}
+    applied, blocked = set(), set()
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        summary = rw.execution.get("summary") or {}
+        applied |= set(summary.get("applied") or [])
+        blocked |= set(summary.get("blocked") or [])
+        if not rw.execution.get("running"):
+            break
+    assert not blocked & handed, blocked
+    tasks = {t["task_id"]: t for t in ren.session.state.records("tasks")}
+    assert all((tasks.get(op) or {}).get("status") == "applied" for op in handed), {
+        op: (tasks.get(op) or {}).get("status") for op in handed
+    }
+
+
+def test_receiver_runs_a_scoped_shortcut_handoff_and_later_stays_with_the_owner():
+    """Demo: Adi (Viewer on Sales) picked shortcuts in Explore and handed them to Ren
+    (Contributor); one of them is kept for later. Only the runnable ones are handed
+    off (the dialog and the status say so), and Ren approves and applies them all."""
+
+    from tests.purview_to_fabric.happy_path import SALES_SHORTCUTS, adi_cannot_write
+    from tests.purview_to_fabric.happy_path import controller
+
+    adi, aw, fabric = adi_cannot_write()
+    shortcuts = [f"shortcut|data_map:asset:{g}" for g in SALES_SHORTCUTS]
+    later = shortcuts[0]
+    adi._publish_plan(
+        adi.session.decide_many([(later, "review", {"status": "deferred"})])
+    )
+    picked = shortcuts[:4]
+    adi.handoff_suggest({"key": "k", "selection": {"op_ids": picked}})
+    suggest = aw.tasks["handoff"]["suggest"]
+    assert suggest["total"] == 3 and suggest["kept"] == 1
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": "Ren (ren@contoso.com)",
+            "selection": {"op_ids": picked},
+        }
+    )
+    assert aw.status["kind"] == "success", aw.status
+    assert "1 kept for later or skipped was not handed off" in aw.status["message"]
+
+    ren, rw, _ = controller(
+        store=adi.session.store, fabric=fabric, actor="ren@contoso.com"
+    )
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    handed = {c["op"] for c in asked["changes"]}
+    assert later not in handed and set(shortcuts[1:4]) <= handed
+    assert asked["ready"] == asked["total"], asked["changes"]
+    assert all(c["readiness_label"] == "Ready" for c in asked["changes"])
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    assert rw.tasks["handoff"]["for_me"][0]["approved"] == asked["total"]
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    assert rw.execution["run"]["applied"] == len(handed), rw.execution
+    assert rw.execution["run"]["blocked"] == 0
+
+
+def test_receiver_row_explains_a_prerequisite_outside_the_request():
+    """A handed change whose prerequisite is neither applied nor in the request is
+    not counted as ready (it would end blocked, "not run"): its row says why."""
+
+    ren, rw, _ = ren_asked_to_run()
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    rows = [r for r in ren.rows if r["op_id"] in {c["op"] for c in asked["changes"]}]
+    target = next(r for r in rows if r["status"] == "ready")
+    outside = next(r for r in ren.rows if r["op_id"] not in {x["op_id"] for x in rows})
+    target["depends_on"] = list(target.get("depends_on") or []) + [outside["op_id"]]
+    outside["status"], outside["outcome"] = "ready", None
+    ren._publish_handoff()
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    change = next(c for c in asked["changes"] if c["op"] == target["op_id"])
+    assert not change["ready"] and change["readiness_label"] == "Waiting"
+    assert outside["title"] in change["why"]
+    assert asked["ready"] == sum(c["ready"] for c in asked["changes"])

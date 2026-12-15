@@ -64,6 +64,8 @@ from sempy_labs.migration._purview_to_fabric._outcomes import (
     SUB_NOTES as _OUTCOME_NOTES,
 )
 from sempy_labs.migration._purview_to_fabric._planning import (
+    DONE,
+    NOOP,
     open_decisions,
     ready_to_approve,
 )
@@ -834,46 +836,65 @@ _V2_CSS = r"""
 .slls-p2f .p2f-viewline { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 0; font-size:12.5px; color:var(--ui-text-secondary); }
 .slls-p2f .p2f-viewline svg { width:14px; height:14px; flex:none; }
 .slls-p2f .p2f-ccwrap { padding:5vh 16px 16px; align-items:flex-start; overflow:auto; }
-.slls-p2f .p2f-cc { width:min(640px, 100%); max-height:90vh; display:flex; flex-direction:column; background:var(--ui-bg); color:var(--ui-text); border:1px solid var(--ui-border-strong); border-radius:14px; box-shadow:var(--ui-elev-3); overflow:hidden; }
-.slls-p2f .p2f-cc-head { display:flex; align-items:flex-start; gap:12px; padding:20px 22px 14px; border-bottom:1px solid var(--ui-border); }
+/* Create a Fabric connection (FR-82): matches the Hand off and inspector look; 4px spacing scale. */
+.slls-p2f .p2f-cc { width:min(640px, 100%); max-height:90vh; display:flex; flex-direction:column; background:var(--ui-bg-solid, var(--ui-bg)); color:var(--ui-text); border:1px solid var(--ui-border); border-radius:12px; box-shadow:var(--ui-shadow-lg); overflow:hidden; }
+.slls-p2f .p2f-cc-head { display:flex; align-items:flex-start; gap:12px; padding:20px 20px 16px 24px; border-bottom:1px solid var(--ui-border); }
 .slls-p2f .p2f-cc-head > div { flex:1; min-width:0; }
-.slls-p2f .p2f-cc-head h3 { margin:0; font-size:18px; font-weight:650; }
+.slls-p2f .p2f-cc-badge { flex:none; display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:10px; background:var(--ui-accent-soft); color:var(--ui-accent); }
+.slls-p2f .p2f-cc-badge svg { width:18px; height:18px; }
+.slls-p2f .p2f-cc-head h3 { margin:0; font-size:17px; font-weight:600; letter-spacing:-0.01em; line-height:1.3; }
 .slls-p2f .p2f-cc-head p { margin:4px 0 0; font-size:13px; line-height:1.5; }
-.slls-p2f .p2f-cc-x { min-width:32px; padding:0 8px; }
-.slls-p2f .p2f-cc-body { padding:16px 22px; overflow:auto; display:flex; flex-direction:column; gap:18px; }
-.slls-p2f .p2f-cc-sec h4 { display:flex; align-items:center; gap:8px; margin:0 0 10px; font-size:13px; font-weight:650; color:var(--ui-text); }
-.slls-p2f .p2f-cc-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px 14px; }
-.slls-p2f .p2f-cc-field { display:flex; flex-direction:column; gap:5px; min-width:0; font-size:12.5px; color:var(--ui-text-secondary); }
-.slls-p2f .p2f-cc-field .slls-p2f-input { width:100%; box-sizing:border-box; }
-.slls-p2f .p2f-cc-ro { font-size:13.5px; color:var(--ui-text); padding:6px 0; }
-.slls-p2f .p2f-cc-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:12px; }
-.slls-p2f .p2f-cc-row .p2f-seg { margin:0; }
-.slls-p2f .p2f-cc-row .p2f-seg button[aria-checked="true"] { background:var(--ui-bg); color:var(--ui-text); font-weight:600; box-shadow:var(--ui-shadow-sm); }
-.slls-p2f .p2f-cc-row .p2f-seg button:disabled { opacity:.5; cursor:not-allowed; }
-.slls-p2f .p2f-cc-k { font-size:12.5px; color:var(--ui-text-secondary); }
-.slls-p2f .p2f-cc-row + .p2f-cc-field { margin-top:12px; }
+.slls-p2f .p2f-cc-x { flex:none; display:inline-flex; align-items:center; justify-content:center; width:32px; min-width:32px; height:32px; min-height:32px; padding:0; margin:-2px -4px 0 0; border-radius:8px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-cc-x svg { width:16px; height:16px; }
+.slls-p2f .p2f-cc-x:hover { color:var(--ui-text); }
+.slls-p2f .p2f-cc-body { padding:20px 24px; overflow:auto; display:flex; flex-direction:column; gap:24px; }
+.slls-p2f .p2f-cc-sec h4 { display:flex; align-items:center; gap:8px; margin:0 0 12px; font-size:14px; font-weight:600; color:var(--ui-text); }
+.slls-p2f .p2f-cc-sec h4 .ui-chip { font-weight:500; }
+.slls-p2f .p2f-cc-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; align-items:start; }
+.slls-p2f .p2f-cc-field { display:flex; flex-direction:column; gap:6px; min-width:0; font-size:12.5px; font-weight:500; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-cc-field .slls-p2f-input { width:100%; box-sizing:border-box; font-size:13px; font-weight:400; }
+.slls-p2f .p2f-cc-field .slls-p2f-input:focus-visible, .slls-p2f .p2f-cc-field .slls-p2f-input:focus { border-color:var(--ui-accent); box-shadow:0 0 0 3px var(--ui-accent-soft); }
+.slls-p2f .p2f-cc-field input[type="password"] { letter-spacing:0.12em; }
+.slls-p2f .p2f-cc-ro { display:flex; align-items:center; min-height:36px; box-sizing:border-box; padding:7px 10px; border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-bg-secondary); font-size:13px; font-weight:500; color:var(--ui-text); overflow-wrap:anywhere; }
+.slls-p2f .p2f-cc-field .p2f-seg { margin:0; align-self:flex-start; max-width:100%; }
+.slls-p2f .p2f-cc-field .p2f-seg button { min-height:28px; }
+.slls-p2f .p2f-cc-field .p2f-seg button[aria-checked="true"] { background:var(--ui-bg); color:var(--ui-text); font-weight:600; box-shadow:var(--ui-shadow-sm); }
+.slls-p2f .p2f-cc-field .p2f-seg button:disabled { opacity:.5; cursor:not-allowed; }
+.slls-p2f .p2f-cc-sec > .p2f-fine { margin:12px 0 0; }
 .slls-p2f .p2f-cc-creds { display:grid; gap:8px; }
-.slls-p2f .p2f-cc-credfields { margin:2px 0 6px 26px; padding:12px 0 4px 14px; border-left:2px solid var(--ui-accent); }
-.slls-p2f .p2f-cc-credfields .p2f-fine { margin-top:8px; }
-.slls-p2f .p2f-cc-cred { display:flex; align-items:flex-start; gap:12px; width:100%; padding:10px 14px; border:1px solid var(--ui-border-strong); border-radius:10px; background:var(--ui-bg); color:var(--ui-text); font:inherit; text-align:left; cursor:pointer; transition:border-color .15s ease, background-color .15s ease; }
-.slls-p2f .p2f-cc-cred:hover { border-color:var(--ui-accent); }
-.slls-p2f .p2f-cc-cred[aria-checked="true"] { border-color:var(--ui-accent); background:var(--ui-accent-soft); box-shadow:0 0 0 1px var(--ui-accent) inset; }
-.slls-p2f .p2f-cc-dot { width:14px; height:14px; margin-top:2px; flex:none; border-radius:50%; border:1.5px solid var(--ui-border-strong); box-sizing:border-box; }
-.slls-p2f .p2f-cc-cred[aria-checked="true"] .p2f-cc-dot { border:4.5px solid var(--ui-accent); }
+.slls-p2f .p2f-cc-cred { display:flex; align-items:flex-start; gap:12px; width:100%; padding:12px 16px; border:1px solid var(--ui-border); border-radius:10px; background:var(--ui-bg); color:var(--ui-text); font:inherit; text-align:left; cursor:pointer; transition:border-color .15s ease, background-color .15s ease; }
+.slls-p2f .p2f-cc-cred:hover { border-color:var(--ui-border-strong); background:var(--ui-bg-hover, var(--ui-bg-secondary)); }
+.slls-p2f .p2f-cc-cred:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
+.slls-p2f .p2f-cc-cred[aria-checked="true"] { border-color:var(--ui-accent); background:var(--ui-accent-soft); }
+.slls-p2f .p2f-cc-cred[aria-checked="true"]:has(+ .p2f-cc-credfields) { border-bottom-left-radius:0; border-bottom-right-radius:0; }
+/* The chosen method's fields sit inside the same panel, aligned with its title (16 + 16 + 12 = 44px). */
+.slls-p2f .p2f-cc-credfields { margin-top:-9px; padding:16px 16px 16px 44px; border:1px solid var(--ui-accent); border-top:1px solid var(--ui-border); border-radius:0 0 10px 10px; background:var(--ui-bg); }
+.slls-p2f .p2f-cc-credfields .p2f-cc-grid { gap:12px 16px; }
+.slls-p2f .p2f-cc-credfields .p2f-fine { margin:12px 0 0; font-size:12px; line-height:1.5; }
+.slls-p2f .p2f-cc-credfields .p2f-fine svg { display:inline-block; width:14px; height:14px; margin-right:4px; vertical-align:-2px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-cc-dot { width:16px; height:16px; margin-top:1px; flex:none; border-radius:50%; border:1.5px solid var(--ui-border-strong); background:var(--ui-bg); box-sizing:border-box; transition:border-width .15s ease; }
+.slls-p2f .p2f-cc-cred[aria-checked="true"] .p2f-cc-dot { border:5px solid var(--ui-accent); }
 .slls-p2f .p2f-cc-cred .tx { display:flex; flex-direction:column; gap:2px; min-width:0; }
-.slls-p2f .p2f-cc-cred .tx b { font-size:13.5px; font-weight:600; display:flex; align-items:center; gap:8px; }
+.slls-p2f .p2f-cc-cred .tx b { font-size:13.5px; font-weight:600; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .slls-p2f .p2f-cc-cred .tx .s { font-size:12.5px; color:var(--ui-text-secondary); line-height:1.45; }
-.slls-p2f .p2f-cc-note, .slls-p2f .p2f-cc-help { display:flex; gap:10px; align-items:flex-start; padding:12px 14px; border-radius:10px; background:var(--ui-bg-secondary); font-size:12.5px; line-height:1.5; color:var(--ui-text-secondary); }
-.slls-p2f .p2f-cc-note svg, .slls-p2f .p2f-cc-help svg { width:16px; height:16px; flex:none; margin-top:1px; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-cc-cred .p2f-qrecpill { font-size:11.5px; font-weight:600; padding:0 8px; line-height:18px; box-shadow:inset 0 0 0 1px var(--ui-border-strong); }
+.slls-p2f .p2f-cc-aside { display:flex; flex-direction:column; gap:8px; padding-top:16px; border-top:1px solid var(--ui-border); }
+.slls-p2f .p2f-cc-note, .slls-p2f .p2f-cc-help { display:flex; gap:8px; align-items:flex-start; font-size:12px; line-height:1.5; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-cc-note svg, .slls-p2f .p2f-cc-help svg { width:14px; height:14px; flex:none; margin-top:2px; color:var(--ui-text-tertiary, var(--ui-text-secondary)); }
 .slls-p2f .p2f-cc-note p, .slls-p2f .p2f-cc-help p { margin:0; }
-.slls-p2f .p2f-cc-help p + p { margin-top:6px; }
-.slls-p2f .p2f-cc-links { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; }
-.slls-p2f .p2f-cc-unsupported { padding:14px 16px; border:1px solid var(--ui-c-manual-bar, var(--ui-border-strong)); border-radius:10px; background:var(--ui-bg); }
-.slls-p2f .p2f-cc-unsupported b { font-size:14px; }
-.slls-p2f .p2f-cc-unsupported p { margin:4px 0 0; font-size:13px; color:var(--ui-text-secondary); }
-.slls-p2f .p2f-cc-foot { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:14px 22px; border-top:1px solid var(--ui-border); background:var(--ui-bg-secondary); }
+.slls-p2f .p2f-cc-help p + p { margin-top:4px; }
+.slls-p2f .p2f-cc-links { display:flex; flex-wrap:wrap; gap:4px 16px; align-items:center; }
+.slls-p2f .p2f-cc .p2f-cc-links a, .slls-p2f .p2f-cc .p2f-cc-links .slls-p2f-link, .slls-p2f .p2f-cc-note a { font-size:inherit; color:var(--ui-accent); }
+.slls-p2f .p2f-cc-body > .p2f-cc-help { padding:12px 16px; border:1px solid var(--ui-border); border-radius:10px; background:var(--ui-bg-secondary); font-size:12.5px; }
+.slls-p2f .p2f-cc-unsupported { display:flex; gap:12px; align-items:flex-start; padding:14px 16px; border:1px solid transparent; border-radius:10px; background:var(--ui-warning-bg); color:var(--ui-warning-text); }
+.slls-p2f .p2f-cc-unsupported > svg { width:18px; height:18px; flex:none; margin-top:1px; }
+.slls-p2f .p2f-cc-unsupported b { font-size:13.5px; font-weight:600; color:var(--ui-text); }
+.slls-p2f .p2f-cc-unsupported p { margin:4px 0 0; font-size:13px; line-height:1.5; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-cc-foot { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:14px 24px; border-top:1px solid var(--ui-border); background:var(--ui-bg-secondary); }
 .slls-p2f .p2f-cc-foot .sp { flex:1; }
 .slls-p2f .p2f-cc-foot .slls-p2f-muted { font-size:12.5px; }
+.slls-p2f .p2f-cc-foot .slls-p2f-btn svg { width:14px; height:14px; }
+@media (max-width: 600px) { .slls-p2f .p2f-cc-grid { grid-template-columns:minmax(0, 1fr); } .slls-p2f .p2f-cc-credfields { padding-left:16px; } }
 .slls-p2f .p2f-cc-offer { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0 0; font-size:12.5px; color:var(--ui-text-secondary); }
 .slls-p2f .p2f-cc-offer svg { width:14px; height:14px; }
 .slls-p2f .p2f-cpick { display:flex; align-items:center; gap:10px; }
@@ -1753,6 +1774,7 @@ function render({ model, el }) {
         history: `__I_HISTORY__`, alert: `__I_ALERT__`, check: `__I_CHECK__`, info: `__I_INFO__`, download: `__I_DOWNLOAD__`,
         sync: `__I_SYNC__`, users: `__I_USERS__`, home: `__I_HOME__`, sliders: `__I_SLIDERS__`, listTree: `__I_LIST_TREE__`,
         tick: `__I_TICK__`, guided: `__I_GUIDED__`, later: `__I_LATER__`, minus: `__I_MINUS__`, verify: `__I_VERIFY__`,
+                close: `__I_CLOSE__`,
     };
     // Display outcomes from sempy_labs.migration._purview_to_fabric._outcomes.
     const OUTCOMES = __P2F_OUTCOMES__;
@@ -2879,13 +2901,13 @@ function render({ model, el }) {
     }
     function connCreateHtml() {
         const f = ccForm();
-        const head = `<header class="p2f-cc-head"><div><h3 id="p2f-cc-title">Create a Fabric connection</h3><p class="slls-p2f-muted">${f.for_label || s.ccFor.label ? `For ${esc(f.for_label || s.ccFor.label)}. ` : ""}Created only when you choose Create. Source credentials from Purview are never reused.</p></div><button type="button" class="slls-p2f-btn gl-ghost p2f-cc-x" data-cc-close aria-label="Close">\u2715</button></header>`;
+        const head = `<header class="p2f-cc-head"><span class="p2f-cc-badge" aria-hidden="true">${I.link}</span><div><h3 id="p2f-cc-title">Create a Fabric connection</h3><p class="slls-p2f-muted">${f.for_label || s.ccFor.label ? `For ${esc(f.for_label || s.ccFor.label)}. ` : ""}Created only when you choose Create. Source credentials from Purview are never reused.</p></div><button type="button" class="slls-p2f-btn gl-ghost p2f-cc-x" data-cc-close aria-label="Close">${I.close}</button></header>`;
         if (s.ccWait || (!f.open && !f.problem)) return head + `<div class="p2f-cc-body" aria-busy="true">${K.skeleton(4)}</div>`;
         const kinds = f.kinds || [];
         const kindPick = `<label class="p2f-cc-field"><span>${f.source ? "Or create a supported type" : "Source type"}</span><select class="slls-p2f-input" data-cc-kind data-testid="cc-kind"><option value="">Choose a type\u2026</option>${kinds.map((k) => `<option value="${esc(k.key)}" ${f.kind === k.key ? "selected" : ""}>${esc(k.label)}</option>`).join("")}</select></label>`;
         const problem = f.problem ? `<div class="slls-p2f-banner error" role="alert" data-testid="cc-problem">${I.alert}<div>${esc(f.problem)}</div></div>` : "";
         if (!f.supported) {
-            const unsupported = f.source ? `<div class="p2f-cc-unsupported" data-testid="cc-unsupported"><b>${esc(f.source)} connections can't be created here yet.</b><p>This form creates cloud and virtual network gateway connections for ${esc(kinds.map((k) => k.label).join(", "))}.</p></div>` : "";
+            const unsupported = f.source ? `<div class="p2f-cc-unsupported" data-testid="cc-unsupported">${I.alert}<div><b>${esc(f.source)} connections can't be created here yet.</b><p>This form creates cloud and virtual network gateway connections for ${esc(kinds.map((k) => k.label).join(", "))}.</p></div></div>` : "";
             return head + `<div class="p2f-cc-body">${problem}${unsupported}${ccHelp(f)}${kindPick}</div><footer class="p2f-cc-foot"><a class="slls-p2f-btn" href="${esc(f.manage || "https://app.fabric.microsoft.com/groups/me/gateways")}" target="_blank" rel="noopener">Open Manage connections and gateways</a><span class="sp"></span><button type="button" class="slls-p2f-btn" data-cc-close>Close</button></footer>`;
         }
         const creds = f.credentials || [];
@@ -2893,9 +2915,9 @@ function render({ model, el }) {
         s.cc.cred = cur.key;
         const params = (f.params || []).map((p) => `<label class="p2f-cc-field" for="p2f-cc-p-${esc(p.name)}"><span>${esc(p.label)}</span><input id="p2f-cc-p-${esc(p.name)}" class="slls-p2f-input" data-cc-param="${esc(p.name)}" value="${esc((s.cc.params || {})[p.name] != null ? s.cc.params[p.name] : p.value)}"></label>`).join("");
         const gws = f.gateways || [];
-        const net = `<div class="p2f-cc-row"><span class="p2f-cc-k">Network</span><div class="p2f-seg sm" role="radiogroup" aria-label="Network"><button type="button" role="radio" aria-checked="${s.cc.network !== "vnet"}" data-cc-net="cloud">Cloud</button><button type="button" role="radio" aria-checked="${s.cc.network === "vnet"}" data-cc-net="vnet" ${gws.length ? "" : "disabled"} title="${gws.length ? "" : "No virtual network gateways are available to you"}">Virtual network gateway</button></div></div>` +
-            (s.cc.network === "vnet" ? `<label class="p2f-cc-field"><span>Gateway</span><select class="slls-p2f-input" data-cc-gateway><option value="">Choose a gateway\u2026</option>${gws.map((g) => `<option value="${esc(g.id)}" ${s.cc.gateway === g.id ? "selected" : ""}>${esc(g.name || g.id)}</option>`).join("")}</select></label>` : "") +
-            (f.on_premises_gateways ? `<p class="p2f-fine">On-premises gateway connections are created in Fabric (Manage connections and gateways); then pick them here.</p>` : "");
+        const net = `<div class="p2f-cc-field"><span id="p2f-cc-net-k">Network</span><div class="p2f-seg sm" role="radiogroup" aria-label="Network"><button type="button" role="radio" aria-checked="${s.cc.network !== "vnet"}" data-cc-net="cloud">Cloud</button><button type="button" role="radio" aria-checked="${s.cc.network === "vnet"}" data-cc-net="vnet" ${gws.length ? "" : "disabled"} title="${gws.length ? "" : "No virtual network gateways are available to you"}">Virtual network gateway</button></div></div>` +
+            (s.cc.network === "vnet" ? `<label class="p2f-cc-field"><span>Gateway</span><select class="slls-p2f-input" data-cc-gateway><option value="">Choose a gateway\u2026</option>${gws.map((g) => `<option value="${esc(g.id)}" ${s.cc.gateway === g.id ? "selected" : ""}>${esc(g.name || g.id)}</option>`).join("")}</select></label>` : "");
+        const onPrem = f.on_premises_gateways ? `<p class="p2f-fine">On-premises gateway connections are created in Fabric (Manage connections and gateways); then pick them here.</p>` : "";
         let fields = "";
         if (cur.key === "KeyVault") {
             const kindsKv = cur.secret_kinds || [];
@@ -2913,10 +2935,10 @@ function render({ model, el }) {
         const credList = `<div class="p2f-cc-creds" role="radiogroup" aria-label="How Fabric signs in" data-testid="cc-creds">${creds.map((c, i) => `<button type="button" role="radio" class="p2f-cc-cred" aria-checked="${c.key === cur.key}" data-cc-cred="${esc(c.key)}" data-testid="cc-cred-${esc(c.key)}"><span class="p2f-cc-dot" aria-hidden="true"></span><span class="tx"><b>${esc(c.label)}${i === 0 ? ` <span class="p2f-qrecpill">Safest</span>` : ""}</b><span class="s">${esc(c.hint)}</span></span></button>${c.key === cur.key && fields ? `<div class="p2f-cc-credfields" data-testid="cc-credfields">${fields}</div>` : ""}`).join("")}</div>`;
         const body = `<div class="p2f-cc-body">${problem}
             <section class="p2f-cc-sec"><h4>Source <span class="ui-chip" data-tone="done">From Purview</span></h4><div class="p2f-cc-grid"><div class="p2f-cc-field"><span>Type</span><b class="p2f-cc-ro">${esc(f.label)}</b></div>${params}</div></section>
-            <section class="p2f-cc-sec"><h4>Connection</h4><div class="p2f-cc-grid"><label class="p2f-cc-field" for="p2f-cc-name"><span>Name</span><input id="p2f-cc-name" class="slls-p2f-input" data-cc-name data-testid="cc-name" value="${esc(s.cc.name != null ? s.cc.name : f.name || "")}"></label></div>${net}</section>
+            <section class="p2f-cc-sec"><h4>Connection</h4><div class="p2f-cc-grid"><label class="p2f-cc-field" for="p2f-cc-name"><span>Name</span><input id="p2f-cc-name" class="slls-p2f-input" data-cc-name data-testid="cc-name" value="${esc(s.cc.name != null ? s.cc.name : f.name || "")}"></label>${net}</div>${onPrem}</section>
             <section class="p2f-cc-sec"><h4>How Fabric signs in</h4>${credList}</section>
-            <div class="p2f-cc-note">${I.users}<p>${esc(f.share_note || "")} <a href="${esc(f.manage)}" target="_blank" rel="noopener">Manage users</a></p></div>
-            ${ccHelp(f)}</div>`;
+            <div class="p2f-cc-aside"><div class="p2f-cc-note">${I.users}<p>${esc(f.share_note || "")} <a href="${esc(f.manage)}" target="_blank" rel="noopener">Manage users</a></p></div>
+            ${ccHelp(f)}</div></div>`;
         return head + body + `<footer class="p2f-cc-foot"><span class="slls-p2f-muted">Fabric tests the connection before creating it.</span><span class="sp"></span><button type="button" class="slls-p2f-btn" data-cc-close>Cancel</button><button type="button" class="slls-p2f-btn primary" data-cc-create data-testid="cc-create" ${busyAttr()}>${I.check}<span>Create and test</span></button></footer>`;
     }
     function drawConnCreate() {
@@ -5371,10 +5393,11 @@ function render({ model, el }) {
         const decideSeg = open ? `<div class="p2f-handdec"><span class="k">${esc(num(open))} still need${open === 1 ? "s" : ""} a decision</span><div class="gl-seg" role="radiogroup" aria-label="Who decides first"><button type="button" role="radio" aria-checked="${decide === "me"}" class="${decide === "me" ? "on" : ""}" data-ask-decide="me" data-testid="hand-decide-me">I decide first, they run</button><button type="button" role="radio" aria-checked="${decide === "them"}" class="${decide === "them" ? "on" : ""}" data-ask-decide="them" data-testid="hand-decide-them">They decide and run</button></div></div>` : "";
         const suggested = groups.filter((g) => g.suggested);
         const bulk = groups.length > 1 && suggested.length ? `<button type="button" class="slls-p2f-btn" data-hand-bulk data-testid="hand-bulk" ${busyAttr()}>Hand off each workspace to its suggested owner</button>` : "";
+        const scopeNote = sug && (sug.kept || sug.prereqs) ? `<div class="slls-p2f-note" data-testid="hand-scope">${sug.prereqs ? `Includes ${esc(num(sug.prereqs))} prerequisite${sug.prereqs === 1 ? "" : "s"} they need to run first. ` : ""}${sug.kept ? `${esc(num(sug.kept))} ${sug.kept === 1 ? "is" : "are"} kept for later or skipped and won't be handed off.` : ""}</div>` : "";
         return `<div class="gl-askform p2f-handform" data-testid="hand-form" role="group" aria-label="Hand off to run">
             <div class="gl-askform-h">${HAND_ICON()}<b>${esc(target.title || "Hand off to run")}</b></div>
             <p class="slls-p2f-muted">They approve and run ${n ? `these ${esc(num(n))} change${n === 1 ? "" : "s"}` : "these changes"} under their own identity. They leave your approval list until they run them, send them back or decline.</p>
-            ${loading}${gRows ? `<ul class="p2f-handwss" data-testid="hand-groups">${gRows}</ul>` : ""}
+            ${scopeNote}${loading}${gRows ? `<ul class="p2f-handwss" data-testid="hand-groups">${gRows}</ul>` : ""}
             <div class="gl-field"><span>Who</span>${personCombo({ id: "hand", attr: 'data-ask-field="person"', label: "Who runs them", placeholder: "Type a name or email", value: a.person, people, writers: [...writers], owners: groups.map((g) => g.owner_hint), note: (p) => p.role || "" })}</div>
             ${decideSeg}
             <div class="p2f-handrow"><label class="gl-field"><span>Note (optional)</span><textarea class="slls-p2f-input" data-ask-field="note" rows="2" placeholder="For example: the Sales lakehouse needs the finance connection" aria-label="Note">${esc(a.note || "")}</textarea></label><label class="gl-field p2f-handdue"><span>Needed by (optional)</span><input type="date" class="slls-p2f-input" data-ask-field="due" aria-label="Needed by" value="${esc(a.due || "")}"></label></div>
@@ -7636,6 +7659,7 @@ _WIDGET_JS = (
     .replace("__I_GUIDED__", _UI_ICONS["guided"])
     .replace("__I_LATER__", _UI_ICONS["later"])
     .replace("__I_MINUS__", _UI_ICONS["minus"])
+    .replace("__I_CLOSE__", _UI_ICONS["close"])
     .replace("__I_VERIFY__", _UI_ICONS["shield_check"])
     .replace("__P2F_OUTCOMES__", json.dumps(_OUTCOMES))
     .replace("__P2F_OUTCOME_NOTES__", json.dumps(_OUTCOME_NOTES))
@@ -8090,6 +8114,20 @@ def is_ready(row: Dict[str, Any]) -> bool:
 
 def _ready_raw(row: Dict[str, Any]) -> bool:
     return ready_to_approve(row) and row.get("outcome") != contract.APPLIED
+
+
+def _kept_back(row: Dict[str, Any]) -> bool:
+    """Kept for later or skipped: not handed off to run (nothing would run it)."""
+
+    review = row.get("review") or row.get("review_hidden")
+    return (
+        row.get("status") in ("deferred", "excluded", "skipped")
+        or row.get("included") is False
+        or (
+            isinstance(review, dict)
+            and review.get("status") in ("deferred", "excluded")
+        )
+    )
 
 
 def _decided_by(decision: Dict[str, Any], identity: Dict[str, Any]) -> bool:
@@ -9088,7 +9126,7 @@ class MigrationController(
         ):
             # Hand off a destination (Explore), everything that needs someone who
             # can write, or everything ready (Run > Approve).
-            found = self._handoff_rows(data) or []
+            found = self._handoff_rows(data, kept_back=True) or []
             ops = [r["op_id"] for r in found] or None
             row_id = f"run.{queues.digest(found)[:16]}" if found else "run.none"
             if ops is None:
@@ -9118,13 +9156,28 @@ class MigrationController(
             and ops is not None
             and not row_id.startswith("run.")
         ):
-            # Only what can still be handed off: not applied, not handed already.
-            open_ = {r["op_id"] for r in self._handoff_candidates()}
+            # Only what can still be handed off: not applied, not handed already
+            # (what is kept for later is counted and left out below).
+            open_ = {r["op_id"] for r in self._handoff_candidates(kept_back=True)}
             ops = [o for o in ops if o in open_] or None
             if ops is None:
                 self._status(
                     "Nothing here can be handed off: it is applied or already handed "
                     "to someone.",
+                    "error",
+                )
+                return
+        kept, prereqs = 0, []
+        if data.get("mode") == "run" and ops is not None:
+            # Only runnable work is handed off: what is kept for later or skipped stays
+            # here, and open prerequisites go with the changes that wait for them.
+            rows_by = {r["op_id"]: r for r in self.rows}
+            runnable = [o for o in ops if not _kept_back(rows_by.get(o) or {})]
+            kept = len(ops) - len(runnable)
+            ops, prereqs = self._with_prerequisites(runnable)
+            if not ops:
+                self._status(
+                    "Nothing here can be handed off: it is kept for later or skipped.",
                     "error",
                 )
                 return
@@ -9191,7 +9244,19 @@ class MigrationController(
                 "run": "approve and run them under their own identity",
             }.get(mode, "decide")
             + (f" ({len(ops)} change(s) assigned to them)" if ops else "")
-            + ". It grants no access and is no approval."
+            + ". "
+            + (
+                f"This includes {len(prereqs)} prerequisite(s) they need to run first. "
+                if prereqs
+                else ""
+            )
+            + (
+                f"{kept} kept for later or skipped {'was' if kept == 1 else 'were'} "
+                "not handed off. "
+                if kept
+                else ""
+            )
+            + "It grants no access and is no approval."
             + note,
             "success",
         )
@@ -9232,17 +9297,44 @@ class MigrationController(
         ):
             self.objects_view({})
 
-    def _handoff_candidates(self) -> List[Dict[str, Any]]:
+    def _handoff_candidates(self, kept_back: bool = False) -> List[Dict[str, Any]]:
         """What can be handed off to run: not applied, not handed to someone already
-        and not skipped or left for later."""
+        and not skipped or left for later (``kept_back`` includes those)."""
 
         return [
             r
             for r in self.rows
             if r.get("outcome") != contract.APPLIED
             and not r.get("handed")
-            and r.get("status") not in ("deferred", "excluded", "skipped")
+            and (kept_back or not _kept_back(r))
         ]
+
+    def _with_prerequisites(self, op_ids: List[str]) -> Tuple[List[str], List[str]]:
+        """``op_ids`` plus the prerequisites they still wait for that can be handed
+        off too, so the receiver runs them in order instead of their changes ending
+        blocked ("waiting for ... (not run)"); and those added."""
+
+        rows = {r["op_id"]: r for r in self.rows}
+        open_ = {r["op_id"] for r in self._handoff_candidates()}
+        result, added = list(op_ids), []
+        seen = set(result)
+        # Only what can run once its prerequisites have: ready, or only lacking write.
+        stack = [
+            o
+            for o in result
+            if (rows.get(o) or {}).get("status") == "ready"
+            or ((rows.get(o) or {}).get("run_blocked") or {}).get("need") == "run"
+        ]
+        while stack:
+            for d in (rows.get(stack.pop()) or {}).get("depends_on") or []:
+                if d in seen:
+                    continue
+                seen.add(d)
+                if d in open_ and rows[d].get("status") not in (DONE, NOOP):
+                    result.append(d)
+                    added.append(d)
+                    stack.append(d)
+        return result, added
 
     def _run_blocked_rows(self) -> List[Dict[str, Any]]:
         """Work this person cannot run (no write role on its workspace) that someone
@@ -9366,7 +9458,8 @@ class MigrationController(
                 continue
             op_ids = (c.get("ask") or {}).get("op_ids") or []
             rows = [by_id[o] for o in op_ids if o in by_id]
-            ready = [r for r in rows if is_ready(r)]
+            runnable, waits = self._request_runnable(rows)
+            ready = [r for r in rows if r["op_id"] in runnable]
             to_decide = [r for r in rows if open_decisions(r)]
             # What else holds asked work back for this person (not a decision).
             held = next(
@@ -9391,7 +9484,7 @@ class MigrationController(
                     applied=sum(1 for r in rows if r.get("outcome") == "applied"),
                     digest=selection_digest(ready),
                     titles=[r.get("title") for r in rows[:5]],
-                    **self._request_detail(c, rows, view["by"]),
+                    **self._request_detail(c, rows, view["by"], (runnable, waits)),
                 )
             )
         # Finished requests this person ran: their results stay on Your requests.
@@ -9471,8 +9564,42 @@ class MigrationController(
             "now": contract.utc_now(),
         }
 
+    def _request_runnable(
+        self, rows: List[Dict[str, Any]]
+    ) -> Tuple[set, Dict[str, str]]:
+        """The changes of a request its receiver can approve and run: ready, and not
+        waiting for a prerequisite that is neither applied nor runnable in the same
+        request (it would end blocked, "not run"); and, for those waiting, the title of
+        what they wait for."""
+
+        by_id = {r["op_id"]: r for r in self.rows}
+        runnable = {r["op_id"] for r in rows if is_ready(r)}
+        waits: Dict[str, str] = {}
+        changed = True
+        while changed:
+            changed = False
+            for o in sorted(runnable):
+                for d in (by_id.get(o) or {}).get("depends_on") or []:
+                    dep = by_id.get(d)
+                    if (
+                        dep is None
+                        or d in runnable
+                        or dep.get("outcome") == contract.APPLIED
+                        or dep.get("status") in (DONE, NOOP)
+                    ):
+                        continue
+                    runnable.discard(o)
+                    waits[o] = str(dep.get("title") or d)
+                    changed = True
+                    break
+        return runnable, waits
+
     def _request_detail(
-        self, record: Dict[str, Any], rows: List[Dict[str, Any]], sender: str
+        self,
+        record: Dict[str, Any],
+        rows: List[Dict[str, Any]],
+        sender: str,
+        runnable: Optional[Tuple[set, Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
         """A hand off as the person given it sees it: by kind, the changes (read
         only), what this person cannot write, what is blocked, and the results."""
@@ -9481,6 +9608,7 @@ class MigrationController(
             decision_source,
         )
 
+        ready_ids, waits = runnable or self._request_runnable(rows)
         ask = record.get("ask") or {}
         kinds: Dict[str, int] = {}
         for r in rows:
@@ -9501,7 +9629,7 @@ class MigrationController(
             return named
 
         def readiness(row: Dict[str, Any]) -> Dict[str, Any]:
-            ready = is_ready(row)
+            ready = row["op_id"] in ready_ids
             status = row.get("status")
             outcome = row.get("outcome")
             review = row.get("review") or row.get("review_hidden") or {}
@@ -9511,6 +9639,14 @@ class MigrationController(
                     "readiness_label": "Applied",
                     "readiness_tone": "approved",
                     "why": None,
+                }
+            if row["op_id"] in waits:
+                return {
+                    "ready": False,
+                    "readiness_label": "Waiting",
+                    "readiness_tone": "needs",
+                    "why": f"Waits for '{waits[row['op_id']]}', which is not part of "
+                    "this request and not applied yet.",
                 }
             if ready:
                 approved = row.get("approval") == "approved"
@@ -9632,7 +9768,9 @@ class MigrationController(
             self._status("That run request is no longer assigned to you.", "error")
             return
         wanted = set((record.get("ask") or {}).get("op_ids") or [])
-        rows = [r for r in self.rows if r["op_id"] in wanted and is_ready(r)]
+        asked = [r for r in self.rows if r["op_id"] in wanted]
+        runnable, _ = self._request_runnable(asked)
+        rows = [r for r in asked if r["op_id"] in runnable]
         fingerprints = self._shown_fingerprints(rows, data.get("digest"))
         plan = session.held_plan()
         if fingerprints is None or not rows or plan is None:
@@ -9759,12 +9897,14 @@ class MigrationController(
         self._status("Request withdrawn; the work stays assigned until you change it.")
 
     # -- hand off (FR-44, AC-44.12, AC-45.7, AC-46.6, AC-13.4) ---------------------------
-    def _handoff_rows(self, data: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    def _handoff_rows(
+        self, data: Dict[str, Any], kept_back: bool = False
+    ) -> Optional[List[Dict[str, Any]]]:
         """The changes a hand off is about: a workspace (``run_ws``), the Explore
         selection, a destination (``gid``) or one change (``op_id``); only what can
-        still be handed off."""
+        still be handed off (``kept_back`` includes what is kept for later)."""
 
-        open_ = self._handoff_candidates()
+        open_ = self._handoff_candidates(kept_back)
         if data.get("run_ws"):
             ws = str(data["run_ws"])
             blocked = {
@@ -9884,20 +10024,32 @@ class MigrationController(
     def handoff_suggest(self, data: Dict[str, Any]) -> None:
         """What a hand off would cover, by workspace, with whom to suggest."""
 
-        rows = self._handoff_rows(data)
+        found = self._handoff_rows(data, kept_back=True)
         tasks = dict(getattr(self.widget, "tasks", None) or {})
         handoff = dict(tasks.get("handoff") or {})
-        if rows is None:
+        if found is None:
             handoff["suggest"] = {"key": data.get("key"), "groups": [], "total": 0}
         else:
+            # What is handed off is what runs: Later and Skipped stay, prerequisites go
+            # (with the first workspace whose changes need them, as handoff_bulk sends).
+            rows = [r for r in found if not _kept_back(r)]
             groups = self._handoff_groups(rows)
+            given: set = set()
+            prereqs = 0
             for g in groups:
-                g.pop("op_ids", None)
+                ops = self._with_prerequisites(g.pop("op_ids", None) or [])[0]
+                ops = [o for o in ops if o not in given]
+                given.update(ops)
+                g["prereqs"] = len(ops) - g["count"]
+                g["count"] = len(ops)
+                prereqs += g["prereqs"]
             handoff["suggest"] = {
                 "key": data.get("key"),
                 "groups": groups,
-                "total": len(rows),
+                "total": len(rows) + prereqs,
                 "open": sum(g["open"] for g in groups),
+                "kept": len(found) - len(rows),
+                "prereqs": prereqs,
             }
         tasks["handoff"] = handoff
         self.widget.tasks = tasks
@@ -9947,18 +10099,24 @@ class MigrationController(
             self._status("Nothing here can be handed off any more.", "error")
             return
         sent, skipped = [], 0
+        given: set = set()
         for g in self._handoff_groups(rows):
             if not g["suggested"]:
                 skipped += g["count"]
                 continue
             person = self._resolve_assignee(g["suggested"])
+            # Open prerequisites go with the first request whose changes need them.
+            op_ids = [
+                o for o in self._with_prerequisites(g["op_ids"])[0] if o not in given
+            ]
+            given.update(op_ids)
             ask_person(
                 session,
                 ASK_PREFIX + f"run.{g['workspace_id']}",
                 {"principal": person} if person else {"actor": g["suggested"]},
                 mode="run",
                 note=str(data.get("note") or "").strip() or None,
-                op_ids=g["op_ids"],
+                op_ids=op_ids,
                 label=f"{g['count']:,} change(s) in {g['workspace'] or 'a workspace'}",
                 due=str(data.get("due") or "") or None,
                 decide=(
