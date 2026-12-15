@@ -117,6 +117,14 @@ _NEEDS_WRITE = "Needs Contributor on '"
 # Blockers that only say this actor's own access to the workspace falls short.
 _OWN_ACCESS = (_NEEDS_WRITE, SHORTCUTS_UNREADABLE, LAKEHOUSE_UNREADABLE)
 _WAITING = "Waiting for its prerequisite"
+# What the permission check adds for an actor, by text (plans saved before it recorded
+# ``actor_marks``).
+_PERMISSION_BLOCKERS = (
+    _NEEDS_WRITE,
+    "Workspace Admin permission must be verified before an access change.",
+    "Your identity cannot ",
+)
+_DECIDE_NOT_RUN = "You can decide it, but running it needs Contributor"
 
 
 # Operations only a Fabric administrator can perform; a denied administrator
@@ -138,6 +146,72 @@ _CONCEPT_COUNTS: Dict[Any, Dict[str, Dict[str, Any]]] = {}
 _GUID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
+
+
+def legacy_actor_marks(operations: List[Dict[str, Any]]) -> None:
+    """Marks for a plan saved before permission checks were recorded: what the
+    check adds is recognised by its text (a prerequisite wait only when that
+    prerequisite was blocked by the check)."""
+
+    def permission(b: str) -> bool:
+        return b.startswith(_PERMISSION_BLOCKERS)
+
+    by_title = {op.get("title"): op for op in operations}
+    checked = {
+        op["op_id"]
+        for op in operations
+        if any(permission(b) for b in op.get("blockers") or [])
+    }
+
+    def waits_on_checked(op: Dict[str, Any], b: str) -> bool:
+        tail = "' (blocked)."
+        if not (b.startswith(_WAITING + " '") and b.endswith(tail)):
+            return False
+        prerequisite = by_title.get(b[: -len(tail)].split(" '", 1)[-1]) or {}
+        return prerequisite.get("op_id") in checked and prerequisite.get("op_id") in (
+            op.get("depends_on") or []
+        )
+
+    for op in operations:
+        if op.get("actor_marks"):
+            continue
+        blockers = [
+            b
+            for b in op.get("blockers") or []
+            if permission(b) or waits_on_checked(op, b)
+        ]
+        warnings = [
+            w for w in op.get("warnings") or [] if w.startswith(_DECIDE_NOT_RUN)
+        ]
+        if not blockers and not warnings:
+            continue
+        rest = [b for b in op["blockers"] if b not in blockers]
+        op["actor_marks"] = {
+            "status": READY if op["status"] == BLOCKED and not rest else op["status"],
+            "blockers": blockers,
+            "warnings": warnings,
+        }
+
+
+def undo_actor_marks(operations: List[Dict[str, Any]]) -> None:
+    """Undo what a permission check added for an actor (see ``actor_marks``): its
+    blockers and warnings go, and a change it blocked is as it was unless something
+    else blocks it now."""
+
+    for op in operations:
+        op.pop("run_blocked", None)
+        marks = op.pop("actor_marks", None)
+        if not marks:
+            continue
+        op["blockers"] = [b for b in op["blockers"] if b not in marks["blockers"]]
+        if op.get("warnings"):
+            op["warnings"] = [w for w in op["warnings"] if w not in marks["warnings"]]
+        if (
+            op["status"] == BLOCKED
+            and marks.get("status") != BLOCKED
+            and not op["blockers"]
+        ):
+            op["status"] = marks["status"]
 
 
 def _ids_in(values: Any) -> set:
@@ -1650,6 +1724,7 @@ class MigrationSession:
                     else "policy_decides_differently"
                 )
         self.saved_plan_rejected = None
+        self._recheck_for_actor(latest, operations)
         if self._policy_eval is not None:
             policy_rules.annotate(
                 operations,
@@ -1658,6 +1733,7 @@ class MigrationSession:
                 Decisions(state),
             )
         plan = dict(latest)
+        plan["permissions_for"] = self._permissions_key()
         plan["operations"] = operations
         plan["deferred"] = latest.get("deferred") or []
         plan["matches"] = []
@@ -1803,6 +1879,9 @@ class MigrationSession:
         overlay = getattr(state, "policy_overlay", None) or {}
         return {
             "inputs": self._plan_inputs(state),
+            # Whose permissions its changes were checked with (see _recheck_for_actor).
+            "permissions_for": getattr(self, "permissions_for", None)
+            or self._permissions_key(),
             "inputs_parts": self._plan_input_parts(state),
             "policy_decisions": {
                 f"{subject}\x1f{aspect}": [
@@ -4634,9 +4713,67 @@ class MigrationSession:
     def _annotate_permissions(self, operations: List[Dict[str, Any]]) -> None:
         """Mark what the current actor's preflight shows it cannot do (AC-30.1, AC-30.3).
 
-        Work another actor completed stays recorded and is reused; remaining work
-        this actor is not permitted to run stays blocked for someone who is.
+        What this adds for the actor (blockers, warnings, a ready change blocked) is
+        recorded on each operation (``actor_marks``) and the plan is marked with whom
+        it was evaluated for, so a saved plan opened by someone else is checked again
+        for them (see :meth:`_recheck_for_actor`) rather than shown with another
+        person's permissions. Marks from an earlier evaluation are undone first.
         """
+
+        undo_actor_marks(operations)
+        before = {
+            id(op): (op["status"], list(op["blockers"]), list(op.get("warnings") or []))
+            for op in operations
+        }
+        self._annotate_actor_permissions(operations)
+        for op in operations:
+            status, blockers, warnings = before[id(op)]
+            added = [b for b in op["blockers"] if b not in blockers]
+            warned = [w for w in op.get("warnings") or [] if w not in warnings]
+            if op["status"] != status or added or warned:
+                op["actor_marks"] = {
+                    "status": status,
+                    "blockers": added,
+                    "warnings": warned,
+                }
+        self.permissions_for = self._permissions_key()
+
+    def _permissions_key(self) -> str:
+        """Who a plan's permissions were evaluated for (the actor's identity key)."""
+
+        try:
+            identity = self._actor_identity()
+        except Exception:  # noqa: BLE001 - unknown actor
+            return ""
+        who = identity.get("object_id") or str(identity.get("name") or "").casefold()
+        # Opaque: plan records keep no tenant or object ID (AC-42.10).
+        return (
+            contract.payload_hash([identity.get("tenant_id") or "", who]) if who else ""
+        )
+
+    def _recheck_for_actor(
+        self, plan: Dict[str, Any], operations: List[Dict[str, Any]]
+    ) -> None:
+        """A saved plan evaluated for someone else is checked again for this actor
+        (their own, fresh role reads): who can run what is per person. What each
+        change does, its fingerprint and approvals are unchanged."""
+
+        me = self._permissions_key()
+        if not me or plan.get("permissions_for") == me:
+            return
+        if "permissions_for" not in plan:
+            legacy_actor_marks(operations)
+        if self.preflight_result is None:
+            try:
+                self.preflight()
+            except Exception:  # noqa: BLE001 - unknown permissions block nothing
+                pass
+        self._annotate_permissions(operations)
+        timings.note("plan.saved_permissions_rechecked")
+
+    def _annotate_actor_permissions(self, operations: List[Dict[str, Any]]) -> None:
+        """Work another actor completed stays recorded and is reused; remaining work
+        this actor is not permitted to run stays blocked for someone who is."""
 
         checks = {
             c["operation"]: c["result"]

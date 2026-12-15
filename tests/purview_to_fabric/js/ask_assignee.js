@@ -9,7 +9,7 @@ const live = require("./live.js");
   const text = (s) => (($(s) || {}).textContent || "");
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
   await click($('[data-step="overview"]'));
-  out(/1 decision was assigned to you/.test(text('[data-testid="home-asked"]')) && /adi@contoso.com/.test(text('[data-testid="home-asked"]')), "Home: " + text('[data-testid="home-asked"]').trim());
+  out(/1 decision was assigned to you/.test(text('[data-testid="home-asked"]')) && /by Adi\b/.test(text('[data-testid="home-asked"]')), "Home: " + text('[data-testid="home-asked"]').trim());
   await click($('[data-testid="home-asked"] [data-ask-open]'));
   const tiers = $$('[data-testid="wl-rail"] [role="group"]').map((g) => g.dataset.testid);
   out(tiers[0] === "wl-assigned-tier", "the rail leads with Assigned to me: " + tiers.slice(0, 2).join(", "));

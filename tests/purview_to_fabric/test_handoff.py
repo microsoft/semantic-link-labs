@@ -153,7 +153,8 @@ def test_adi_asks_ren_to_run_ren_approves_and_runs_and_adi_sees_the_outcome():
 
     ren, rw = _person(store, fabric, REN)
     (asked,) = rw.tasks["handoff"]["for_me"]
-    assert asked["by"] == ADI and asked["total"] == group["count"]
+    # Named as Microsoft Entra names the sender, not by their sign-in.
+    assert asked["by"] == "Adi" and asked["total"] == group["count"]
     assert asked["ready"] == asked["total"]
     assert rw.home["asks"]["run_for_me"] == group["count"]
     assert rw.home["asks"]["for_me"] == 0  # no decision is asked of Ren
@@ -500,3 +501,115 @@ def test_a_run_that_cannot_lock_the_state_changes_nothing_and_can_simply_run_aga
     assert len([w for w in fabric.writes if w[0] == "create_shortcut"]) == 2
     answer = rw.decide["worklist"]["asks"]["answered"][0]["answer"]
     assert answer["value_label"] == "2 applied"
+
+
+def _opens_saved(store, fabric, actor):
+    """``actor`` opens the migration in their own kernel: the saved plan is shown."""
+
+    from sempy_labs.migration._purview_to_fabric import _widget
+    from tests.purview_to_fabric.test_ask import _stand_in
+
+    fabric._actor = actor
+    widget = _stand_in()
+
+    def factory(form):
+        return fakes.make_session(
+            store=store,
+            fabric=fabric,
+            fabric_assets=True,
+            token=fakes.FakeTokenProvider(name=actor),
+        )[0]
+
+    ctl = _widget.MigrationController(
+        widget, factory, lambda: [], lambda ws: [{"id": "lh", "name": "State"}]
+    )
+    ctl.handle(
+        {
+            "action": "connect",
+            "form": {"purview_account": fakes.ACCOUNT, "lakehouse_id": "lh"},
+        }
+    )
+    ctl.handle({"action": "plan", "saved": True})
+    assert "saved plan" in widget.status["message"]
+    return ctl, widget
+
+
+def test_the_person_handed_work_is_checked_with_their_own_role_not_the_senders():
+    """Demo dry run: Adi (Viewer) handed Sales work to Ren (Contributor); Ren's
+    Requests page said Ren could not write there. The saved plan was evaluated for
+    Adi; whoever opens it is checked with their own, fresh role read."""
+
+    store, fabric = MemoryStateStore(), _fabric()
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": "Ren (ren@contoso.com)",
+            "label": f"{group['count']} changes in Sales EMEA",
+        }
+    )
+    asked = proposals.asks(adi.session.state)[0]["ask"]["op_ids"]
+    ren, rw = _opens_saved(store, fabric, REN)
+    (request,) = rw.tasks["handoff"]["for_me"]
+    assert request["no_write"] == 0 and not request["no_write_ws"]
+    rows = {r["op_id"]: r for r in ren.rows}
+    assert DESC in asked and rows[DESC]["status"] == "ready"
+    assert not [o for o in asked if rows[o].get("run_blocked")]
+    assert not [
+        b
+        for o in asked
+        for b in rows[o].get("blockers") or []
+        if "Needs Contributor" in b
+    ]
+    assert not rw.tasks["handoff"]["blocked"]
+    # Adi, opening the same saved plan again, is still checked as a Viewer.
+    adi2, aw2 = _opens_saved(store, fabric, ADI)
+    assert {r["op_id"]: r for r in adi2.rows}[DESC]["status"] == "blocked"
+    assert aw2.tasks["handoff"]["blocked"][0]["role"] == "Viewer"
+
+
+def test_a_plan_saved_before_permission_marks_is_still_checked_again():
+    from sempy_labs.migration._purview_to_fabric._engine import (
+        legacy_actor_marks,
+        undo_actor_marks,
+    )
+
+    needs = "Needs Contributor on 'Sales EMEA'; you have Viewer. Ask someone who can to run it."
+    ops = [
+        {
+            "op_id": "a",
+            "title": "Create shortcut",
+            "status": "blocked",
+            "blockers": [needs],
+            "warnings": [],
+        },
+        {
+            "op_id": "b",
+            "title": "Start replication",
+            "status": "blocked",
+            "depends_on": ["a"],
+            "blockers": ["Waiting for its prerequisite 'Create shortcut' (blocked)."],
+            "warnings": [],
+        },
+        {
+            "op_id": "c",
+            "title": "Tag it",
+            "status": "blocked",
+            "depends_on": ["x"],
+            "blockers": ["Waiting for its prerequisite 'Other' (blocked)."],
+            "warnings": [
+                "You can decide it, but running it needs Contributor on 'Sales EMEA' (you have Viewer)."
+            ],
+        },
+    ]
+    legacy_actor_marks(ops)
+    undo_actor_marks(ops)
+    assert [(o["status"], o["blockers"], o["warnings"]) for o in ops] == [
+        ("ready", [], []),
+        ("ready", [], []),
+        # Waiting for something the check did not block: kept.
+        ("blocked", ["Waiting for its prerequisite 'Other' (blocked)."], []),
+    ]

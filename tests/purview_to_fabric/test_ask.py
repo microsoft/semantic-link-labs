@@ -117,7 +117,7 @@ def test_adi_asks_ren_ren_confirms_and_adi_sees_who_answered():
         and first["request"]["value_label"] == rec["text"]
     )
     assert rw.decide["worklist"]["asks"]["mine"] == 1
-    assert rw.home["asks"]["for_me"] == 1 and rw.home["asks"]["from"] == [ADI]
+    assert rw.home["asks"]["for_me"] == 1 and rw.home["asks"]["from"] == ["Adi"]
 
     _confirm(ren, first, rec)
     assert rw.status["kind"] == "success"
@@ -256,7 +256,9 @@ def test_home_shows_the_saved_plan_summary_before_the_plan_is_loaded():
     ctl.handle({"action": "home_summary"})
     home = widget.home
     assert home["saved"]["revision"] and home["operations"] and home["queues"]
-    assert home["asks"]["for_me"] == 1 and home["asks"]["from"] == [ADI]
+    # Microsoft Graph can't name the sender here: their sign-in is shown instead.
+    assert home["asks"]["for_me"] == 1
+    assert home["asks"]["from"] == ["adi@contoso.com"]
     assert home["since"]["tracked"]
     # Nothing was planned: the controller still has no plan loaded.
     assert ctl._ctx is None and not ctl.rows and not getattr(widget, "plan", None)

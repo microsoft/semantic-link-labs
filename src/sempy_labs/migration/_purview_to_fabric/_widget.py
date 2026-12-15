@@ -3748,10 +3748,14 @@ function render({ model, el }) {
         return `${esc(acct)} <span class="slls-p2f-muted">\u00b7 ${esc(type)}</span>`;
     }
     // ---------------------------------------------------------------- Asking someone else (FR-44)
+    // The browser's clock against the kernel's (both UTC): a skewed clock never makes
+    // something just done look minutes old, or in the future.
+    const readClock = () => { const n = Date.parse((((model.get("tasks") || {}).handoff) || {}).now || ""); if (n) s.clockSkew = n - Date.now(); };
+    model.on("change:tasks", readClock); readClock();
     const ago = (iso) => {
         const t0 = Date.parse(iso || "");
         if (!t0) return "";
-        const m = Math.max(0, Math.round((Date.now() - t0) / 60000));
+        const m = Math.max(0, Math.round((Date.now() + (s.clockSkew || 0) - t0) / 60000));
         return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t0).toLocaleDateString();
     };
     // A short local time: "Today 14:32", "Yesterday 09:10", "12 Dec 14:32".
@@ -9207,6 +9211,7 @@ class MigrationController(
             c for c in asks(session.state) if (c.get("ask") or {}).get("mode") == "run"
         ]
         open_runs = [c for c in records if not c.get("resolved_by")]
+        self._name_askers(records)
         groups: Dict[str, Dict[str, Any]] = {}
         for row in self._run_blocked_rows():
             rb = row["run_blocked"]
@@ -9366,6 +9371,9 @@ class MigrationController(
             # migration; or the notebook asked for it (mode="requests").
             "run_mode": forced or (bool(for_me) and not mine),
             "forced": forced,
+            # The kernel's clock (UTC): "N min ago" is measured against it, not a
+            # browser clock that may be off.
+            "now": contract.utc_now(),
         }
 
     def _request_detail(
@@ -10839,7 +10847,9 @@ class MigrationController(
             self._asks_later = True
             return {"loading": True}
         me = session._actor_identity()
-        views = [self._ask_view(c, me) for c in proposals.asks(session.state)]
+        listed = proposals.asks(session.state)
+        self._name_askers(listed)
+        views = [self._ask_view(c, me) for c in listed]
         runs = [v for v in views if v["open"] and v["mine"] and v["mode"] == "run"]
         for_me = [v for v in views if v["open"] and v["mine"] and v["mode"] != "run"]
         answered = self._answered_asks(me)

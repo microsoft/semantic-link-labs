@@ -77,9 +77,12 @@ class GlanceMixin:
 
     # -- asking someone else (FR-44) -------------------------------------------------------
     def _entra_name_of(self, principal: Optional[Dict[str, Any]]) -> Optional[str]:
-        """The current name of a principal from the people list (by object ID)."""
+        """The current name of a principal from the people list (by object ID), else
+        as Microsoft Entra names it (read for the requests listed, in one batch)."""
 
         oid = str((principal or {}).get("object_id") or "").casefold()
+        if oid and oid in (getattr(self, "_ask_names", None) or {}):
+            return self._ask_names[oid]
         # Only people already read: Home on open never waits for the people list.
         people = (getattr(self, "_people_cache", None) or {}).get("people") or []
         if not oid or not people:
@@ -92,6 +95,32 @@ class GlanceMixin:
             ),
             None,
         )
+
+    def _name_askers(self, comments: List[Dict[str, Any]]) -> None:
+        """Name who asked and who was asked from Microsoft Entra, in one batched,
+        cached lookup (a sender is often not in the migration workspace's people)."""
+
+        ids = []
+        for c in comments:
+            ask = c.get("ask") or {}
+            for principal in (
+                c.get("author_identity"),
+                (ask.get("assignee") or {}).get("principal"),
+            ):
+                oid = str((principal or {}).get("object_id") or "")
+                if oid:
+                    ids.append(oid)
+        known = self.__dict__.setdefault("_ask_names", {})
+        todo = [i for i in dict.fromkeys(ids) if i.casefold() not in known]
+        if not todo or self.session is None:
+            return
+        try:
+            found = self.session.fabric.resolve_directory_names(todo) or {}
+        except Exception:  # noqa: BLE001 - names are display only
+            found = {}
+        for oid, entry in found.items():
+            if (entry or {}).get("name"):
+                known[str(oid).casefold()] = str(entry["name"])
 
     def _ask_view(self, comment: Dict[str, Any], me: Dict[str, Any]) -> Dict[str, Any]:
         from sempy_labs.migration._purview_to_fabric import _proposals as proposals
@@ -111,7 +140,11 @@ class GlanceMixin:
             "label": ask.get("label"),
             "mode": ask.get("mode"),
             "note": comment.get("text") if ask.get("note") else "",
-            "by": _first_name(comment.get("author")) or "Someone",
+            "by": _first_name(
+                self._entra_name_of(comment.get("author_identity"))
+                or comment.get("author")
+            )
+            or "Someone",
             "at": comment.get("created_at"),
             "to": _first_name(to),
             "initials": _initials(to),

@@ -13,8 +13,19 @@ const live = require("./live.js");
   out(JSON.stringify(steps) === JSON.stringify(["requests", "history"]), "run mode: the rail shows only Your requests and History: " + steps.join(", "));
   out(!!$('[data-testid="rail-run-full"]'), "with a quiet Open the full tool link");
   const page = text('[data-testid="your-requests"]');
-  out(/adi@contoso\.com handed you 9 changes to run/.test(page) && /please run these/.test(page), "the request says who handed what, with the note: " + page.slice(0, 120));
-  out(/shortcut/i.test(text('[data-testid="req-kinds"]')), "a summary by kind: " + text('[data-testid="req-kinds"]'));
+  out(/Adi handed you 9 changes to run/.test(page) && /please run these/.test(page), "the request says who handed what, with the note: " + page.slice(0, 120));
+  // The kernel's clock is 23 minutes behind this browser: a request made just now (by
+  // the kernel's clock) still says "just now", never "23 min ago".
+  {
+    const late = new Date(Date.now() - 23 * 60000).toISOString();
+    const tasks = JSON.parse(JSON.stringify(t.traits.tasks));
+    tasks.handoff.now = late;
+    tasks.handoff.for_me.forEach((r) => { r.at = late; });
+    t.apply({ tasks });
+    await settle();
+    const shown = text('[data-testid="your-requests"]');
+    out(/just now/.test(shown) && !/23 min ago/.test(shown), "a skewed browser clock still says just now: " + (shown.match(/(just now|\d+ min ago)/) || [""])[0]);
+  }  out(/shortcut/i.test(text('[data-testid="req-kinds"]')), "a summary by kind: " + text('[data-testid="req-kinds"]'));
   out(!!$('[data-testid="req-perm"]'), "their own permission check: " + text('[data-testid="req-perm"]').trim());
   out(/1 still needs a decision/.test(text('[data-testid="req-step-decide"]')) && !!$('[data-testid="req-decide"]'), "a Decide first step: " + text('[data-testid="req-step-decide"]').trim().slice(0, 80));
   out($$('[data-testid="req-change"]').length === 9, "a read-only list of the 9 changes");
@@ -42,7 +53,7 @@ const live = require("./live.js");
   await click($('[data-h-type="requests"]'));
   out(/Sales/.test(text('[data-testid="history-asks"]')), "History records the request: " + text('[data-testid="history-asks"]').trim().slice(0, 120));
   await click($('[data-testid="rail-run-full"]'));
-  out(/voids adi@contoso\.com\u2019s approval/.test(text('[data-testid="run-full-warn"]')), "Open the full tool warns first: " + text('[data-testid="run-full-warn"]').trim().slice(0, 140));
+  out(/voids Adi\u2019s approval/.test(text('[data-testid="run-full-warn"]')), "Open the full tool warns first: " + text('[data-testid="run-full-warn"]').trim().slice(0, 140));
   await click($('[data-testid="run-full-yes"]'));
   out($$("[data-rail] [data-step]").length > 5, "then the full rail is shown");
   await click($('[data-step="requests"]'));
