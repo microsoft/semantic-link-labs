@@ -81,7 +81,15 @@ def identity_from_claims(claims: Dict[str, Any]) -> Dict[str, Optional[str]]:
         "tenant_id": claims.get("tid"),
         "object_id": claims.get("oid"),
         # A person's name as Microsoft Entra shows it ("Adi Rao"), for display only.
-        "display_name": claims.get("name") if claims.get("upn") else None,
+        # Some user tokens (the notebook's, a Temporary Access Pass) carry no 'upn'.
+        "display_name": (
+            claims.get("name")
+            if claims.get("upn")
+            or claims.get("unique_name")
+            or claims.get("preferred_username")
+            or claims.get("idtyp") == "user"
+            else None
+        ),
         "name": claims.get("upn")
         or claims.get("unique_name")
         or claims.get("preferred_username")

@@ -4809,10 +4809,12 @@ class MigrationSession:
             legacy_actor_marks(operations)
         if self.preflight_result is None:
             try:
-                self.preflight()
+                with timings.phase("permissions.recheck_preflight"):
+                    self.preflight()
             except Exception:  # noqa: BLE001 - unknown permissions block nothing
                 pass
-        self._annotate_permissions(operations)
+        with timings.phase("permissions.recheck_annotate"):
+            self._annotate_permissions(operations)
         timings.note("plan.saved_permissions_rechecked")
         return operations
 

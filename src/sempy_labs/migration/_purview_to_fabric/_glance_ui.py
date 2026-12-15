@@ -6,6 +6,7 @@ inventory, the plan and the decisions; the only write is a deferral of a governa
 concept, which has no plan effect (it changes no operation, signature or approval).
 """
 
+import logging
 import re
 from collections import Counter
 from typing import Any, Dict, Iterable, List, Optional
@@ -13,6 +14,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from sempy_labs.migration._purview_to_fabric import _glance as glance
 from sempy_labs.migration._purview_to_fabric import _outcomes as outcomes
 from sempy_labs.migration._purview_to_fabric._decision_flow import decision_source
+from sempy_labs.migration._purview_to_fabric._timings import phase
 
 OBJECT_PAGE = 25
 # Worklist rows sent with their items; any other row's card is sent when it is opened.
@@ -26,6 +28,19 @@ _CODES = [c for c, _, _ in glance.CURATION]
 ASK_PREFIX = "worklist|"
 # Answered requests shown in the Worklist rail (what the people you asked decided).
 ANSWERED_CAP = 3
+_names_logger = logging.getLogger("sempy_labs.migration.purview_to_fabric.names")
+
+
+def _log_name_problem(what: str, count: int, why: str) -> None:
+    """Names are display only, but a name Graph could not read is logged with why
+    (the demo showed raw sign-ins with no hint of the cause)."""
+
+    from sempy_labs.migration._purview_to_fabric._redaction import safe_detail
+    from sempy_labs.migration._purview_to_fabric._timings import message
+
+    line = f"{count} name(s) by {what} not read from Microsoft Entra: {safe_detail(why, 300)}"
+    _names_logger.warning("Purview to Fabric: %s", line)
+    message(line)
 
 
 def _last_segment(name: str) -> str:
@@ -115,9 +130,21 @@ class GlanceMixin:
         if not todo or self.session is None:
             return
         try:
-            found = self.session.fabric.resolve_directory_names(todo) or {}
-        except Exception:  # noqa: BLE001 - names are display only
+            with phase("names.entra_by_id"):
+                found = self.session.fabric.resolve_directory_names(todo) or {}
+        except Exception as exc:  # noqa: BLE001 - names are display only
+            _log_name_problem("object IDs", len(todo), f"{type(exc).__name__}: {exc}")
             found = {}
+        problems = {
+            str((e or {}).get("problem"))
+            for e in found.values()
+            if not (e or {}).get("name") and (e or {}).get("problem")
+        }
+        missing = [i for i in todo if not (found.get(i) or {}).get("name")]
+        if missing:
+            _log_name_problem(
+                "object IDs", len(missing), "; ".join(sorted(problems)) or "not found"
+            )
         for oid, entry in found.items():
             if (entry or {}).get("name"):
                 known[str(oid).casefold()] = str(entry["name"])
@@ -158,9 +185,17 @@ class GlanceMixin:
         if not todo or self.session is None:
             return
         try:
-            found = self.session.fabric.resolve_user_names(todo) or {}
-        except Exception:  # noqa: BLE001 - names are display only
+            with phase("names.entra_by_sign_in"):
+                found = self.session.fabric.resolve_user_names(todo) or {}
+        except Exception as exc:  # noqa: BLE001 - names are display only
+            _log_name_problem("sign-ins", len(todo), f"{type(exc).__name__}: {exc}")
             found = {}
+        missing = [u for u in todo if not (found.get(u) or {}).get("name")]
+        if missing:
+            problems = {
+                str((found.get(u) or {}).get("problem") or "not found") for u in missing
+            }
+            _log_name_problem("sign-ins", len(missing), "; ".join(sorted(problems)))
         for upn in todo:
             entry = found.get(upn) or {}
             known[upn.casefold()] = entry.get("name") or None
@@ -181,6 +216,18 @@ class GlanceMixin:
             name = self.__dict__.get("_upn_names", {}).get(key)
         return f"{name}{via}{agent}" if name else actor
 
+    def _known_label(self, actor: Any) -> Any:
+        """``_person_label`` without asking Microsoft Graph: recorded names only."""
+
+        if not actor or "@" not in str(actor):
+            return actor
+        who, via, agent = str(actor).partition(" via ")
+        key = who.casefold()
+        name = self._person_names().get(key) or self.__dict__.get("_upn_names", {}).get(
+            key
+        )
+        return f"{name}{via}{agent}" if name else actor
+
     def _ask_view(
         self, comment: Dict[str, Any], me: Dict[str, Any], *, lookup: bool = True
     ) -> Dict[str, Any]:
@@ -197,9 +244,15 @@ class GlanceMixin:
             to = self._entra_name_of(assignee.get("principal")) or self._person_label(
                 to
             )
+        else:
+            # Before any lookup: the names already known here (each person's own
+            # session recorded theirs when it connected), never the raw sign-in.
+            to = self._entra_name_of(assignee.get("principal")) or self._known_label(to)
         by = comment.get("author")
         if lookup:
             by = self._entra_name_of(author) or self._person_label(by)
+        else:
+            by = self._entra_name_of(author) or self._known_label(by)
         resolution = comment.get("resolution") or {}
         return {
             "id": comment["comment_id"],

@@ -331,3 +331,36 @@ def test_the_agent_api_lists_explore_nodes_with_handed_off_counts():
         assert sum(r["handed"] for r in rows) == len(ready)
     with pytest.raises(ValueError):
         api.query("explore", {"lens": "nope"})
+
+
+def test_the_receiver_sees_the_sender_by_name_before_any_lookup(monkeypatch):
+    """Demo: Ren's request read '7 changes from p2f-demo-presenter@...'. The sender's
+    own session recorded the name its notebook token carries; the receiver's first
+    view uses it, without asking Microsoft Graph."""
+
+    monkeypatch.setattr(
+        fakes.FakeFabric,
+        "display_names",
+        {"adi@contoso.com": "Adi Rao", "ren@contoso.com": "Ren Tanaka"},
+        raising=False,
+    )
+    ren, rw, fabric = ren_cold_start()
+
+    def no_lookup(*args, **kwargs):
+        raise AssertionError("the first view must not wait on Microsoft Graph")
+
+    monkeypatch.setattr(fabric, "resolve_user_names", no_lookup, raising=False)
+    monkeypatch.setattr(fabric, "resolve_directory_names", no_lookup, raising=False)
+    ren.handle({"action": "home_summary", "seq": 1})
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert asked["by"] == "Adi Rao" and "@" not in asked["by"]
+
+
+def test_a_notebook_token_without_upn_still_records_the_person_name():
+    from sempy_labs.migration._purview_to_fabric._auth import identity_from_claims
+
+    user = identity_from_claims(
+        {"name": "Adi Rao", "unique_name": "adi@contoso.com", "oid": "1"}
+    )
+    app = identity_from_claims({"app_displayname": "p2f-sp", "appid": "abc"})
+    assert user["display_name"] == "Adi Rao" and app["display_name"] is None
