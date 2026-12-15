@@ -5,12 +5,18 @@ is used. Asset Owner/Expert contacts and inherited/conditional permissions are
 never interpreted as authority to grant access.
 """
 
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-from sempy_labs.migration._purview_to_fabric._contract import payload_hash
+from sempy_labs.migration._purview_to_fabric._contract import (
+    payload_hash,
+    principal_name,
+)
 from sempy_labs.migration._purview_to_fabric._domain_settings import (
+    _OWNER_ROLES,
+    _STEWARD_ROLES,
     DomainSettingsPlanner,
     _domain_target,
+    _people,
     _who,
     group_names,
 )
@@ -166,6 +172,35 @@ class AccessPlanner:
 
     def __init__(self, planner: Planner) -> None:
         self.p = planner
+        self._names: Optional[Dict[str, str]] = None
+
+    def _known_names(self) -> Dict[str, str]:
+        """Names for principals Graph cannot name (no Graph token in a notebook):
+        the signed-in identity, and the contacts Purview names on its domains."""
+
+        if self._names is None:
+            names: Dict[str, str] = {}
+            for obj in self.p.objects:
+                if obj["object_type"] == "governance_domain":
+                    for person in _people(
+                        obj.get("payload") or {}, _OWNER_ROLES + _STEWARD_ROLES
+                    ):
+                        names.setdefault(person["id"].casefold(), person["name"])
+            try:
+                actor = self.p.fabric.actor() or {}
+            except Exception:
+                actor = {}
+            if actor.get("object_id") and actor.get("name"):
+                names[str(actor["object_id"]).casefold()] = str(actor["name"])
+            self._names = names
+        return self._names
+
+    def _shown(self, people: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Display copies of ``people``: what the operation records (and its answer
+        and approval are bound to) is unchanged."""
+
+        known = self._known_names()
+        return [dict(p, name=principal_name(p, known)) for p in people]
 
     def build(self, domain_ops: Dict[str, Dict[str, Any]]) -> None:
         settings = self.p.mappings.get("access_roles") or {}
@@ -439,7 +474,9 @@ class AccessPlanner:
             choice_aspect="grant",
             access_mapping={"role": member["role"], "mode": spec["mode"]},
         )
-        text = f"{role}: {_who(people)}"
+        shown = self._shown(people)
+        op["principal_labels"] = {p["id"]: p["name"] for p in shown}
+        text = f"{role}: {_who(shown)}"
         op["recommendation"] = {
             "value": value,
             "label": text,
@@ -455,7 +492,7 @@ class AccessPlanner:
         op["warnings"].append(
             "Additive only: existing roles are never removed, replaced or downgraded. Asset Owner/Expert contacts are not access roles."
         )
-        for p in people:
+        for p in shown:
             if p["type"] == "Group":
                 shown = p.get("members")
                 op["warnings"].append(

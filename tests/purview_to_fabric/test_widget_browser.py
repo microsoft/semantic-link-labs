@@ -301,6 +301,14 @@ def test_create_a_connection_keeps_the_secret_out_of_widget_state():
     )
 
 
+def test_cold_start_loads_and_every_page_counts_the_same_changes():
+    # Audit final8: no "unavailable" while the first plan loads; one Needs you count.
+    _run(
+        "counts_coldstart.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":policy_first",
+    )
+
+
 def test_verify_gates_and_tabs_in_the_real_widget():
     # Verify: the verdict, five gates and Coverage / Outstanding work / Sign-off / Report.
     _run(

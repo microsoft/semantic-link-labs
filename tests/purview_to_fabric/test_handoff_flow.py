@@ -234,6 +234,31 @@ def test_suggestions_and_bulk_hand_off_each_workspace_to_its_writer():
     assert aw.tasks["handoff"]["blocked"][0]["request"]["to"] == "Ren"
 
 
+def test_hand_off_names_a_workspace_fabric_does_not_name_for_this_person():
+    """Audit final8: Fabric names no workspace Adi cannot read, yet the dialog, Run and
+    the request (Requests, the receiver's page) name it as Explore does, never by ID."""
+
+    from tests.purview_to_fabric import happy_path
+
+    adi, aw, fabric = happy_path.adi_leaves_decisions()
+    sales = next(w["id"] for w in fabric.list_workspaces() if w["name"] == "Sales")
+    fabric.workspace_name = lambda workspace_id: None
+    adi._scope_names.clear()
+    adi.handle({"action": "plan"})
+    (blocked,) = [
+        g for g in aw.tasks["handoff"]["blocked"] if g["workspace_id"] == sales
+    ]
+    assert blocked["workspace"] == "Sales"
+    adi.handle({"action": "handoff_suggest", "run_ws": sales, "key": "k"})
+    (group,) = aw.tasks["handoff"]["suggest"]["groups"]
+    assert group["workspace"] == "Sales" and group["open"]
+    adi.handle({"action": "handoff_bulk", "run_ws": sales, "decide": "me"})
+    assert aw.status["kind"] == "success", aw.status
+    record = _record(adi)
+    assert "Sales" in record["ask"]["label"] and sales not in record["ask"]["label"]
+    assert record["ask"]["decide"] == "me"
+
+
 def test_the_agent_api_hands_off_sends_back_and_declines():
     store, fabric, adi, aw = _setup()
     from sempy_labs.migration._purview_to_fabric._agent import PurviewToFabricSession

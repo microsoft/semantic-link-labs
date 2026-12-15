@@ -224,6 +224,51 @@ def test_existing_domain_name_requires_an_explicit_reuse_decision():
     assert not any(w[0] == "update_domain_description" for w in fabric.writes)
 
 
+def test_a_domain_named_with_other_case_or_spacing_is_still_offered_for_reuse():
+    """Demo dry run: an existing domain was planned as a new one. Fabric compares
+    names without case or spacing, so the match does too."""
+
+    fabric = fakes.FakeFabric()
+    fabric.domains[0]["displayName"] = " FINANCE\u00a0"
+    session, _, _ = _session(fabric)
+    finance = _domain_op(session.plan(), "Finance")
+    assert finance["status"] == "needs_decision"
+    assert fakes.FABRIC_FINANCE in [c["value"] for c in finance["choices"]]
+
+
+def test_a_domain_already_in_fabric_at_run_time_is_reused_never_created_or_undone():
+    """Demo dry run: a plan built before 'Contoso Sales' existed said Create domain;
+    run against the existing domain, it is adopted and reported as reused, and
+    undo keeps the domain the tool did not create."""
+
+    session, fabric, _ = _session()
+    op = _domain_op(session.plan(), "Sales")
+    assert op["kind"] == "create_domain" and op["status"] == "ready"
+    session.approve([op["op_id"]])
+    # Planning still reads the domains as they were (an incremental plan reuses the
+    # last full plan's reads for up to 30 minutes); the run reads Fabric directly.
+    planned = [dict(d) for d in fabric.domains]
+    session._planning_fabric.list_domains = lambda: [dict(d) for d in planned]
+    fabric.domains.append(
+        {
+            "id": "fb5cce31-0000-0000-0000-000000000001",
+            "displayName": "Sales",
+            "description": "",
+            "parentDomainId": None,
+        }
+    )
+    summary = session.execute()
+    assert op["op_id"] in summary["applied"]
+    assert not [w for w in fabric.writes if w[0] == "create_domain"]
+    assert [d["displayName"] for d in fabric.domains].count("Sales") == 1
+    task = session.state.get("tasks", op["op_id"])
+    assert task["result"]["id"] == "fb5cce31-0000-0000-0000-000000000001"
+    assert task["outcomes"][-1]["detail"].startswith("Reused existing domain 'Sales'")
+    undo = session.plan_undo([op["op_id"]])
+    (kept,) = [o for o in undo["operations"] if o["destination_label"] == "Sales"]
+    assert kept["kind"] == "keep" and "never deletes it" in kept["note"]
+
+
 def test_unsupported_hierarchy_depth_needs_a_flattening_decision():
     session, _, _ = _session(
         extra_domains=[{"id": "dom-z", "name": "Iberia", "parentId": fakes.DOMAIN_EMEA}]

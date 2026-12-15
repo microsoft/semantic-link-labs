@@ -228,6 +228,27 @@ class Executor:
         kind = op["kind"]
         dest = self.resolve(op["destination"])
         if kind == "create_domain":
+            # A same-named domain already in Fabric (made after planning, or one the
+            # plan's read missed) is adopted, never created again, and is reported as
+            # reused: undo keeps it, as for a reused domain (demo dry run).
+            found = self.observe(op)
+            if found:
+                return dict(found, existing=True)
+            if found is None:
+                raise _Conflict(
+                    "Fabric domains cannot be read, or several are named "
+                    f"'{dest['name']}'; nothing was created. Refresh the plan."
+                )
+            if any(
+                contract.name_key(d.get("displayName"))
+                == contract.name_key(dest["name"])
+                for d in self.fabric.list_domains()
+            ):
+                raise _Conflict(
+                    f"A domain named '{dest['name']}' already exists elsewhere in "
+                    "Fabric (under another parent); nothing was created. Refresh the "
+                    "plan to reuse or rename it."
+                )
             created = self.fabric.create_domain(
                 dest["name"], (op["after"] or {}).get("description"), dest.get("parent")
             )
@@ -968,7 +989,9 @@ class Executor:
         self.save(op_id)
         try:
             result = self._with_throttle(lambda: self.dispatch(op))
-            self.record(op, contract.APPLIED, _applied_detail(result), result=result)
+            self.record(
+                op, contract.APPLIED, _applied_detail(result, op), result=result
+            )
             summary["applied"].append(op_id)
             self._mark_reversed(op)
         except _Conflict as exc:
@@ -1146,11 +1169,24 @@ def exc_text(exc: BaseException) -> str:
     return text if text.endswith(".") else text + "."
 
 
-def _applied_detail(result: Any) -> str:
+def _applied_detail(result: Any, op: Optional[Dict[str, Any]] = None) -> str:
     """What a role grant did: only principals that lacked the role are granted, and undo
-    removes only those (AC-97.4)."""
+    removes only those (AC-97.4). A create that found its target already there says
+    it reused it."""
 
     if isinstance(result, dict):
+        if result.get("existing") and op is not None:
+            what = {
+                "create_domain": "domain",
+                "create_workspace": "workspace",
+                "create_lakehouse": "lakehouse",
+            }.get(op.get("kind"))
+            if what:
+                name = (op.get("destination") or {}).get("name") or ""
+                return (
+                    f"Reused existing {what} '{name}': it was already in Fabric, so "
+                    "nothing was created, and undo keeps it."
+                )
         owned = result.get("owned_principals", result.get("owned_assignments"))
         if owned is not None and not owned:
             return "Already had it; nothing granted."

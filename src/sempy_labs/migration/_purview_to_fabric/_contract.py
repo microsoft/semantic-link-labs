@@ -238,6 +238,33 @@ def new_id() -> str:
     return str(uuid.uuid4())
 
 
+_BARE_ID = re.compile(r"[0-9a-fA-F]{8}(-?[0-9a-fA-F]{4}){3}-?[0-9a-fA-F]{12}")
+
+
+def name_key(name: Any) -> str:
+    """How Fabric compares display names: case, Unicode form and spacing aside
+    ("Contoso  Sales " is "contoso sales")."""
+
+    import unicodedata
+
+    return " ".join(unicodedata.normalize("NFKC", str(name or "")).split()).casefold()
+
+
+def principal_name(
+    principal: Dict[str, Any], known: Optional[Dict[str, str]] = None
+) -> str:
+    """A user's or group's display name, never a bare object ID: a name ``known``
+    for its ID (any casing), else ``Unnamed user …1a2b`` when nothing names it."""
+
+    pid = str(principal.get("id") or principal.get("object_id") or "")
+    for name in (principal.get("name"), (known or {}).get(pid.casefold())):
+        name = str(name or "").strip()
+        if name and name.casefold() != pid.casefold() and not _BARE_ID.fullmatch(name):
+            return name
+    kind = "group" if principal.get("type") == "Group" else "user"
+    return f"Unnamed {kind} \u2026{pid[-4:]}" if pid else f"Unnamed {kind}"
+
+
 def canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
 

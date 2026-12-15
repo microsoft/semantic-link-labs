@@ -1308,9 +1308,22 @@ class PurviewToFabricSession:
         if not workspace_id:
             return None
         try:
-            return self._session.fabric.workspace_name(workspace_id) or workspace_id
+            name = self._session.fabric.workspace_name(workspace_id)
         except Exception:
-            return workspace_id
+            name = None
+        if not name:
+            from sempy_labs.migration._purview_to_fabric import (
+                _destinations as destinations,
+            )
+            from sempy_labs.migration._purview_to_fabric._planning import Decisions
+
+            try:
+                name = destinations.workspace_names(Decisions(self._session.state)).get(
+                    str(workspace_id).lower()
+                )
+            except Exception:
+                name = None
+        return name or workspace_id
 
     # -- changes -------------------------------------------------------------------------
     def propose(

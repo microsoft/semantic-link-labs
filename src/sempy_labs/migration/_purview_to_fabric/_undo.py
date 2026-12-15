@@ -203,6 +203,12 @@ class UndoPlanner:
         op["destination_label"] = target["destination"].get("name")
 
     def _undo_create_domain(self, op, target) -> None:
+        if (target.get("result") or {}).get("existing"):
+            # The domain was already in Fabric when the change ran; it was adopted,
+            # not created, so undo never deletes it.
+            self._keep(op, "domain")
+            op["destination_label"] = target["destination"].get("name")
+            return
         domain_id = target["destination"]["domain_id"]
         created_name = target["destination"].get("name")
         op.update(

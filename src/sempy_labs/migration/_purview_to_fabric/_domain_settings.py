@@ -18,6 +18,7 @@ import re
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
+from sempy_labs.migration._purview_to_fabric._contract import principal_name
 from sempy_labs.migration._purview_to_fabric._planning import (
     BLOCKED,
     DEFERRED,
@@ -83,7 +84,7 @@ def _value(principals: List[Dict[str, Any]]) -> str:
 
 def _who(principals: List[Dict[str, Any]]) -> str:
     names = [
-        f"{p['name']} ({'group' if p['type'] == 'Group' else 'person'})"
+        f"{principal_name(p)} ({'group' if p['type'] == 'Group' else 'person'})"
         for p in principals[:4]
     ]
     more = len(principals) - len(names)

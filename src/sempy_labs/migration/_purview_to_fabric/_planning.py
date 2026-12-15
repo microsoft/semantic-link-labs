@@ -696,7 +696,7 @@ class Planner:
         existing: Dict[str, List[Dict[str, Any]]] = {}
         for domain in fabric_domains or []:
             existing.setdefault(
-                str(domain.get("displayName") or "").casefold(), []
+                contract.name_key(domain.get("displayName")), []
             ).append(domain)
         ops: Dict[str, Dict[str, Any]] = {}
         seen_names: Dict[Tuple[str, str], str] = {}
@@ -754,7 +754,7 @@ class Planner:
                 op["status"] = DONE
                 op["destination"] = {"domain_id": applied, "name": name}
                 continue
-            matches = existing.get(name.casefold(), [])
+            matches = existing.get(contract.name_key(name), [])
             choice = self.decisions.get(op_id, "reuse")
             chosen = next((m for m in matches if m["id"] == choice), None)
             if matches:

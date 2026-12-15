@@ -579,7 +579,11 @@ DOMAIN_SETTING_KINDS = (
 def sub_label(row: Dict[str, Any]) -> str:
     if row.get("access_mapping"):
         principals = (row.get("after") or {}).get("principals") or []
-        who = ", ".join(str(p.get("name") or p.get("id")) for p in principals)
+        labels = row.get("principal_labels") or {}
+        who = ", ".join(
+            str(labels.get(p.get("id")) or contract.principal_name(p))
+            for p in principals
+        )
         return f"{row.get('destination_label') or ''} · {row.get('fabric_role') or ''} · {who}"
     if row.get("kind") in DOMAIN_SETTING_KINDS:
         return f"Domain {row.get('destination_label') or ''}".strip()
@@ -748,6 +752,10 @@ def worklist(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "decisions": common_decisions(members, reason_text),
                 "example": first.get("title"),
                 "destination_group": first.get("destination_group"),
+                # What the decision's title names (never parsed out of its label).
+                "access_mapping": bool(first.get("access_mapping")),
+                "role": first.get("fabric_role"),
+                "destination_label": first.get("destination_label"),
                 # The operations themselves, for the item rows (never sent as is).
                 "_members": members,
             }

@@ -396,6 +396,25 @@ def entry(decisions: Any, gid: str) -> Optional[Dict[str, Any]]:
     return value if isinstance(value, dict) and value else None
 
 
+def workspace_names(decisions: Any) -> Dict[str, str]:
+    """Workspace display names recorded in destination decisions, by lowercase ID.
+
+    Names a workspace the person cannot read in Fabric (or one Fabric does not
+    return) the way Explore shows it, instead of its raw ID.
+    """
+
+    names: Dict[str, str] = {}
+    try:
+        values = decisions.subjects(ASPECT).values()
+    except Exception:
+        return names
+    for value in values:
+        ws = value.get("workspace") if isinstance(value, dict) else None
+        if isinstance(ws, dict) and ws.get("id") and ws.get("name"):
+            names.setdefault(str(ws["id"]).lower(), str(ws["name"]))
+    return names
+
+
 def planned_workspace(value: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """``{"name", "capacity_id", "domain_id"}`` when the entry creates a workspace."""
 

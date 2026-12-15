@@ -20,7 +20,7 @@ TYPES = (
     ("policy", "Policy saves"),
     ("decisions", "Decisions"),
     ("requests", "Requests"),
-    ("connections", "Connections"),
+    ("connections", "Fabric connections"),
     ("reads", "Reads and reassess"),
     ("other", "Other"),
 )

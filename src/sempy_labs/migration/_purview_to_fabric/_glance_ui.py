@@ -397,6 +397,18 @@ class GlanceMixin:
         name = (obj or {}).get("name") or row.get("source_label") or row.get("title")
         destination = op.get("destination") or {}
         dest = destination.get("name") or (op.get("after") or {}).get("name")
+        if row.get("access_mapping") or (obj or {}).get("object_type") in (
+            "policy",
+            "metadata_policy",
+        ):
+            # A Purview policy's name is an internal ID (dgpolicy_businessdomain_...):
+            # name the role it grants and where, never the policy object.
+            name = row.get("source_label") or "Purview role"
+            dest = " · ".join(
+                str(v)
+                for v in (row.get("destination_label"), row.get("fabric_role"))
+                if v
+            )
         if row.get("kind") == "guided_landing":
             dest = "set up manually"
         return {
@@ -704,19 +716,31 @@ class GlanceMixin:
             }
         if kind in _SETTING_TEXT:
             what, source_text, fabric_text = _SETTING_TEXT[kind]
+            src_type = f"Purview domain {source_text}"
+            fab_type = f"Fabric domain {fabric_text}"
+            if first.get("access_mapping"):
+                # A Purview role mapped to a Fabric role (Policy > People and access),
+                # not the domain's own administrators setting.
+                src_type = (
+                    "Purview "
+                    + str(first.get("source_label") or "role").split(" · ")[-1].lower()
+                )
+                fabric_text = str(first.get("fabric_role") or what).lower()
+                fab_type = f"Fabric domain {fabric_text}"
+                what = f"{fabric_text} of this domain"
             domain = first.get("destination_label") or row.get("label") or ""
             rec = first.get("recommendation") or {}
             tier = rec.get("confidence") or "low"
             ask = f"Approve the {what}?"
             frm = {
                 "i": "purview_domain",
-                "type": f"Purview domain {source_text}",
+                "type": src_type,
                 "name": domain,
                 "sub": "",
             }
             to = {
                 "i": "fabric_domain",
-                "type": f"Fabric domain {fabric_text}",
+                "type": fab_type,
                 "name": rec.get("label") or what,
                 "sub": "only after you approve",
                 "tone": "fab",

@@ -68,6 +68,37 @@ def test_ready_work_in_a_workspace_the_actor_cannot_write_is_blocked_for_them():
     assert _ops(adi)[DESC]["status"] == "ready"
 
 
+def test_domain_level_work_never_needs_someone_with_write_in_the_workspace():
+    """Demo dry run: a Viewer of the workspace ran its domain work (the admin APIs
+    need Fabric administrator, not a workspace role); only item writes there wait
+    for someone with write, and the bucket counts only those."""
+
+    store, fabric = MemoryStateStore(), _fabric()
+    adi, _ = fakes.make_session(store=store, fabric=fabric, fabric_assets=True)
+    adi.connect()
+    adi.inventory()
+    ops = adi.plan()["operations"]
+    domain_level = [
+        o
+        for o in ops
+        if o["kind"]
+        in ("assign_workspace_domain", "assign_domain_role", "create_domain")
+    ]
+    assert any(
+        o["kind"] == "assign_workspace_domain"
+        and o["destination"]["workspace_id"] == fakes.WS_SALES
+        for o in domain_level
+    )
+    assert not any(o.get("run_blocked") for o in domain_level)
+    assert all(
+        o["kind"] in ("apply_item_tags", "set_item_description", "set_item_label")
+        for o in ops
+        if o.get("run_blocked")
+    )
+    checks = {c["operation"]: c for c in adi.preflight()["checks"]}
+    assert checks["Assign workspaces to a domain"]["requires"] == "Fabric administrator"
+
+
 def test_open_work_there_can_still_be_decided_and_says_who_runs_it():
     fabric = _fabric()
     fabric.roles[ADI] = {}  # no role in either workspace

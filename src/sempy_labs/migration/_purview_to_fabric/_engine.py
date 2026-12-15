@@ -102,15 +102,16 @@ WORKSPACE_WRITES = frozenset(
         "set_item_description",
         "set_item_label",
         "apply_item_tags",
-        "assign_workspace_domain",
         "delete_shortcut",
         "delete_mirror",
         "stop_mirror",
         "restore_item_description",
-        "restore_workspace_domain",
         "remove_item_tags",
     }
 )
+# Domain-level writes (domains, their roles, and which workspaces they hold) use the
+# Fabric admin APIs: they need Fabric administrator, never a role on a workspace, so
+# a Viewer of the workspace can run them (demo dry run, AC-30.1).
 _ROLE_TEXT = {"read": "Viewer", None: "no role"}
 _NEEDS_WRITE = "Needs Contributor on '"
 # Blockers that only say this actor's own access to the workspace falls short.
@@ -4757,6 +4758,7 @@ class MigrationSession:
             lambda op, g: own_only(op) and deps_in(op, g),
         )
         names: Dict[str, Optional[str]] = {}
+        recorded: Optional[Dict[str, str]] = None
         for i, workspace in lacking.items():
             op = by_id[i]
             if workspace not in names:
@@ -4764,6 +4766,19 @@ class MigrationSession:
                     names[workspace] = fabric.workspace_name(workspace)
                 except Exception:
                     names[workspace] = None
+                if not names[workspace]:
+                    if recorded is None:
+                        from sempy_labs.migration._purview_to_fabric import (
+                            _destinations as destinations,
+                        )
+
+                        try:
+                            recorded = destinations.workspace_names(
+                                Decisions(self.state)
+                            )
+                        except Exception:
+                            recorded = {}
+                    names[workspace] = recorded.get(workspace.lower())
             name = names[workspace] or workspace
             role = _ROLE_TEXT.get(roles.get(workspace), roles.get(workspace))
             opened = open_decisions(op)

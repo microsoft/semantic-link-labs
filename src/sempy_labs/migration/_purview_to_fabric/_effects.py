@@ -64,7 +64,8 @@ def observe_effect(
                 found = [
                     d
                     for d in fabric.list_domains()
-                    if str(d.get("displayName")) == dest["name"]
+                    if contract.name_key(d.get("displayName"))
+                    == contract.name_key(dest["name"])
                     and (d.get("parentDomainId") or None)
                     == (dest.get("parent") or None)
                 ]

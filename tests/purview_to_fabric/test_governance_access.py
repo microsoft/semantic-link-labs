@@ -137,6 +137,40 @@ def test_domain_roles_create_explicit_approval_questions(role, target):
     ]
 
 
+def test_access_decisions_name_people_never_by_a_bare_object_id():
+    """Demo dry run: without Graph (a notebook), a Purview role holder was shown by
+    its object ID in the decision's title and answers. The signed-in person is
+    named; anyone else unnamed is 'Unnamed user …'. The grant still binds the IDs."""
+
+    import re
+
+    from sempy_labs.migration._purview_to_fabric._queues import sub_label
+
+    me = "b13cdeb6-5169-4c8c-8d4e-61a1eb363bad"
+    stranger = "0f0f0f0f-1111-2222-3333-444455556666"
+    fabric = AccessFabric()
+    fabric.object_id = me
+    session, _ = _session(
+        fabric=fabric,
+        uc=[_payload("governance_domain_owner", principals=[me, stranger])],
+    )
+    ops = _access(session)
+    labels = {}
+    for op in ops:
+        labels.update(op["principal_labels"])
+    assert labels == {me: fabric.actor()["name"], stranger: "Unnamed user \u20266666"}
+    shown = [sub_label(op) for op in ops] + [
+        c["label"] for op in ops for c in op["choices"]
+    ]
+    shown += [op["recommendation"]["label"] for op in ops]
+    guid = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    assert shown and not [t for t in shown if guid.search(t)]
+    assert {p["id"] for op in ops for p in op["destination"]["principals"]} == {
+        me,
+        stranger,
+    }
+
+
 def test_workspace_mapping_reads_collection_roles_and_requires_human_approval():
     session, fabric = _session(
         dm=[_payload("data_reader", "sales", "CollectionReference")]

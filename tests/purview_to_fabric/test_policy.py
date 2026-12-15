@@ -1725,6 +1725,38 @@ def test_replanned_home_is_published_only_with_matching_policy(monkeypatch):
     assert seen[-1]["plan_id"] == widget.policy["plan_id"]
 
 
+def test_a_cold_start_keeps_the_saved_overview_and_builds_the_worklist_after(
+    monkeypatch,
+):
+    """Audit final8: Overview read from the saved revision stays on screen while that
+    same revision loads (it never goes back to counting), and on a large plan the
+    Worklist is built after Overview, not before it."""
+
+    from sempy_labs.migration._purview_to_fabric import _widget
+
+    ctl, widget, _ = hp.restarted_with_policy()
+    monkeypatch.setattr(_widget, "DEFER_WORKLIST_OPS", 0)
+    widget.tab, widget.decide = "connect", {}
+    ctl.handle({"action": "home_summary"})
+    shown = widget.home
+    assert shown["queues"] and shown["saved"] and not shown.get("evaluating")
+    seen = []
+    publish_tasks = ctl._publish_tasks
+
+    def recording(*args, **kwargs):
+        seen.append(dict(widget.home))
+        return publish_tasks(*args, **kwargs)
+
+    monkeypatch.setattr(ctl, "_publish_tasks", recording)
+    ctl.handle({"action": "plan", "saved": True})
+    assert seen and not any(h.get("evaluating") for h in seen)
+    assert widget.home["plan_id"] == shown["plan_id"] == widget.policy["plan_id"]
+    assert widget.home["queues"] == shown["queues"]
+    assert widget.decide["stale"] and not widget.decide.get("worklist")
+    ctl.handle({"action": "view", "view": "groups"})
+    assert not widget.decide.get("stale") and widget.decide["worklist"]
+
+
 def test_failed_plan_publication_exits_counting_with_an_error(monkeypatch):
     ctl, widget, _ = hp.restarted_with_policy()
 

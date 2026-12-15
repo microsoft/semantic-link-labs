@@ -2260,9 +2260,15 @@ def run_preflight(
     checks.append(
         {
             "operation": "Assign workspaces to a domain",
-            "requires": "Domain admin or domain contributor, and Admin on the workspace",
-            "result": UNKNOWN,
-            "detail": "Checked by the service when an approved operation runs.",
+            # Domains - Assign Domain Workspaces By Ids (admin API): no workspace role.
+            "requires": "Fabric administrator",
+            "result": DENIED_PERMISSION if domains == DENIED_PERMISSION else UNKNOWN,
+            "detail": (
+                "Blocked: the current identity cannot read tenant domains, so it is not "
+                "a Fabric administrator."
+                if domains == DENIED_PERMISSION
+                else "Checked by the service when an approved operation runs."
+            ),
         }
     )
     tags, tags_detail = probed["tags"]

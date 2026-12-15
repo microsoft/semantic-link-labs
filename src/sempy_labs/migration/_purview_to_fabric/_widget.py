@@ -512,7 +512,7 @@ _V2_CSS = r"""
 .slls-p2f button.p2f-dchip:focus-visible { outline:2px solid var(--ui-accent); outline-offset:1px; }
 .slls-p2f .p2f-insp-more { position:sticky; bottom:-16px; margin:8px -18px -16px; padding:22px 18px 8px; text-align:center; font-size:12px; font-weight:600; color:var(--ui-accent); background:linear-gradient(to bottom, transparent, var(--ui-bg) 60%); pointer-events:none; }
 .slls-p2f .p2f-insp.at-end .p2f-insp-more { display:none; }
-.slls-p2f .gl-olist > .p2f-insp .p2f-insp-more { display:none; }
+.slls-p2f .gl-olist > .p2f-inspitem > .p2f-insp .p2f-insp-more { display:none; }
 .slls-p2f .gl-oout .p2f-ochip { white-space:nowrap; }
 @container olist (max-width: 760px) { .slls-p2f .gl-ohead, .slls-p2f .gl-orow { grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr) 118px; } .slls-p2f .gl-ocur, .slls-p2f .gl-oconf, .slls-p2f .gl-ohead > :nth-child(4), .slls-p2f .gl-ohead > :nth-child(6) { display:none; } }
 @container olist (max-width: 480px) { .slls-p2f .gl-ohead, .slls-p2f .gl-orow { grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr); } .slls-p2f .gl-oout, .slls-p2f .gl-ohead > :nth-child(5) { display:none; } }
@@ -557,6 +557,10 @@ _V2_CSS = r"""
 .slls-p2f .p2f-qcard { padding:24px 28px; }
 .slls-p2f .p2f-qtop { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 6px; font-size:13px; text-transform:none; letter-spacing:0; }
 .slls-p2f .p2f-qcount { font-weight:600; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-qjust { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 12px; padding:8px 12px; border-radius:var(--ui-radius-sm, 6px); background:var(--ui-accent-soft); color:var(--ui-text); font-size:13px; animation:p2f-qjust-in .25s ease-out; }
+.slls-p2f .p2f-qjust svg { width:16px; height:16px; color:var(--ui-accent); flex:0 0 auto; }
+@keyframes p2f-qjust-in { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion: reduce) { .slls-p2f .p2f-qjust { animation:none; } }
 .slls-p2f .p2f-qtitle { font-size:20px; line-height:1.3; font-weight:650; letter-spacing:-0.01em; margin:0 0 16px; }
 .slls-p2f .p2f-qcard .ui-map { margin-bottom:16px; }
 .slls-p2f .p2f-qrec { display:block; padding:12px 16px; border-radius:10px; background:var(--ui-accent-soft); border:0; margin:0 0 14px; }
@@ -900,9 +904,9 @@ _V2_CSS = r"""
 .slls-p2f .p2f-plan.insp-inline .gl-objmain { grid-row:auto; }
 .slls-p2f .p2f-plan.insp-inline .p2f-ptree { grid-row:auto; }
 /* In the list flow the page scrolls, so the inspector never scrolls or clips on its own. */
-.slls-p2f .p2f-plan.insp-inline .gl-olist > .p2f-insp, .slls-p2f .gl-olist > .p2f-insp { position:static; width:auto; margin:6px 8px 12px; max-height:none; overflow:visible; overscroll-behavior:contain; box-shadow:var(--ui-shadow-md); border:1px solid var(--ui-accent); background:var(--ui-bg); }
-.slls-p2f .gl-olist > .p2f-insp:focus { outline:none; }
-.slls-p2f .gl-olist > .p2f-insp:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
+.slls-p2f .p2f-plan.insp-inline .gl-olist > .p2f-inspitem > .p2f-insp, .slls-p2f .gl-olist > .p2f-inspitem > .p2f-insp { position:static; width:auto; margin:6px 8px 12px; max-height:none; overflow:visible; overscroll-behavior:contain; box-shadow:var(--ui-shadow-md); border:1px solid var(--ui-accent); background:var(--ui-bg); }
+.slls-p2f .gl-olist > .p2f-inspitem > .p2f-insp:focus { outline:none; }
+.slls-p2f .gl-olist > .p2f-inspitem > .p2f-insp:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
 @container p2f (max-width:860px){ .slls-p2f .p2f-plan.with-tree.insp-inline { grid-template-columns:minmax(0,1fr); } }
 .slls-p2f .p2f-insp { scroll-margin-top:72px; }
 .slls-p2f .p2f-qrecpill.guess { background:var(--ui-bg-secondary); color:var(--ui-text-secondary); border:1px dashed var(--ui-border-strong); }
@@ -1278,7 +1282,9 @@ _WIDGET_CSS += """
 .slls-p2f .pol-rule { display:grid; grid-template-columns:36px minmax(0,1fr) auto 96px auto; gap:12px; align-items:center; min-height:52px; padding:8px 16px; border-bottom:1px solid var(--ui-border); }
 .slls-p2f .pol-rule:last-child { border-bottom:0; }
 .slls-p2f .pol-rule:hover { background:var(--ui-surface); }
-.slls-p2f .pol-rule.off .pol-sentence, .slls-p2f .pol-rule.off .pol-reach { opacity:.5; }
+.slls-p2f .pol-rule.off .pol-sentence { opacity:.72; }
+.slls-p2f .pol-rule.off .pol-reach .slls-p2f-link { color:var(--ui-text-muted); }
+.slls-p2f p a[href]:not(.slls-p2f-btn) { text-decoration:underline; text-underline-offset:2px; }
 .slls-p2f .pol-sentence { font-size:14px; line-height:1.9; min-width:0; }
 .slls-p2f .pol-tags { display:inline-flex; gap:4px; vertical-align:middle; }
 .slls-p2f .pol-chip { display:inline-block; padding:1px 6px; margin:0 1px; font:inherit; font-size:13.5px; font-weight:600; min-width:4ch; height:auto; line-height:1.5; color:var(--ui-accent); background:var(--ui-accent-soft); border:1px solid transparent; border-bottom:1.5px dashed var(--ui-accent); border-radius:6px; }
@@ -2258,6 +2264,14 @@ function render({ model, el }) {
         s.savedScheduled = true;
         setTimeout(() => { s.savedScheduled = false; if (!plan().plan_id) bgDispatch("plan", { saved: true }); }, 0);
     }
+    // Overview defers the Worklist on a large plan (a faster cold start); it is built
+    // once in the background as soon as nothing else runs, so Plan opens ready.
+    function prefetchWorklist() {
+        const pid = plan().plan_id;
+        if (!s.kernelHeard || !pid || !(model.get("decide") || {}).stale || model.get("busy") || s.pending || s.wlPrefetched === pid) return;
+        s.wlPrefetched = pid;
+        bgDispatch("view", { view: "groups" });
+    }
     function needPlan(box, title, detail) {
         if (!connected()) { box.innerHTML = `<div class="slls-p2f-empty">Connect to a Purview account first.</div>`; return true; }
         if (!(model.get("snapshot") || {}).snapshot_id) { box.innerHTML = `<div class="slls-p2f-empty">Run an inventory first.</div>`; return true; }
@@ -2381,6 +2395,7 @@ function render({ model, el }) {
         // Go through the same ordered request queue as clicks; never start work in
         // a restored output whose kernel has not spoken to this widget.
         if (s.kernelHeard && h.saved) requestSavedPlan();
+        else setTimeout(prefetchWorklist, 0);
     }
     function automaticPlanNotice(h) {
         const u = h.plan_update;
@@ -2392,9 +2407,9 @@ function render({ model, el }) {
     // loaded, else from the saved plan's queues (questions are then not counted apart).
     function outcomeData(h) {
         const pc = (pol().counts && Object.keys(pol().counts).length) ? pol().counts : null;
-        if (pc) { const five = fiveShown(pc); return { five, questions: wlData().problem ? (wlData().left || null) : decLeft(pc), changes: (five.find((o) => o.key === "needs") || {}).count || 0, exact: true }; }
+        if (pc) { const five = fiveShown(pc); return { five, questions: wlData().problem ? (wlData().left || null) : decLeft(pc), changes: needsChangesShown(), exact: true }; }
         const q = h.queues || {};
-        return { five: fiveOf({ approve: q.ready, done: q.done != null ? q.done : h.applied, left: q.needs, blocked: q.blocked, hidden: q.hidden }), questions: wlData().left || null, changes: q.needs || 0, exact: false };
+        return { five: fiveOf({ approve: q.ready, done: q.done != null ? q.done : h.applied, left: q.needs, blocked: q.blocked, hidden: q.hidden }), questions: wlData().left || null, changes: needsChangesShown(), exact: false };
     }
     function outcomeCard(h) {
         const od = outcomeData(h);
@@ -2978,7 +2993,7 @@ function render({ model, el }) {
         const w = wlData();
         const left = w.left || 0;
         // Distinct changes: questions can share them, so their counts do not add up.
-        const changes = Math.max(w.changes || 0, polCounts().left || 0, w.pending_changes || 0);
+        const changes = needsChangesShown();
         // Progress in the same unit as everywhere else: changes with an outcome.
         const pcAll = pol().counts && Object.keys(pol().counts).length ? fiveShown(pol().counts) : null;
         const items = pcAll ? pcAll.reduce((a, o) => a + o.count, 0) : Math.max(w.items || 0, (model.get("home") || {}).operations || 0);
@@ -3186,6 +3201,16 @@ function render({ model, el }) {
         return { tasks: rows.length, changes: rows.reduce((n, r) => n + qChanges(r), 0) };
     }
     const manualText = (m) => `${num(m.tasks)} manual task${m.tasks === 1 ? "" : "s"}${m.changes ? ` (${num(m.changes)} change${m.changes === 1 ? "" : "s"})` : ""}`;
+    // One number for "changes that need you" on every page (Overview, Plan, Policy): the
+    // outcome bar's Needs you. Without policy counts, the saved plan's queues.
+    function needsChangesShown() {
+        const pc = pol().counts && Object.keys(pol().counts).length ? pol().counts : null;
+        if (pc) return (fiveShown(pc).find((o) => o.key === "needs") || {}).count || 0;
+        const q = (model.get("home") || {}).queues || {};
+        if (q.needs != null) return q.needs;
+        const w = wlData();
+        return Math.max(w.changes || 0, w.pending_changes || 0);
+    }
     function fiveShown(c) {
         const five = fiveOf(c);
         const w = decideView().worklist;
@@ -3645,6 +3670,10 @@ function render({ model, el }) {
         const w = decideView().worklist || { rows: [], stages: [], left: 0 };
         const pc = pol().counts || {};
         const needs = pc.left != null ? pc.left : ((model.get("home") || {}).queues || {}).needs || 0;
+        // The first plan load (or a re-evaluation) is still in flight: that is loading,
+        // never an error (a cold start must not look broken).
+        const inflight = !decideView().worklist || !!model.get("busy") || !!(model.get("home") || {}).evaluating;
+        if (!w.left && needs && inflight && !w.problem) return { ...w, loading: true };
         if (!w.left && needs) return { ...w, pending_changes: needs, problem: w.problem || "Changes still need you. Their open decisions are not available yet; review them in Changes." };
         return w;
     };
@@ -3824,6 +3853,9 @@ function render({ model, el }) {
     const accountOf = (r) => { const l = String(r.label || ""); const i = l.lastIndexOf(" \u00b7 "); return i < 0 ? (r.title || l) : l.slice(i + 3); };
     const typeOf = (r) => { const l = String(r.label || ""); const i = l.lastIndexOf(" \u00b7 "); let t = i < 0 ? "" : l.slice(0, i); SHORT_TYPE.forEach(([re, x]) => { t = t.replace(re, x); }); return t; };
     const domainOf = (r) => String(r.label || r.title || "").replace(/^Domain /, "");
+    // The domain or workspace a decision is about: its own field, else the first part of
+    // its label (an access decision's label also names the role and the people).
+    const placeOf = (r) => r.destination_label || domainOf(r).split(" \u00b7 ")[0];
     // A plain question for every card, never the engine's reason.
     function qTitle(r) {
         const name = r.title || r.label || "";
@@ -3835,8 +3867,8 @@ function render({ model, el }) {
         if (r.guided) return `Set up ${name} manually`;
         const aspects = (r.decisions || []).map((d) => d.aspect);
         if (aspects.includes("connection")) return `Which connection should Fabric use for ${accountOf(r)}?`;
-        if (r.kind === "assign_workspace_role") return `Who should get access to ${r.destination_label || domainOf(r)}?`;
-        if (r.kind === "assign_domain_role") return r.access_mapping ? `Who should get access to the ${domainOf(r)} domain?` : `Who should administer the ${domainOf(r)} domain?`;
+        if (r.kind === "assign_workspace_role") return `Who should get ${r.role ? `${r.role} ` : ""}access to ${placeOf(r)}?`;
+        if (r.kind === "assign_domain_role") return r.access_mapping ? `Who should be ${String(r.role || "given access").toLowerCase()} of the ${placeOf(r)} domain?` : `Who should administer the ${placeOf(r)} domain?`;
         if (r.kind === "set_domain_certifiers") return `Who should certify content in the ${domainOf(r)} domain?`;
         if (r.kind === "set_domain_contributors") return `Who can add content to the ${domainOf(r)} domain?`;
         if (aspects.includes("reuse")) return `Use the existing Fabric domain \u201c${domainOf(r)}\u201d?`;
@@ -4007,7 +4039,7 @@ function render({ model, el }) {
                 f.kind === "bool" ? `<select class="slls-p2f-input" ${attrs}>${option("true", "Promote to a Fabric domain", String(v))}${option("false", "Keep its level-based destination", String(v))}</select>` :
                 `<input class="slls-p2f-input" ${attrs} value="${esc(Array.isArray(v) ? v.join(", ") : v)}">`;
             const hint = f.kind === "pattern" ? `Keep ${key === "lakehouse" ? "{source}" : key === "stage_workspace" ? "{domain} and {stage}" : "{domain}"} in the name; it is filled in for each destination.` : f.kind === "list" ? "Separate words with commas. Leave empty to match none." : "Changes are previewed. Save when you are ready.";
-            return `<details class="pol-edit"><summary aria-label="Edit ${esc(f.label)}">${esc(text)}</summary><div class="pol-edit-pop"><label>${esc(f.label)}${input}</label><span class="slls-p2f-muted">${esc(hint)}</span><button class="slls-p2f-link" data-tpl-close>Done</button></div></details>`;
+            return `<details class="pol-edit"><summary aria-label="${esc(text)}, edit ${esc(f.label)}">${esc(text)}</summary><div class="pol-edit-pop"><label>${esc(f.label)}${input}</label><span class="slls-p2f-muted">${esc(hint)}</span><button class="slls-p2f-link" data-tpl-close>Done</button></div></details>`;
         };
         const p = r.preview || {};
         const a = p.applies || {};
@@ -4371,6 +4403,7 @@ function render({ model, el }) {
     function worklistHtml(dv) {
         const { rows, at, row } = wlCurrent();
         const w = wlData();
+        if (w.loading) return `<div class="slls-p2f-card" data-testid="wl-loading" role="status" aria-live="polite"><h3>Loading open decisions\u2026</h3><p class="slls-p2f-muted">Reading your saved plan. This can take a moment for a large estate.</p>${K.skeleton ? K.skeleton(3) : ""}</div>`;
         if (w.problem) {
             return `<div class="slls-p2f-card" data-testid="questions-degraded" role="alert"><h3>Open decisions need attention</h3><p>${esc(w.problem)}</p><button class="slls-p2f-btn" data-dtab-go="all">Review changes</button><button class="slls-p2f-btn" data-plan ${busyAttr()}>Try again</button></div>`;
         }
@@ -4381,16 +4414,20 @@ function render({ model, el }) {
         const qs = qOpen(rows);
         const qi = qs.indexOf(row);
         const kind = qLater(row) ? "later" : qManual(row) ? "manual" : "q";
+        const openIds = new Set(qs.map((r) => r.id));
+        const doneN = s.wlAnswered ? [...s.wlAnswered].filter((id) => !openIds.has(id)).length : 0;
+        const position = `Decision ${esc(num(doneN + qi + 1))} of ${esc(num(doneN + qs.length))}`;
+        const just = s.wlJust && s.wlJust.id !== row.id && Date.now() - s.wlJust.at < 10000 ? `<p class="p2f-qjust" role="status" data-testid="q-just">${I.check}<span><b>Answered:</b> ${esc(s.wlJust.title)}</span><span class="slls-p2f-muted">\u00b7 next decision below</span></p>` : "";
         const confirm = s.confirm ? banner("", I.alert, `${esc(s.confirm.text)} <button class="slls-p2f-btn primary" data-confirm ${busyAttr()}>Confirm</button> <button class="slls-p2f-btn" data-confirm-cancel>Cancel</button>`) : "";
-        const where = kind === "later" ? `${outcomeChip("later")}<span>Not a decision now: it can wait</span>` : kind === "manual" ? `${outcomeChip("manual")}<span>Not a decision: a manual task, listed in Run</span>` : `<span class="p2f-qcount">${row.done ? "Answered" : `Decision ${esc(num(qi + 1))} of ${esc(num(qs.length))}`}</span>`;
+        const where = kind === "later" ? `${outcomeChip("later")}<span>Not a decision now: it can wait</span>` : kind === "manual" ? `${outcomeChip("manual")}<span>Not a decision: a manual task, listed in Run</span>` : `<span class="p2f-qcount">${row.done ? "Answered" : position}</span>`;
         const top = `<div class="slls-p2f-wl-eyebrow p2f-qtop">${where}<span class="slls-p2f-muted">\u00b7 Affects ${esc(num(qChanges(row)))} change${qChanges(row) === 1 ? "" : "s"}${s.wlSkip && s.wlSkip[row.id] ? " \u00b7 postponed" : ""}</span>${row.done ? '<span class="gl-pill o-later">Later</span>' : ""}</div>`;
         const custom = row.type === "dest" ? qDestBody(row) : row.type === "group" && !row.guided ? qGroupBody(row) : null;
         const body = custom != null ? custom : row.type === "conns" ? wlConnsCard(row) : row.type === "dest" ? wlDestCard(row) : row.type === "defer" ? wlDeferCard(row) : row.type === "curate" ? wlCurateCard(row) : row.type === "review" ? wlReviewCard(row) : wlGroupCard(row);
         const nOpts = (body.match(/data-q-key=/g) || []).length;
         const side = detailHtml() || (s.side ? `<aside class="slls-p2f-detail slls-p2f-detail-empty" aria-label="Change details">${K.empty("inbox", "Details", "Open an item to see its details, its curation, comments and agent suggestions here.")}</aside>` : "");
         // Below 1100 px the list folds into this switcher, so the question comes first.
-        const switcher = `<button type="button" class="p2f-qswitch" data-q-switch data-testid="q-switch" aria-expanded="${!!s.qListOpen}" aria-controls="p2f-qlist-${qlistId}"><span><b>${kind === "q" && !row.done ? `Decision ${esc(num(qi + 1))} of ${esc(num(qs.length))}` : esc(num(qs.length)) + " open decisions"}</b><span class="slls-p2f-muted"> \u00b7 ${s.qListOpen ? "hide the list" : "all open decisions"}</span></span><span class="p2f-qcaret" aria-hidden="true"></span></button>`;
-        return `<div class="slls-p2f-wl gl-wl p2f-qwrap ${side ? "with-side" : ""} ${s.qListOpen ? "qopen" : ""}">${switcher}${wlRail(rows, at)}<div class="slls-p2f-card slls-p2f-wl-card gl-card p2f-qcard" data-testid="wl-card">${confirm}${top}<h2 class="p2f-qtitle">${esc(qTitle(row))}</h2>${askBandHtml(row)}${body}${askFormHtml(row)}${qKeysHtml(nOpts)}</div>${side}</div>${pickerHtml()}`;
+        const switcher = `<button type="button" class="p2f-qswitch" data-q-switch data-testid="q-switch" aria-expanded="${!!s.qListOpen}" aria-controls="p2f-qlist-${qlistId}"><span><b>${kind === "q" && !row.done ? position : esc(num(qs.length)) + " open decisions"}</b><span class="slls-p2f-muted"> \u00b7 ${s.qListOpen ? "hide the list" : "all open decisions"}</span></span><span class="p2f-qcaret" aria-hidden="true"></span></button>`;
+        return `<div class="slls-p2f-wl gl-wl p2f-qwrap ${side ? "with-side" : ""} ${s.qListOpen ? "qopen" : ""}">${switcher}${wlRail(rows, at)}<div class="slls-p2f-card slls-p2f-wl-card gl-card p2f-qcard" data-testid="wl-card">${confirm}${just}${top}<h2 class="p2f-qtitle">${esc(qTitle(row))}</h2>${askBandHtml(row)}${body}${askFormHtml(row)}${qKeysHtml(nOpts)}</div>${side}</div>${pickerHtml()}`;
     }
     // ---------------------------------------------------------------- Objects and concepts (All items, Explore)
     const objView = () => model.get("objects") || {};
@@ -4511,7 +4548,7 @@ function render({ model, el }) {
             }).join("") : "");
         }).join("");
         const changes = p.mode === "changes";
-        return `<nav class="p2f-ptree" aria-label="Where it lands" data-testid="${structure ? "structure-tree" : "plan-tree"}"><div class="p2f-ptree-h">Where it lands</div>${structure && v.summary ? `<p class="pol-structure-note">${v.summary}</p>` : ""}${node("", structure ? "Source groups" : changes ? "All changes" : "All objects", all, 0, "a")}${html}</nav>`;
+        return `<nav class="p2f-ptree" aria-label="Where it lands" data-testid="${structure ? "structure-tree" : "plan-tree"}"${structure ? ' tabindex="0"' : ""}><div class="p2f-ptree-h">Where it lands</div>${structure && v.summary ? `<p class="pol-structure-note">${v.summary}</p>` : ""}${node("", structure ? "Source groups" : changes ? "All changes" : "All objects", all, 0, "a")}${html}</nav>`;
     }
     function planFiltersHtml(v) {
         const p = v.params || {};
@@ -4844,7 +4881,13 @@ function render({ model, el }) {
         const where = s.xWhere ? `<div class="p2f-where-full" data-testid="plan-where-sources">${whereHtml()}</div>` : "";
         return `<div class="gl-modebar">${xBarHtml()}</div><div class="gl-objwrap p2f-plan p2f-explore with-tree ${det ? "with-detail" : ""}" data-testid="plan-explore">${xTreeHtml(v)}<div class="gl-objmain">${stypeLine}${planContextHtml()}${xCardHtml(v)}${where}${tools}${filters}${xSelHeadHtml(v)}${xListHtml(v)}${foot}${xSelBarHtml()}</div>${det}</div>${xDecideHtml()}${pickerHtml()}`;
     }
-    function wlAdvance() { s.wlConfirm = null; s.wlExcl = false; }
+    function wlAdvance() {
+        s.wlConfirm = null; s.wlExcl = false;
+        // The next decision can look like the one just answered (one per role, per
+        // person): say what was answered, and keep counting from where you were.
+        const cur = wlCurrent().row;
+        if (cur && !cur.done) { s.wlJust = { id: cur.id, title: qTitle(cur), at: Date.now() }; (s.wlAnswered = s.wlAnswered || new Set()).add(cur.id); }
+    }
     function drawDecide() {
         drawDecideMain();
         mountInspPickers(pane("decide"));
@@ -4857,7 +4900,7 @@ function render({ model, el }) {
             if (s.inspShown !== s.detailOp) { s.inspShown = s.detailOp; insp.focus({ preventScroll: true }); } else if (gone) insp.focus({ preventScroll: true });
         } else if (insp && pane("decide").clientWidth && pane("decide").clientWidth <= 1240) {
             const row = pane("decide").querySelector(".p2f-plan .gl-orow.on");
-            if (row) { row.after(insp); insp.closest(".p2f-plan").classList.add("insp-inline"); }
+            if (row) { const item = document.createElement("div"); item.className = "p2f-inspitem"; item.setAttribute("role", "listitem"); row.after(item); item.appendChild(insp); insp.closest(".p2f-plan").classList.add("insp-inline"); }
             insp.tabIndex = -1;
             const lost = !document.activeElement || document.activeElement === document.body || !root.contains(document.activeElement);
             if (s.inspShown !== s.detailOp) {
@@ -5028,8 +5071,9 @@ function render({ model, el }) {
         const LANDING = { ready: ["Ready", "done"], not_ready: ["Not ready", "needs"], unchecked: ["Not checked", "later"] };
         const resRows = viewRows("outcomes").map((o) => {
             const l = LANDING[o.landing];
-            const act = ["failed", "blocked", "uncertain", "pending"].includes(o.outcome) ? `<button class="slls-p2f-link" data-detail="${esc(o.op_id)}">Fix in Plan</button>` : o.outcome === "applied" ? `<button class="slls-p2f-link" data-home-go="history" title="Undo is in History">Undo</button>` : "";
-            return `<tr data-testid="result-row"><td>${objLine(o)}<div class="slls-p2f-muted">${esc(KIND_LABEL[o.kind] || o.kind)}</div></td><td>${pill(label(o.outcome), OUTCOME_CLASS[o.outcome])}</td><td>${l ? `<span class="ui-chip" data-tone="${l[1]}" data-testid="result-landing">${esc(l[0])}</span>` : '<span class="slls-p2f-muted">\u2013</span>'}</td><td>${esc(o.outcome_detail)}</td><td><span class="p2f-result-actor" title="${esc(o.outcome_actor)}">${esc(o.outcome_actor)}</span></td><td>${timeTag(o.outcome_at)}</td><td>${act}</td></tr>`;
+            const act = ["failed", "blocked", "uncertain", "pending"].includes(o.outcome) ? `<button class="slls-p2f-link" data-detail="${esc(o.op_id)}">Fix in Plan</button>` : o.outcome === "applied" && !o.outcome_reused ? `<button class="slls-p2f-link" data-home-go="history" title="Undo is in History">Undo</button>` : "";
+            const kindText = o.outcome_reused ? String(KIND_LABEL[o.kind] || o.kind).replace(/^Create /, "Reused existing ") : KIND_LABEL[o.kind] || o.kind;
+            return `<tr data-testid="result-row"><td>${objLine(o)}<div class="slls-p2f-muted"${o.outcome_reused ? ' data-testid="result-reused"' : ""}>${esc(kindText)}</div></td><td>${pill(o.outcome_reused ? "Reused" : label(o.outcome), OUTCOME_CLASS[o.outcome])}</td><td>${l ? `<span class="ui-chip" data-tone="${l[1]}" data-testid="result-landing">${esc(l[0])}</span>` : '<span class="slls-p2f-muted">\u2013</span>'}</td><td>${esc(o.outcome_detail)}</td><td><span class="p2f-result-actor" title="${esc(o.outcome_actor)}">${esc(o.outcome_actor)}</span></td><td>${timeTag(o.outcome_at)}</td><td>${act}</td></tr>`;
         });
         const resFilter = (outPage.params || {}).landing || "";
         const resChips = `<div class="p2f-fchips" role="group" aria-label="Show results">${[["", "All results"], ["not_ready", `Created but not ready (${num(notReady)})`]].map(([v, t]) => `<button class="slls-p2f-chip ${resFilter === v ? "on" : ""}" aria-pressed="${resFilter === v}" data-run-results="${v}" data-testid="results-filter-${v || "all"}">${esc(t)}</button>`).join("")}</div>`;
@@ -5075,7 +5119,7 @@ function render({ model, el }) {
     function handedWaiting() { const h = hfData(); return h.waiting ? { count: h.waiting, who: (h.waiting_people || []).join(", ") || "someone" } : null; }
     function openHand(payload, info) {
         const key = JSON.stringify(payload);
-        s.askFor = null; s.ask = { mode: "run", decide: "them" };
+        s.askFor = null; s.ask = { mode: "run", decide: "me" };
         s.askTarget = Object.assign({ run: true, decide: false, payload, key, n: 0 }, info || {});
         dispatch("handoff_suggest", Object.assign({ key }, payload));
         draw();
@@ -5126,7 +5170,7 @@ function render({ model, el }) {
             return `<li class="p2f-handws" data-testid="hand-ws"><div class="tx"><b>${esc(g.workspace || "A workspace")}</b><span class="slls-p2f-muted">${esc(num(g.count))} change${g.count === 1 ? "" : "s"}${g.open ? ` \u00b7 ${esc(num(g.open))} need${g.open === 1 ? "s" : ""} a decision` : ""} \u00b7 ${esc(who)}${g.owner_hint ? ` \u00b7 Purview owner: ${esc(g.owner_hint)}` : ""}</span></div>${use}</li>`;
         }).join("");
         const loading = !sug ? `<div class="slls-p2f-muted" data-testid="hand-loading">${K.skeleton ? K.skeleton(1) : "Reading who can write there\u2026"}</div>` : !n ? `<div class="slls-p2f-note warn" data-testid="hand-none">Nothing here can be handed off: it is applied or already handed to someone.</div>` : "";
-        const decide = a.decide === "me" ? "me" : "them";
+        const decide = a.decide === "them" ? "them" : "me";
         const decideSeg = open ? `<div class="p2f-handdec"><span class="k">${esc(num(open))} still need${open === 1 ? "s" : ""} a decision</span><div class="gl-seg" role="radiogroup" aria-label="Who decides first"><button type="button" role="radio" aria-checked="${decide === "me"}" class="${decide === "me" ? "on" : ""}" data-ask-decide="me" data-testid="hand-decide-me">I decide first, they run</button><button type="button" role="radio" aria-checked="${decide === "them"}" class="${decide === "them" ? "on" : ""}" data-ask-decide="them" data-testid="hand-decide-them">They decide and run</button></div></div>` : "";
         const suggested = groups.filter((g) => g.suggested);
         const bulk = groups.length > 1 && suggested.length ? `<button type="button" class="slls-p2f-btn" data-hand-bulk data-testid="hand-bulk" ${busyAttr()}>Hand off each workspace to its suggested owner</button>` : "";
@@ -5556,7 +5600,7 @@ function render({ model, el }) {
     // History (UX v3): Activity (every event, filtered and paged in the notebook) and
     // Applied changes (the undo workbench), with Reassess in the header.
     const HIST_TABS = [["activity", "Activity"], ["applied", "Applied changes"]];
-    const ACT_TYPES = [["runs", "Runs", "play"], ["applied", "Changes applied", "check"], ["undo", "Undo", "refresh"], ["policy", "Policy saves", "sliders"], ["decisions", "Decisions", "book"], ["requests", "Requests", "users"], ["connections", "Connections", "link"], ["reads", "Reads and reassess", "scan"], ["other", "Other", "history"]];
+    const ACT_TYPES = [["runs", "Runs", "play"], ["applied", "Changes applied", "check"], ["undo", "Undo", "refresh"], ["policy", "Policy saves", "sliders"], ["decisions", "Decisions", "book"], ["requests", "Requests", "users"], ["connections", "Fabric connections", "link"], ["reads", "Reads and reassess", "scan"], ["other", "Other", "history"]];
     const ACT_OUTCOMES = [["applied", "Applied", "done"], ["failed", "Failed", "blocked"], ["undone", "Undone", "needs"]];
     const ACT_WHEN = [["today", "Today"], ["7d", "7 days"], ["30d", "30 days"], ["all", "All"], ["custom", "Custom"]];
     const histView = () => (s.histTab === "applied" ? "history" : "activity");
@@ -6443,7 +6487,7 @@ function render({ model, el }) {
             const g = ((model.get("tasks") || {}).handoff || {}).blocked || [];
             const grp = g.find((x) => x.workspace_id === wsId) || {};
             openHand(op ? { op_id: op.op_id } : { run_ws: wsId }, { ws, n: op ? 1 : Number(d.n || 0),
-                label: op ? (op.title || "A change") : `${num(Number(d.n || 0))} change(s) in ${ws}`, title: op ? `Hand off \u201c${op.title || "this change"}\u201d to run` : grp.decide ? `Hand off the work in ${ws}: they decide and run` : `Hand off the work in ${ws} to run` });
+                label: op ? (op.title || "A change") : `${num(Number(d.n || 0))} change(s) in ${ws}`, title: op ? `Hand off \u201c${op.title || "this change"}\u201d to run` : `Hand off the work in ${ws} to run` });
             return;
         }
         const handOp = event.target.closest("[data-hand-op]");
@@ -6483,7 +6527,7 @@ function render({ model, el }) {
         }
         if (event.target.closest("[data-hand-bulk]")) {
             const tg = s.askTarget || {}, a = s.ask || {};
-            dispatch("handoff_bulk", Object.assign({ note: String(a.note || "").trim(), due: a.due || "", decide: a.decide || "them" }, tg.payload || {}));
+            dispatch("handoff_bulk", Object.assign({ note: String(a.note || "").trim(), due: a.due || "", decide: a.decide || "me" }, tg.payload || {}));
             if ((tg.payload || {}).selection) xClearPick();
             s.askFor = null; s.ask = null; s.askTarget = null; draw();
             return;
@@ -6569,7 +6613,7 @@ function render({ model, el }) {
             const choice = review ? tg.choice : null;
             if (review && !choice) { K.toast("Choose your answer on the card first."); return; }
             dispatch("ask", Object.assign({ person: String(a.person).trim(), note: String(a.note || "").trim(), mode: tg.run ? "run" : review ? "review" : "decide", label: tg.label, value: choice ? choice.value : null, value_label: choice ? choice.label : null },
-                tg.run ? Object.assign({ due: a.due || "", decide: a.decide || "them" }, tg.payload || (tg.op_id ? { op_id: tg.op_id } : { run_ws: tg.run_ws })) : tg.selection ? { selection: tg.selection } : tg.gid ? { gid: tg.gid } : tg.op_id ? { op_id: tg.op_id } : { row: tg.row }));
+                tg.run ? Object.assign({ due: a.due || "", decide: a.decide || "me" }, tg.payload || (tg.op_id ? { op_id: tg.op_id } : { run_ws: tg.run_ws })) : tg.selection ? { selection: tg.selection } : tg.gid ? { gid: tg.gid } : tg.op_id ? { op_id: tg.op_id } : { row: tg.row }));
             if (tg.selection || (tg.payload && tg.payload.selection)) xClearPick();
             s.askFor = null; s.ask = null; s.askTarget = null;
             draw();
@@ -7280,6 +7324,7 @@ function render({ model, el }) {
     });
     model.on("change:decide", () => { s.pendingScope = null; });
     model.on("change:done", () => { s.pending = null; drawStatus(); });
+    model.on("change:done", () => setTimeout(prefetchWorklist, 0));
     model.on("change:form", () => {
         s.form = Object.assign({}, s.form, model.get("form") || {});
         connectPane.querySelectorAll("[data-form]").forEach((input) => { input.value = s.form[input.dataset.form] || ""; });
@@ -7430,6 +7475,7 @@ _OP_FIELDS = (
     "op_id",
     "access_mapping",
     "fabric_role",
+    "principal_labels",
     "kind",
     "phase",
     "title",
@@ -7563,6 +7609,8 @@ def _operation_rows(
                 or None,
                 "outcome": task.get("status"),
                 "outcome_detail": plain_detail(last.get("detail")),
+                # A create that found its target already in Fabric and adopted it.
+                "outcome_reused": bool((task.get("result") or {}).get("existing")),
                 "outcome_at": last.get("at"),
                 "outcome_actor": last.get("actor"),
                 "policy": _policy_note(op),
@@ -9357,7 +9405,7 @@ class MigrationController(
             groups.append(
                 {
                     "workspace_id": ws,
-                    "workspace": "Tenant" if tenant else members[0].get("scope_name"),
+                    "workspace": "Tenant" if tenant else self._scope_name(ws),
                     "count": len(members),
                     "open": sum(1 for r in members if open_decisions(r)),
                     "ready": sum(1 for r in members if is_ready(r)),
@@ -11453,9 +11501,13 @@ class MigrationController(
             # Source groups can change with the plan; shared tokens are recomputed.
             self._dest_cache["noise"] = None
         session = self._require_session()
-        self.widget.home = dict(
-            getattr(self.widget, "home", None) or {}, evaluating=True
-        )
+        shown = dict(getattr(self.widget, "home", None) or {})
+        # Overview read from the saved revision (home_summary) stays on screen while that
+        # same revision loads (a cold start): its totals do not change. Anything else is
+        # counted again first, so no page shows totals of another plan.
+        from_saved = bool(shown.get("saved") and shown.get("queues"))
+        if not from_saved:
+            self.widget.home = dict(shown, evaluating=True)
         if plan is None:
 
             def stage(text: str) -> None:
@@ -11466,6 +11518,11 @@ class MigrationController(
                 )
 
             plan = session.plan(progress=stage)
+        if from_saved and not (
+            shown.get("plan_id") == plan.get("plan_id")
+            and (shown.get("saved") or {}).get("revision") == plan.get("revision")
+        ):
+            self.widget.home = dict(shown, evaluating=True)
         self._status(
             f"Preparing the plan for display ({len(plan['operations']):,} changes)\u2026"
         )
@@ -11543,11 +11600,12 @@ class MigrationController(
         ):
             if (
                 name == "groups"
-                and getattr(self.widget, "tab", None) == "execute"
+                and getattr(self.widget, "tab", None) in ("execute", "connect")
                 and len(operations) > DEFER_WORKLIST_OPS
             ):
-                # Run does not show the Worklist (the largest view to build, seen in
-                # Fabric: most of opening Run); it is built when Decide opens.
+                # Run and Overview do not show the Worklist (the largest view to build,
+                # seen in Fabric: most of opening Run, and of a cold start); it is built
+                # right after, in the background, or when Plan opens.
                 self.widget.decide = dict(self.widget.decide or {}, stale=True)
                 continue
             self._publish_view(name)
@@ -11661,6 +11719,22 @@ class MigrationController(
                 self._scope_names[scope] = self.session.fabric.workspace_name(scope)
             except Exception:
                 self._scope_names[scope] = None
+            if not self._scope_names[scope]:
+                # Fabric does not name it for this person (no access, or not listed):
+                # use the name recorded with the destination, as Explore shows it.
+                from sempy_labs.migration._purview_to_fabric import (
+                    _destinations as destinations,
+                )
+
+                ctx = getattr(self, "_ctx", None)
+                recorded = (
+                    destinations.workspace_names(ctx.decisions)
+                    if ctx is not None and getattr(ctx, "decisions", None) is not None
+                    else {}
+                )
+                self._scope_names[scope] = recorded.get(str(scope).lower())
+                if ctx is None:
+                    return self._scope_names.pop(scope) or scope
         return self._scope_names[scope] or scope
 
     @_timed("publish.tasks")
