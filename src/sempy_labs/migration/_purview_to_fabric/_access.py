@@ -18,6 +18,7 @@ from sempy_labs.migration._purview_to_fabric._domain_settings import (
     _domain_target,
     _people,
     _who,
+    entra_names,
     group_names,
 )
 from sempy_labs.migration._purview_to_fabric._mappings import ACCESS_ROLES
@@ -173,6 +174,20 @@ class AccessPlanner:
     def __init__(self, planner: Planner) -> None:
         self.p = planner
         self._names: Optional[Dict[str, str]] = None
+        self._dir: Optional[Dict[str, Dict[str, Any]]] = None
+
+    def _directory(self) -> Dict[str, Dict[str, Any]]:
+        """Entra names of every principal in the governance policies, read once in
+        one batch (display only: what an operation records is never changed)."""
+
+        if self._dir is None:
+            ids: List[str] = []
+            for obj in self.p.objects:
+                if obj["object_type"] in ("policy", "metadata_policy"):
+                    for membership in memberships(obj.get("payload") or {}):
+                        ids += [str(p["id"]) for p in membership["principals"]]
+            self._dir = entra_names(self.p, ids)
+        return self._dir
 
     def _known_names(self) -> Dict[str, str]:
         """Names for principals Graph cannot name (no Graph token in a notebook):
@@ -180,6 +195,9 @@ class AccessPlanner:
 
         if self._names is None:
             names: Dict[str, str] = {}
+            for pid, entry in self._directory().items():
+                if entry.get("name"):
+                    names[pid] = str(entry["name"])
             for obj in self.p.objects:
                 if obj["object_type"] == "governance_domain":
                     for person in _people(
@@ -191,7 +209,7 @@ class AccessPlanner:
             except Exception:
                 actor = {}
             if actor.get("object_id") and actor.get("name"):
-                names[str(actor["object_id"]).casefold()] = str(actor["name"])
+                names.setdefault(str(actor["object_id"]).casefold(), str(actor["name"]))
             self._names = names
         return self._names
 
@@ -200,7 +218,25 @@ class AccessPlanner:
         and approval are bound to) is unchanged."""
 
         known = self._known_names()
-        return [dict(p, name=principal_name(p, known)) for p in people]
+        return [
+            dict(
+                p, name=(known.get(str(p["id"]).casefold()) or principal_name(p, known))
+            )
+            for p in people
+        ]
+
+    def _unnamed(self, shown: List[Dict[str, Any]]) -> Dict[str, str]:
+        """Why each principal shown without a name has none (Graph's reason)."""
+
+        directory = self._directory()
+        return {
+            p["id"]: str(
+                (directory.get(str(p["id"]).casefold()) or {}).get("problem")
+                or "Microsoft Graph did not name it"
+            )
+            for p in shown
+            if str(p["name"]).startswith("Unnamed ")
+        }
 
     def build(self, domain_ops: Dict[str, Dict[str, Any]]) -> None:
         settings = self.p.mappings.get("access_roles") or {}
@@ -476,6 +512,9 @@ class AccessPlanner:
         )
         shown = self._shown(people)
         op["principal_labels"] = {p["id"]: p["name"] for p in shown}
+        unnamed = self._unnamed(shown)
+        if unnamed:
+            op["principal_problems"] = unnamed
         text = f"{role}: {_who(shown)}"
         op["recommendation"] = {
             "value": value,

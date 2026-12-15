@@ -184,7 +184,7 @@ def test_the_tasks_tab_picks_people_and_filters_by_identity():
     )
     controller.handle({"action": "plan"})
     people = {p["object_id"]: p for p in widget.tasks["people"]}
-    assert people[GUEST_OID]["value"] == "Sruly T (srulyt@microsoft.com)"
+    assert people[GUEST_OID]["value"] == "Sruly T \u00b7 srulyt@microsoft.com"
     assert people["oid-vic"]["can_update_state"] is False
     ops = [op["op_id"] for op in controller.rows][:3]
 

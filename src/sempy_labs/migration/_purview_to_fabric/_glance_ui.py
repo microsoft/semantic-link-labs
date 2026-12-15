@@ -40,10 +40,10 @@ def _last_segment(name: str) -> str:
 
 
 def _first_name(text: Optional[str]) -> str:
-    """'Ren Ito (ren@contoso.com)' -> 'Ren Ito'."""
+    """'Ren Ito (ren@contoso.com)' or 'Ren Ito · ren@contoso.com' -> 'Ren Ito'."""
 
     text = str(text or "").strip()
-    return text.split(" (", 1)[0].strip() or text
+    return text.split(" (", 1)[0].split(" \u00b7 ", 1)[0].strip() or text
 
 
 def _initials(text: Optional[str]) -> str:
@@ -76,13 +76,34 @@ class GlanceMixin:
     _wl_members: Optional[Dict[str, List[Dict[str, Any]]]] = None
 
     # -- asking someone else (FR-44) -------------------------------------------------------
+    def _entra_name_of(self, principal: Optional[Dict[str, Any]]) -> Optional[str]:
+        """The current name of a principal from the people list (by object ID)."""
+
+        oid = str((principal or {}).get("object_id") or "").casefold()
+        # Only people already read: Home on open never waits for the people list.
+        people = (getattr(self, "_people_cache", None) or {}).get("people") or []
+        if not oid or not people:
+            return None
+        return next(
+            (
+                p.get("name")
+                for p in people
+                if str(p.get("object_id") or "").casefold() == oid and p.get("name")
+            ),
+            None,
+        )
+
     def _ask_view(self, comment: Dict[str, Any], me: Dict[str, Any]) -> Dict[str, Any]:
         from sempy_labs.migration._purview_to_fabric import _proposals as proposals
         from sempy_labs.migration._purview_to_fabric._delegation import same_identity
 
         ask = comment.get("ask") or {}
-        to = (ask.get("assignee") or {}).get("actor")
+        assignee = ask.get("assignee") or {}
+        to = assignee.get("actor")
         author = comment.get("author_identity") or {}
+        # The person asked is named as Entra names them now (one name everywhere),
+        # when they are in the migration workspace's people list.
+        to = self._entra_name_of(assignee.get("principal")) or to
         resolution = comment.get("resolution") or {}
         return {
             "id": comment["comment_id"],

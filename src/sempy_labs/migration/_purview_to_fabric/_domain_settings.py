@@ -83,12 +83,60 @@ def _value(principals: List[Dict[str, Any]]) -> str:
 
 
 def _who(principals: List[Dict[str, Any]]) -> str:
-    names = [
-        f"{principal_name(p)} ({'group' if p['type'] == 'Group' else 'person'})"
-        for p in principals[:4]
-    ]
+    names = []
+    for p in principals[:4]:
+        name = principal_name(p)
+        # "Unnamed user …1a2b" already says what it is.
+        names.append(
+            name
+            if name.startswith("Unnamed ")
+            else f"{name} ({'group' if p['type'] == 'Group' else 'person'})"
+        )
     more = len(principals) - len(names)
     return ", ".join(names) + (f" and {more} more" if more > 0 else "")
+
+
+def entra_names(planner: Any, ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Entra names of ``ids`` for display (``{id casefolded: {"name"...} or
+    {"problem"}}``), read in one batch and kept on the planner."""
+
+    cache = planner.__dict__.setdefault("_entra_names", {})
+    todo = [
+        str(i) for i in dict.fromkeys(ids or []) if i and str(i).casefold() not in cache
+    ]
+    if todo:
+        try:
+            found = planner.fabric.resolve_directory_names(todo) or {}
+        except Exception:
+            found = {}
+        lowered = {str(k).casefold(): v for k, v in found.items()}
+        for i in todo:
+            cache[i.casefold()] = lowered.get(i.casefold()) or {
+                "problem": "Microsoft Graph did not name it"
+            }
+    return {str(i).casefold(): cache[str(i).casefold()] for i in ids or [] if i}
+
+
+def shown_principals(
+    planner: Any,
+    principals: List[Dict[str, Any]],
+    known: Optional[Dict[str, str]] = None,
+) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
+    """Display copies of ``principals`` named from Entra (what an operation records,
+    and its answer and approval are bound to, is unchanged), and why each one still
+    shown as "Unnamed" has no name."""
+
+    names = entra_names(planner, [str(p["id"]) for p in principals])
+    shown, unnamed = [], {}
+    for p in principals:
+        entry = names.get(str(p["id"]).casefold()) or {}
+        name = str(entry.get("name") or principal_name(p, known))
+        shown.append(dict(p, name=name))
+        if name.startswith("Unnamed "):
+            unnamed[p["id"]] = str(
+                entry.get("problem") or "Microsoft Graph did not name it"
+            )
+    return shown, unnamed
 
 
 def recommend_principals(
@@ -148,6 +196,18 @@ class DomainSettingsPlanner:
             if o["object_type"] == "governance_domain"
         }
         labels_by_domain = self._domain_labels()
+        # Every owner and steward named in one Microsoft Graph batch (display only).
+        entra_names(
+            self.p,
+            [
+                p["id"]
+                for source_id in domain_ops
+                for p in _people(
+                    (by_id.get(source_id) or {}).get("payload") or {},
+                    _OWNER_ROLES + _STEWARD_ROLES,
+                )
+            ],
+        )
         for source_id, domain_op in sorted(domain_ops.items()):
             if domain_op["kind"] not in ("create_domain", "reuse_domain") or domain_op[
                 "status"
@@ -263,6 +323,12 @@ class DomainSettingsPlanner:
             {"value": DEFER, "label": "Grant nothing now"},
         ]
         op["choice_aspect"] = "grant"
+        shown, unnamed = shown_principals(self.p, rec["principals"])
+        op["principal_labels"] = {p["id"]: p["name"] for p in shown}
+        if unnamed:
+            op["principal_problems"] = unnamed
+        op["recommendation"]["label"] = f"Grant to {_who(shown)}"
+        op["choices"][0]["label"] = f"Grant to {_who(shown)}"
         choice = self.p.decisions.get(op_id, "grant")
         op["choice"] = choice
         op["warnings"].append(
@@ -294,7 +360,7 @@ class DomainSettingsPlanner:
             op["note"] = (
                 f"Fabric has no API for domain certifiers: in the Fabric admin portal, "
                 f"open Domains > '{name}' > Domain settings > Certification and add "
-                f"{_who(rec['principals'])}."
+                f"{_who(shown)}."
             )
 
     def _plan_unrecommended(self, domain_op, obj, name, role, groups, names) -> None:

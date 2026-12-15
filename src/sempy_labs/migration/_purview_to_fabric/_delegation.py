@@ -142,6 +142,25 @@ def principal_label(principal: Dict[str, Any]) -> str:
     return name or str(upn or principal.get("object_id") or "")
 
 
+def person_text(principal: Dict[str, Any]) -> str:
+    """How a person is shown and picked: their name, then their user principal name
+    (``"Ren Tanaka · ren@contoso.com"``), or what kind of principal it is."""
+
+    name = principal.get("name") or ""
+    upn = friendly_upn(principal.get("upn"))
+    kind = principal.get("type") or "User"
+    detail = (
+        upn
+        if kind == "User"
+        else {"Group": "group", "ServicePrincipal": "service principal"}.get(
+            kind, str(kind)
+        )
+    )
+    if name and detail and name.casefold() != str(detail).casefold():
+        return f"{name} \u00b7 {detail}"
+    return name or str(upn or principal.get("object_id") or "")
+
+
 def principal_key(principal: Optional[Dict[str, Any]]) -> Optional[str]:
     if not principal or not principal.get("object_id"):
         return None

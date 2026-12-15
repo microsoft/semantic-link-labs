@@ -55,6 +55,7 @@ from sempy_labs.migration._purview_to_fabric._delegation import (
     friendly_upn,
     op_scope,
     principal_label,
+    person_text,
     readiness_markdown as render_readiness,
     wave_summaries,
 )
@@ -560,6 +561,29 @@ _V2_CSS = r"""
 .slls-p2f .p2f-qjust { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 12px; padding:8px 12px; border-radius:var(--ui-radius-sm, 6px); background:var(--ui-accent-soft); color:var(--ui-text); font-size:13px; animation:p2f-qjust-in .25s ease-out; }
 .slls-p2f .p2f-qjust svg { width:16px; height:16px; color:var(--ui-accent); flex:0 0 auto; }
 @keyframes p2f-qjust-in { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+.slls-p2f .p2f-qunnamed { display:flex; align-items:flex-start; gap:8px; margin:-8px 0 14px; font-size:12.5px; line-height:1.45; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-qunnamed svg { width:15px; height:15px; flex:0 0 auto; margin-top:1px; }
+.slls-p2f .p2f-combo { position:relative; min-width:0; }
+.slls-p2f .p2f-combo > input { width:100%; box-sizing:border-box; }
+.slls-p2f .p2f-combo-w18 { display:inline-block; width:18em; max-width:100%; vertical-align:middle; }
+.slls-p2f .p2f-xassign .p2f-combo { flex:1 1 16em; max-width:26em; }
+.slls-p2f .p2f-combo-list { position:absolute; z-index:40; left:0; right:0; top:calc(100% + 4px); min-width:min(100%, 300px); max-height:280px; overflow:auto; overscroll-behavior:contain; padding:4px; border:1px solid var(--ui-border); border-radius:10px; background:var(--ui-bg-solid, var(--ui-bg)); box-shadow:var(--ui-shadow-lg); color:var(--ui-text); font-size:13px; text-align:left; }
+.slls-p2f .p2f-combo-list[hidden] { display:none; }
+.slls-p2f .p2f-combo-h { padding:8px 10px 4px; font-size:11px; font-weight:600; letter-spacing:.02em; color:var(--ui-text-secondary); }
+.slls-p2f .p2f-combo-h:first-child { padding-top:4px; }
+.slls-p2f .p2f-combo-opt { display:flex; align-items:center; gap:10px; min-height:40px; padding:6px 10px; border-radius:7px; cursor:pointer; }
+.slls-p2f .p2f-combo-opt:hover { background:var(--ui-bg-hover); }
+.slls-p2f .p2f-combo-opt.active { background:var(--ui-accent-soft); box-shadow:inset 2px 0 0 var(--ui-accent); }
+.slls-p2f .p2f-combo-opt.active .tx .s, .slls-p2f .p2f-combo-opt.active .p2f-combo-b { color:var(--ui-text); }
+.slls-p2f .p2f-combo-opt .gl-ava.sm { width:26px; height:26px; font-size:11px; margin-left:0; }
+.slls-p2f .p2f-combo-opt .tx { display:grid; min-width:0; flex:1 1 auto; line-height:1.3; }
+.slls-p2f .p2f-combo-opt .tx b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slls-p2f .p2f-combo-opt .tx .s { font-size:12px; color:var(--ui-text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slls-p2f .p2f-combo-opt mark { background:none; color:inherit; font-weight:700; text-decoration:underline; text-decoration-color:var(--ui-accent); text-underline-offset:2px; }
+.slls-p2f .p2f-combo-bs { display:flex; gap:4px; flex:none; }
+.slls-p2f .p2f-combo-b { padding:1px 7px; border-radius:999px; border:1px solid var(--ui-border); font-size:11px; color:var(--ui-text-secondary); white-space:nowrap; }
+.slls-p2f .p2f-combo-b.w { border-color:transparent; background:var(--ui-accent-soft); color:var(--ui-text); }
+.slls-p2f .p2f-combo-note { padding:10px; font-size:12.5px; color:var(--ui-text-secondary); }
 @media (prefers-reduced-motion: reduce) { .slls-p2f .p2f-qjust { animation:none; } }
 .slls-p2f .p2f-qtitle { font-size:20px; line-height:1.3; font-weight:650; letter-spacing:-0.01em; margin:0 0 16px; }
 .slls-p2f .p2f-qcard .ui-map { margin-bottom:16px; }
@@ -3742,7 +3766,7 @@ function render({ model, el }) {
         return `${d.toLocaleDateString([], Object.assign({ day: "numeric", month: "short" }, d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }))} ${hm}`;
     };
     const timeTag = (iso) => iso ? `<time datetime="${esc(iso)}" title="${esc(iso)}">${esc(when(iso))}</time>` : "";
-    const initials = (name) => (String(name || "").split(" (")[0].replace(/^([^\s@]+)@\S+$/, "$1").replace(/[@._-]/g, " ").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
+    const initials = (name) => (String(name || "").split(" (")[0].split(" \u00b7 ")[0].replace(/^([^\s@]+)@\S+$/, "$1").replace(/[@._-]/g, " ").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
     const ava = (name, cls) => `<span class="gl-ava ${cls || ""}" aria-hidden="true">${esc(initials(name))}</span>`;
     const ASK_DONE = { confirmed: "confirmed", decided: "decided", withdrawn: "withdrew", ran: "ran", done: "marked done", sent_back: "sent back", declined: "declined" };
     const ranCount = (a) => Object.entries(a.answer.outcomes || {}).reduce((n, [k, v]) => n + (k === "still open" ? 0 : v), 0);
@@ -3821,7 +3845,7 @@ function render({ model, el }) {
             : `<div class="slls-p2f-muted">Already decided, so they are asked to review it.</div>`;
         return `<div class="gl-askform" data-testid="wl-ask-form" role="group" aria-label="Ask someone about this decision">
             <div class="gl-askform-h">${I.users}<b>${esc(target.title || "Ask someone about this decision")}</b></div>
-            <label class="gl-field"><span>Who</span><input class="slls-p2f-input" data-ask-field="person" list="slls-p2f-ask-people" placeholder="A name or email from the migration workspace" aria-label="Who to ask" autocomplete="off" value="${esc(a.person || "")}"></label><datalist id="slls-p2f-ask-people">${people.map((p) => `<option value="${esc(p.value)}" label="${esc(pnote(p))}">`).join("")}</datalist>
+            <div class="gl-field"><span>Who</span>${personCombo({ id: "ask", attr: 'data-ask-field="person"', label: "Who to ask", placeholder: "Type a name or email", value: a.person, people, writers: target.writers || [], note: pnote })}</div>
             ${modes}
             ${mode === "review" && choice && !target.run ? `<div class="gl-askchoice" data-testid="wl-ask-choice">${target.decide ? "Your choice" : "Decided"}: <b>${esc(choice.label)}</b></div>` : ""}
             <label class="gl-field"><span>Note (optional)</span><textarea class="slls-p2f-input" data-ask-field="note" rows="2" placeholder="For example: please confirm the Supply Chain lakehouse with your team" aria-label="Note">${esc(a.note || "")}</textarea></label>
@@ -4427,7 +4451,15 @@ function render({ model, el }) {
         const side = detailHtml() || (s.side ? `<aside class="slls-p2f-detail slls-p2f-detail-empty" aria-label="Change details">${K.empty("inbox", "Details", "Open an item to see its details, its curation, comments and agent suggestions here.")}</aside>` : "");
         // Below 1100 px the list folds into this switcher, so the question comes first.
         const switcher = `<button type="button" class="p2f-qswitch" data-q-switch data-testid="q-switch" aria-expanded="${!!s.qListOpen}" aria-controls="p2f-qlist-${qlistId}"><span><b>${kind === "q" && !row.done ? position : esc(num(qs.length)) + " open decisions"}</b><span class="slls-p2f-muted"> \u00b7 ${s.qListOpen ? "hide the list" : "all open decisions"}</span></span><span class="p2f-qcaret" aria-hidden="true"></span></button>`;
-        return `<div class="slls-p2f-wl gl-wl p2f-qwrap ${side ? "with-side" : ""} ${s.qListOpen ? "qopen" : ""}">${switcher}${wlRail(rows, at)}<div class="slls-p2f-card slls-p2f-wl-card gl-card p2f-qcard" data-testid="wl-card">${confirm}${just}${top}<h2 class="p2f-qtitle">${esc(qTitle(row))}</h2>${askBandHtml(row)}${body}${askFormHtml(row)}${qKeysHtml(nOpts)}</div>${side}</div>${pickerHtml()}`;
+        return `<div class="slls-p2f-wl gl-wl p2f-qwrap ${side ? "with-side" : ""} ${s.qListOpen ? "qopen" : ""}">${switcher}${wlRail(rows, at)}<div class="slls-p2f-card slls-p2f-wl-card gl-card p2f-qcard" data-testid="wl-card">${confirm}${just}${top}<h2 class="p2f-qtitle">${esc(qTitle(row))}</h2>${unnamedHtml(row)}${askBandHtml(row)}${body}${askFormHtml(row)}${qKeysHtml(nOpts)}</div>${side}</div>${pickerHtml()}`;
+    }
+    // People Microsoft Graph could not name: shown as "Unnamed user …1a2b", with why.
+    function unnamedHtml(row) {
+        const why = Object.values(row.unnamed || {});
+        if (!why.length) return "";
+        const reasons = [...new Set(why)];
+        const text = `${why.length === 1 ? "1 person or group has" : `${num(why.length)} people or groups have`} no name here: ${reasons[0]}${reasons.length > 1 ? ` (and ${num(reasons.length - 1)} other reason${reasons.length > 2 ? "s" : ""})` : ""}.`;
+        return `<p class="p2f-qunnamed" data-testid="q-unnamed" title="${esc(reasons.join("\n"))}">${I.info}<span>${esc(text)}</span></p>`;
     }
     // ---------------------------------------------------------------- Objects and concepts (All items, Explore)
     const objView = () => model.get("objects") || {};
@@ -4836,7 +4868,7 @@ function render({ model, el }) {
         if (xCounting()) return `<div class="p2f-xselbar" role="region" aria-label="Selection" data-testid="x-selbar"><div class="p2f-xselrow"><strong>Counting the matching changes\u2026</strong><span class="sp"></span><button class="slls-p2f-link" data-x-clear>Clear</button></div></div>`;
         if (!n) return "";
         const confirm = s.confirm ? `<div class="p2f-xconfirm" role="alert">${esc(s.confirm.text)} <button class="slls-p2f-btn primary" data-confirm ${busyAttr()}>Confirm</button> <button class="slls-p2f-btn" data-confirm-cancel>Cancel</button></div>` : "";
-        const assign = s.xAssign ? `<div class="p2f-xassign"><input class="slls-p2f-input" data-x-assign-who list="slls-p2f-xpeople" placeholder="Person or group" aria-label="Assign to" autocomplete="off" value="${esc(s.xAssignWho || "")}"><datalist id="slls-p2f-xpeople">${(((model.get("tasks") || {}).people) || []).map((p) => `<option value="${esc(p.value)}">`).join("")}</datalist><button class="slls-p2f-btn primary" data-x-assign-save ${busyAttr()}>Assign ${esc(num(n))}</button><button class="slls-p2f-link" data-x-assign>Cancel</button></div>` : "";
+        const assign = s.xAssign ? `<div class="p2f-xassign">${personCombo({ id: "xassign", attr: "data-x-assign-who", label: "Assign to", placeholder: "Person or group", value: s.xAssignWho, people: ((model.get("tasks") || {}).people) || [] })}<button class="slls-p2f-btn primary" data-x-assign-save ${busyAttr()}>Assign ${esc(num(n))}</button><button class="slls-p2f-link" data-x-assign>Cancel</button></div>` : "";
         const skip = s.xSkip ? `<div class="p2f-xassign"><input class="slls-p2f-input" data-x-skip-reason placeholder="Why skip them? (needed)" aria-label="Reason to skip" value="${esc(s.bulkReason || "")}"><button class="slls-p2f-btn primary" data-x-skip-save ${busyAttr()}>Skip ${esc(num(n))}</button><button class="slls-p2f-link" data-x-skip>Cancel</button></div>` : "";
         const hand = typeof handoffSelBtn === "function" ? handoffSelBtn() : "";
         return `<div class="p2f-xselbar" role="region" aria-label="Selection" data-testid="x-selbar">${confirm}<div class="p2f-xselrow"><strong data-testid="x-sel-count">${s.xAll ? `All ${esc(num(n))} matching` : esc(num(n))} change${n === 1 ? "" : "s"} selected</strong><span class="sp"></span><button class="slls-p2f-btn primary" data-x-decide ${busyAttr()} data-testid="x-decide">Decide\u2026</button><button class="slls-p2f-btn" data-x-bulk="defer" ${busyAttr()}>Later</button><button class="slls-p2f-btn" data-x-skip aria-expanded="${!!s.xSkip}">Skip\u2026</button><button class="slls-p2f-btn" data-x-assign aria-expanded="${!!s.xAssign}" data-testid="x-assign">Assign\u2026</button><button class="slls-p2f-btn" data-x-ask data-testid="x-ask">Ask someone\u2026</button><button class="slls-p2f-btn" data-x-rule data-testid="x-rule" ${busyAttr()}>Make a rule from this filter</button>${hand}<button class="slls-p2f-link" data-x-clear>Clear</button></div>${assign}${skip}</div>`;
@@ -5141,7 +5173,7 @@ function render({ model, el }) {
     }
     function handInstructions(who, n, ws, note, due, by) {
         const link = notebookLink();
-        const first = who ? String(who).split(" (")[0].split("@")[0] : "";
+        const first = who ? String(who).split(" (")[0].split(" \u00b7 ")[0].split("@")[0] : "";
         return [
             `${first ? `Hi ${first}, ` : ""}${by ? `${by} handed` : "I handed"} you ${num(n)} change${n === 1 ? "" : "s"} to approve and run in the Purview to Fabric migration${ws ? ` (${ws})` : ""}.`,
             due ? `Needed by: ${due}.` : "",
@@ -5154,6 +5186,160 @@ function render({ model, el }) {
             "You approve and run them under your own identity; Fabric checks your permissions. Nothing was sent by the tool.",
         ].filter((x, i, all) => x !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
     }
+    // ---------------------------------------------------------------- Person picker (type-ahead)
+    // One ARIA combobox for every "who" field: it filters the people as you type (by
+    // name or user principal name), suggested writers and the Purview owner first, and
+    // falls back to a Microsoft Entra search. An address typed in full is kept as typed.
+    const comboData = {};
+    const comboUid = Math.random().toString(36).slice(2, 8);
+    function personCombo(o) {
+        comboData[o.id] = { people: o.people || [], writers: [...(o.writers || [])], owners: (o.owners || []).filter(Boolean), entra: o.entra !== false, note: o.note };
+        const list = `p2f-combo-${comboUid}-${o.id}`;
+        return `<div class="p2f-combo" data-combo="${esc(o.id)}"><input class="slls-p2f-input" ${o.attr} role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${list}" aria-label="${esc(o.label)}" placeholder="${esc(o.placeholder || "Type a name or email")}" autocomplete="off" spellcheck="false" value="${esc(o.value || "")}"><div class="p2f-combo-list" role="listbox" id="${list}" aria-label="${esc(o.label)}" hidden></div></div>`;
+    }
+    // "Ren Tanaka · ren@contoso.com" (or the older "Ren Tanaka (ren@contoso.com)").
+    function splitPerson(text) {
+        const t = String(text || "");
+        const dot = t.indexOf(" \u00b7 ");
+        if (dot > 0) return { name: t.slice(0, dot), upn: t.slice(dot + 3) };
+        const m = /^(.*) \(([^()]*)\)$/.exec(t);
+        return m ? { name: m[1], upn: m[2] } : { name: t, upn: "" };
+    }
+    function comboOptions(id, q) {
+        const d = comboData[id] || { people: [], writers: [], owners: [] };
+        const term = String(q || "").trim().toLowerCase();
+        const writers = new Set(d.writers);
+        const people = d.people.slice();
+        // Who can write there comes first even when not in the migration workspace.
+        d.writers.forEach((w) => { if (!people.some((p) => p.value === w)) people.push(Object.assign({ value: w, type: "User" }, splitPerson(w))); });
+        const owners = d.owners.map((x) => String(x).toLowerCase().split("@")[0]).filter((x) => x.length > 1);
+        const hay = (p) => [p.name, p.upn, p.value].filter(Boolean).join(" ").toLowerCase();
+        const isOwner = (p) => owners.some((x) => hay(p).includes(x));
+        const words = (p) => [p.name, p.upn].filter(Boolean).flatMap((v) => [v.toLowerCase(), ...v.toLowerCase().split(/[\s._@-]+/)]);
+        const rank = (p) => (writers.has(p.value) ? 0 : 4) + (isOwner(p) ? 0 : 2) + (term && !words(p).some((w) => w.startsWith(term)) ? 1 : 0);
+        const shown = people.filter((p) => !term || hay(p).includes(term))
+            .map((p) => ({ p, r: rank(p) }))
+            .sort((a, b) => a.r - b.r || String(a.p.name || a.p.value).localeCompare(String(b.p.name || b.p.value)))
+            .slice(0, 50)
+            .map(({ p }) => Object.assign({}, p, { writer: writers.has(p.value), owner: isOwner(p) }));
+        const found = (model.get("tasks") || {}).people_search || {};
+        if (d.entra && term.length >= 2 && String(found.q || "").toLowerCase() === term) {
+            (found.people || []).forEach((p) => { if (!shown.some((x) => x.value === p.value)) shown.push(Object.assign({}, p, { entra: true })); });
+        }
+        return shown;
+    }
+    function comboMark(text, term) {
+        const t = String(text || "");
+        const i = term ? t.toLowerCase().indexOf(term) : -1;
+        return i < 0 ? esc(t) : `${esc(t.slice(0, i))}<mark>${esc(t.slice(i, i + term.length))}</mark>${esc(t.slice(i + term.length))}`;
+    }
+    function comboRender(input, keep) {
+        const box = input.closest("[data-combo]");
+        if (!box) return;
+        const id = box.dataset.combo, list = box.querySelector('[role="listbox"]');
+        const term = input.value.trim().toLowerCase();
+        const opts = comboOptions(id, input.value);
+        const prev = s.combo && s.combo.id === id ? s.combo.active : -1;
+        const active = opts.length ? (keep ? Math.max(0, Math.min(prev, opts.length - 1)) : 0) : -1;
+        s.combo = { id, active, opts };
+        const d = comboData[id] || {};
+        const found = (model.get("tasks") || {}).people_search || {};
+        const head = (key, text) => `<div class="p2f-combo-h" role="presentation" data-combo-h="${key}">${esc(text)}</div>`;
+        let lastGroup = "", html = "";
+        opts.forEach((p, i) => {
+            const group = p.entra ? "entra" : (p.writer || p.owner) ? "suggested" : "people";
+            if (group !== lastGroup) { html += head(group, group === "entra" ? "From Microsoft Entra" : group === "suggested" ? "Suggested" : "People in the migration workspace"); lastGroup = group; }
+            const name = p.name || splitPerson(p.value).name, upn = p.upn || (p.type === "Group" ? "group" : "");
+            const note = !p.entra && d.note ? d.note(p) : "";
+            const badges = (p.writer ? '<span class="p2f-combo-b w">can write</span>' : "") + (p.owner ? '<span class="p2f-combo-b">Purview owner</span>' : "") + (p.type === "Group" ? '<span class="p2f-combo-b">group</span>' : "");
+            html += `<div class="p2f-combo-opt${i === active ? " active" : ""}" role="option" id="${list.id}-o${i}" aria-selected="${i === active}" data-combo-opt="${i}" data-testid="combo-opt">${ava(name, "sm")}<span class="tx"><b>${comboMark(name, term)}</b>${upn || note ? `<span class="s">${upn ? comboMark(upn, term) : ""}${upn && note ? " \u00b7 " : ""}${esc(note)}</span>` : ""}</span>${badges ? `<span class="p2f-combo-bs">${badges}</span>` : ""}</div>`;
+        });
+        const searching = d.entra && term.length >= 2 && s.comboSearch === term && String(found.q || "").toLowerCase() !== term;
+        const foot = searching ? `<div class="p2f-combo-note" role="status">Searching Microsoft Entra\u2026</div>`
+            : !opts.length ? `<div class="p2f-combo-note" role="status">${term ? (String(found.q || "").toLowerCase() === term && found.problem ? `Nobody listed matches. ${esc(found.problem)}. Type their full email to use it as typed.` : "Nobody listed matches. Type their full email to use it as typed.") : "Nobody is listed yet. Type their email."}</div>`
+            : "";
+        list.innerHTML = html + foot;
+        list.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+        if (active >= 0) input.setAttribute("aria-activedescendant", `${list.id}-o${active}`); else input.removeAttribute("aria-activedescendant");
+        const on = list.querySelector(".p2f-combo-opt.active");
+        if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
+    }
+    function comboClose(input) {
+        const box = input && input.closest && input.closest("[data-combo]");
+        if (!box) return;
+        const list = box.querySelector('[role="listbox"]');
+        if (list) list.hidden = true;
+        input.setAttribute("aria-expanded", "false");
+        input.removeAttribute("aria-activedescendant");
+        if (s.combo && s.combo.id === box.dataset.combo) s.combo = null;
+    }
+    function comboPick(input, i) {
+        const opt = s.combo && s.combo.opts[i];
+        if (!opt) return;
+        input.value = opt.value;
+        comboClose(input);
+        // Other listeners keep what was typed (the request form's state).
+        s.comboPicking = true;
+        try { input.dispatchEvent(new Event("input", { bubbles: true })); } finally { s.comboPicking = false; }
+    }
+    // Microsoft Entra is searched when the people listed do not match what is typed.
+    function comboSearch(input) {
+        const id = input.closest("[data-combo]").dataset.combo, d = comboData[id] || {};
+        const term = input.value.trim().toLowerCase();
+        clearTimeout(s.comboTimer);
+        if (!d.entra || term.length < 2 || term.includes("@") && term.includes(".") || comboOptions(id, term).length >= 3) return;
+        const found = (model.get("tasks") || {}).people_search || {};
+        if (String(found.q || "").toLowerCase() === term) return;
+        s.comboTimer = setTimeout(() => {
+            if (!input.isConnected || input.value.trim().toLowerCase() !== term || !connected()) return;
+            s.comboSearch = term;
+            if (document.activeElement === input) comboRender(input, true);
+            bgDispatch("people_search", { q: term });
+        }, 350);
+    }
+    root.addEventListener("input", (e) => {
+        const input = e.target;
+        if (s.comboPicking || !input || !input.matches || !input.matches("[data-combo] > input")) return;
+        comboRender(input, false);
+        comboSearch(input);
+    });
+    root.addEventListener("focusin", (e) => { if (e.target && e.target.matches && e.target.matches("[data-combo] > input")) comboRender(e.target, true); });
+    root.addEventListener("focusout", (e) => {
+        const input = e.target;
+        if (!input || !input.matches || !input.matches("[data-combo] > input")) return;
+        setTimeout(() => { if (input.isConnected && document.activeElement !== input) comboClose(input); }, 0);
+    });
+    root.addEventListener("mousedown", (e) => {
+        const opt = e.target.closest && e.target.closest("[data-combo-opt]");
+        if (!opt) return;
+        e.preventDefault();
+        const input = opt.closest("[data-combo]").querySelector("input");
+        comboPick(input, Number(opt.dataset.comboOpt));
+    });
+    root.addEventListener("keydown", (e) => {
+        const input = e.target;
+        if (!input || !input.matches || !input.matches("[data-combo] > input")) return;
+        const open = input.getAttribute("aria-expanded") === "true" && s.combo;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            if (!open) { comboRender(input, false); return; }
+            const n = s.combo.opts.length;
+            if (!n) return;
+            s.combo.active = (s.combo.active + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+            comboRender(input, true);
+        } else if (e.key === "Enter" && open && s.combo.active >= 0 && s.combo.opts.length) {
+            e.preventDefault();
+            e.stopPropagation();
+            comboPick(input, s.combo.active);
+        } else if (e.key === "Escape" && open) {
+            e.preventDefault();
+            e.stopPropagation();
+            comboClose(input);
+        } else if (e.key === "Tab" && open) {
+            comboClose(input);
+        }
+    }, true);
     function handFormBody(target) {
         const a = s.ask || {};
         const h = hfData();
@@ -5163,10 +5349,9 @@ function render({ model, el }) {
         const open = sug ? sug.open || 0 : 0;
         const writers = new Set(groups.flatMap((g) => g.writers || []));
         const people = (model.get("tasks") || {}).people || [];
-        const pnote = (p) => [writers.has(p.value) ? "can write there" : "", p.role || ""].filter(Boolean).join(" \u00b7 ");
         const gRows = groups.map((g) => {
-            const who = g.writers_known ? (g.writers.length ? `Can write: ${g.writers.slice(0, 3).join(", ")}${g.writers.length > 3 ? ` +${num(g.writers.length - 3)}` : ""}` : "Nobody listed can write there") : g.workspace_id === "tenant" ? "Needs a Fabric administrator" : "Who can write is unknown";
-            const use = g.suggested ? `<button type="button" class="slls-p2f-link" data-hand-use="${esc(g.suggested)}" data-testid="hand-use">Suggest ${esc(String(g.suggested).split(" (")[0])}</button>` : "";
+            const who = g.writers_known ? (g.writers.length ? `Can write: ${g.writers.slice(0, 3).map((w) => splitPerson(w).name).join(", ")}${g.writers.length > 3 ? ` +${num(g.writers.length - 3)}` : ""}` : "Nobody listed can write there") : g.workspace_id === "tenant" ? "Needs a Fabric administrator" : "Who can write is unknown";
+            const use = g.suggested ? `<button type="button" class="slls-p2f-link" data-hand-use="${esc(g.suggested)}" data-testid="hand-use">Suggest ${esc(splitPerson(g.suggested).name)}</button>` : "";
             return `<li class="p2f-handws" data-testid="hand-ws"><div class="tx"><b>${esc(g.workspace || "A workspace")}</b><span class="slls-p2f-muted">${esc(num(g.count))} change${g.count === 1 ? "" : "s"}${g.open ? ` \u00b7 ${esc(num(g.open))} need${g.open === 1 ? "s" : ""} a decision` : ""} \u00b7 ${esc(who)}${g.owner_hint ? ` \u00b7 Purview owner: ${esc(g.owner_hint)}` : ""}</span></div>${use}</li>`;
         }).join("");
         const loading = !sug ? `<div class="slls-p2f-muted" data-testid="hand-loading">${K.skeleton ? K.skeleton(1) : "Reading who can write there\u2026"}</div>` : !n ? `<div class="slls-p2f-note warn" data-testid="hand-none">Nothing here can be handed off: it is applied or already handed to someone.</div>` : "";
@@ -5178,7 +5363,7 @@ function render({ model, el }) {
             <div class="gl-askform-h">${HAND_ICON()}<b>${esc(target.title || "Hand off to run")}</b></div>
             <p class="slls-p2f-muted">They approve and run ${n ? `these ${esc(num(n))} change${n === 1 ? "" : "s"}` : "these changes"} under their own identity. They leave your approval list until they run them, send them back or decline.</p>
             ${loading}${gRows ? `<ul class="p2f-handwss" data-testid="hand-groups">${gRows}</ul>` : ""}
-            <label class="gl-field"><span>Who</span><input class="slls-p2f-input" data-ask-field="person" list="slls-p2f-hand-people" placeholder="A name or email from the migration workspace" aria-label="Who runs them" autocomplete="off" value="${esc(a.person || "")}"></label><datalist id="slls-p2f-hand-people">${people.map((p) => `<option value="${esc(p.value)}" label="${esc(pnote(p))}">`).join("")}</datalist>
+            <div class="gl-field"><span>Who</span>${personCombo({ id: "hand", attr: 'data-ask-field="person"', label: "Who runs them", placeholder: "Type a name or email", value: a.person, people, writers: [...writers], owners: groups.map((g) => g.owner_hint), note: (p) => p.role || "" })}</div>
             ${decideSeg}
             <div class="p2f-handrow"><label class="gl-field"><span>Note (optional)</span><textarea class="slls-p2f-input" data-ask-field="note" rows="2" placeholder="For example: the Sales lakehouse needs the finance connection" aria-label="Note">${esc(a.note || "")}</textarea></label><label class="gl-field p2f-handdue"><span>Needed by (optional)</span><input type="date" class="slls-p2f-input" data-ask-field="due" aria-label="Needed by" value="${esc(a.due || "")}"></label></div>
             <div class="slls-p2f-muted">Nothing is sent: use Copy instructions to tell them. Handing off grants no access and is no approval.</div>
@@ -5191,7 +5376,7 @@ function render({ model, el }) {
         const rows = list.map((v) => {
             const pct = v.total ? Math.round((100 * v.applied) / v.total) : 0;
             const state = v.open ? (v.due ? K.chip(`Due ${v.due}`, "warn") : K.chip("Waiting", "warn")) : K.chip(label((v.answer && ASK_DONE[v.answer.action]) || (v.answer && v.answer.action) || "closed"), v.answer && ["sent_back", "declined", "withdrawn"].includes(v.answer.action) ? "" : "good");
-            const reassign = s.handReassign === v.id ? `<div class="p2f-xassign"><input class="slls-p2f-input" data-hand-reassign-who list="slls-p2f-hand-people2" placeholder="Give it to" aria-label="Give it to" autocomplete="off" value="${esc(s.handReassignWho || "")}"><datalist id="slls-p2f-hand-people2">${(((model.get("tasks") || {}).people) || []).map((p) => `<option value="${esc(p.value)}">`).join("")}</datalist><button class="slls-p2f-btn primary" data-hand-reassign-send="${esc(v.id)}" ${busyAttr()}>Reassign</button><button class="slls-p2f-link" data-hand-reassign="">Cancel</button></div>` : "";
+            const reassign = s.handReassign === v.id ? `<div class="p2f-xassign">${personCombo({ id: "reassign", attr: "data-hand-reassign-who", label: "Give it to", placeholder: "Give it to", value: s.handReassignWho, people: ((model.get("tasks") || {}).people) || [] })}<button class="slls-p2f-btn primary" data-hand-reassign-send="${esc(v.id)}" ${busyAttr()}>Reassign</button><button class="slls-p2f-link" data-hand-reassign="">Cancel</button></div>` : "";
             const acts = v.open ? `<button class="slls-p2f-btn" data-hand-remind="${esc(v.id)}" data-testid="hand-remind">Copy reminder</button><button class="slls-p2f-btn" data-hand-reassign="${esc(v.id)}" aria-expanded="${s.handReassign === v.id}" data-testid="hand-reassign">Reassign\u2026</button><button class="slls-p2f-link" data-ask-withdraw="${esc(v.id)}" data-testid="hand-withdraw" ${busyAttr()}>Withdraw</button>` : "";
             const back = v.answer && v.answer.value_label ? `<div class="slls-p2f-muted">${esc(v.answer.value_label)}</div>` : "";
             return `<li class="p2f-req p2f-handout" data-testid="hand-out">${ava(v.to, "sm")}<div class="p2f-req-main"><div class="p2f-req-t"><span class="p2f-req-mode">Run</span><b>${esc(v.label || `${num(v.total)} change(s)`)}</b></div><div class="slls-p2f-muted">To ${esc(v.to || "someone")} \u00b7 ${esc(ago(v.at))}${v.note ? ` \u00b7 \u201c${esc(v.note)}\u201d` : ""}</div><div class="p2f-handprog" role="img" aria-label="${esc(num(v.applied))} of ${esc(num(v.total))} run"><span style="width:${pct}%"></span></div><div class="slls-p2f-muted" data-testid="hand-progress">${esc(num(v.applied))} of ${esc(num(v.total))} run${v.open && v.waiting ? ` \u00b7 ${esc(num(v.waiting))} waiting` : ""}</div>${back}${reassign}</div>${state}<div class="p2f-req-acts">${acts}</div></li>`;
@@ -5398,7 +5583,7 @@ function render({ model, el }) {
         const picked = people.find((p) => [p.value, p.upn, p.object_id].some((v) => v && String(v).toLowerCase() === String(s.org.actor || "").trim().toLowerCase()));
         const pickHint = !String(s.org.actor || "").trim() ? "" : picked ? `<span class="slls-p2f-muted">${esc(personNote(picked))}</span>` : `<span class="slls-p2f-muted">Not in the people list: matched by name until that person connects.</span>`;
         const org = `<div class="p2f-bulkset${selectedCount ? " on" : ""}"><div class="p2f-bulkset-h">${selectedCount ? `With ${esc(num(selectedCount))} selected` : "Select changes to assign them, put them in a wave or set their priority"}</div><div class="slls-p2f-toolbar">
-            <input class="slls-p2f-input" style="width:18em" data-org="actor" list="slls-p2f-people" placeholder="Assignee: type a name or email" aria-label="Assignee" autocomplete="off" value="${esc(s.org.actor)}"><datalist id="slls-p2f-people">${people.map((p) => `<option value="${esc(p.value)}" label="${esc(personNote(p))}">`).join("")}</datalist>
+            <span class="p2f-combo-w18">${personCombo({ id: "org", attr: 'data-org="actor"', label: "Assignee", placeholder: "Assignee: type a name or email", value: s.org.actor, people, note: personNote })}</span>
             <select class="slls-p2f-input" style="width:auto" data-org="scope" aria-label="Assigned scope">${option("", "No scope", s.org.scope || "")}${scopes.map(([id, name]) => option(id, name || id, s.org.scope || "")).join("")}</select>
             <button class="slls-p2f-btn" data-org-assign ${dis}>${I.users}<span>Assign</span></button>
             <input class="slls-p2f-input" style="width:9em" data-org="wave" list="slls-p2f-waves" placeholder="Wave name" aria-label="Wave" value="${esc(s.org.wave)}"><datalist id="slls-p2f-waves">${waves.map((w) => `<option value="${esc(w.wave)}">`).join("")}</datalist>
@@ -5968,6 +6153,8 @@ function render({ model, el }) {
         });
         K.countUp(root);
         restore();
+        const comboIn = document.activeElement;
+        if (s.combo && comboIn && root.contains(comboIn) && comboIn.matches("[data-combo] > input")) comboRender(comboIn, true);
         markWorking();
     }
     // The clicked button shows that its request is working (a spinner, aria-busy and
@@ -7476,6 +7663,7 @@ _OP_FIELDS = (
     "access_mapping",
     "fabric_role",
     "principal_labels",
+    "principal_problems",
     "kind",
     "phase",
     "title",
@@ -7805,6 +7993,7 @@ _LIGHT_ACTIONS = frozenset(
         "conn_create_open",
         "explore_match",
         "explore_options",
+        "people_search",
     }
 )
 # Seconds an action may run before it is stopped with an error (see _watchdog.py).
@@ -8241,6 +8430,71 @@ class MigrationController(
             self._people_cache = self.session.people()
         return self._people_cache or {"people": [], "problem": None}
 
+    def _with_entra_names(self, plan: Dict[str, Any]) -> Dict[str, Any]:
+        """``plan`` with the people it shows as "Unnamed" named from Microsoft Graph
+        where Graph can now read them (a saved plan made before a permission was
+        granted, or in a kernel without Graph). Display text only: what each change
+        records, and its answer and approval are bound to, is unchanged."""
+
+        wanted: Dict[str, str] = {}
+        for op in plan.get("operations") or []:
+            for pid, label in (op.get("principal_labels") or {}).items():
+                if str(label).startswith("Unnamed "):
+                    wanted[str(pid)] = str(label)
+        if not wanted or self.session is None:
+            return plan
+        try:
+            found = self.session.fabric.resolve_directory_names(list(wanted)) or {}
+        except Exception:
+            return plan
+        found = {str(k).casefold(): v for k, v in found.items()}
+
+        def renamed(text: Any, names: Dict[str, str]) -> Any:
+            if not isinstance(text, str):
+                return text
+            for old, new in names.items():
+                text = text.replace(old, new)
+            return text
+
+        operations = []
+        for op in plan["operations"]:
+            labels = op.get("principal_labels") or {}
+            unnamed = {p: v for p, v in labels.items() if str(v).startswith("Unnamed ")}
+            if not unnamed:
+                operations.append(op)
+                continue
+            names = {
+                old: str(found[str(pid).casefold()]["name"])
+                for pid, old in unnamed.items()
+                if (found.get(str(pid).casefold()) or {}).get("name")
+            }
+            op = dict(op)
+            op["principal_labels"] = {p: renamed(v, names) for p, v in labels.items()}
+            op["principal_problems"] = {
+                pid: str(
+                    (found.get(str(pid).casefold()) or {}).get("problem")
+                    or (op.get("principal_problems") or {}).get(pid)
+                    or "Microsoft Graph did not name it"
+                )
+                for pid, old in unnamed.items()
+                if old not in names
+            }
+            if names:
+                if isinstance(op.get("recommendation"), dict):
+                    op["recommendation"] = dict(
+                        op["recommendation"],
+                        label=renamed(op["recommendation"].get("label"), names),
+                    )
+                op["choices"] = [
+                    dict(c, label=renamed(c.get("label"), names))
+                    for c in op.get("choices") or []
+                ]
+                op["warnings"] = [renamed(w, names) for w in op.get("warnings") or []]
+                if op.get("note"):
+                    op["note"] = renamed(op["note"], names)
+            operations.append(op)
+        return dict(plan, operations=operations)
+
     def _resolve_assignee(self, text: str) -> Optional[Dict[str, Any]]:
         """The picked person for the text in the assignee box, if it names one."""
 
@@ -8251,10 +8505,15 @@ class MigrationController(
         for person in people:
             values = (
                 principal_label(person),
+                person_text(person),
                 person.get("upn"),
                 friendly_upn(person.get("upn")),
                 person.get("object_id"),
             )
+            if person.get("fabric_name"):
+                # The name Fabric's role assignment shows (before Entra named it).
+                fabric_named = dict(person, name=person["fabric_name"])
+                values += (principal_label(fabric_named), person_text(fabric_named))
             if any(v and str(v).casefold() == wanted for v in values):
                 return person
         # A display name alone picks a person only when it is unambiguous.
@@ -8827,7 +9086,7 @@ class MigrationController(
         else:
             self._annotate()
             self._publish_asks()
-        who = principal_label(person) if person else text
+        who = person_text(person) if person else text
         note = ""
         if person and person.get("type") == "Group":
             note = (
@@ -8921,9 +9180,11 @@ class MigrationController(
         cache = self.__dict__.setdefault("_writers_cache", {})
         if workspace_id not in cache:
             try:
-                rows = self.session.fabric.list_workspace_principals(workspace_id)
+                rows = self.session.entra_named(
+                    self.session.fabric.list_workspace_principals(workspace_id)
+                )
                 cache[workspace_id] = [
-                    principal_label(dict(p, tenant_id=None))
+                    person_text(dict(p, tenant_id=None))
                     for p in rows
                     if p.get("role") in ("Admin", "Member", "Contributor")
                 ]
@@ -9439,6 +9700,38 @@ class MigrationController(
         tasks["handoff"] = handoff
         self.widget.tasks = tasks
 
+    def people_search(self, data: Dict[str, Any]) -> None:
+        """People found in Microsoft Entra by name or user principal name, for the
+        person picker when the migration workspace's people do not include them.
+        Listing people grants nothing."""
+
+        text = str(data.get("q") or "").strip()
+        session = self._require_session()
+        try:
+            found = session.fabric.search_people(text) or {}
+        except Exception as exc:
+            found = {"people": [], "problem": safe_detail(str(exc), 200)}
+        known = {
+            str(p.get("object_id") or "").casefold() for p in self._people()["people"]
+        }
+        tasks = dict(getattr(self.widget, "tasks", None) or {})
+        tasks["people_search"] = {
+            "q": text,
+            "people": [
+                {
+                    "value": person_text(p),
+                    "name": p.get("name"),
+                    "upn": friendly_upn(p.get("upn")),
+                    "type": p.get("type"),
+                    "object_id": p.get("object_id"),
+                }
+                for p in found.get("people") or []
+                if str(p.get("object_id") or "").casefold() not in known
+            ],
+            "problem": found.get("problem"),
+        }
+        self.widget.tasks = tasks
+
     def handoff_bulk(self, data: Dict[str, Any]) -> None:
         """Hand each workspace's changes to its suggested owner (one request each)."""
 
@@ -9470,7 +9763,7 @@ class MigrationController(
                     data.get("decide") if data.get("decide") in ("me", "them") else None
                 ),
             )
-            sent.append(principal_label(person) if person else g["suggested"])
+            sent.append(person_text(person) if person else g["suggested"])
         self._publish_plan()
         self._status(
             f"Handed off to {len(sent)} person(s): {', '.join(sent)}."
@@ -9504,7 +9797,7 @@ class MigrationController(
             self._annotate()
             self._publish_asks()
         self._status(
-            f"Given to {principal_label(person) if person else text} instead. It grants "
+            f"Given to {person_text(person) if person else text} instead. It grants "
             "no access and is no approval.",
             "success",
         )
@@ -11108,6 +11401,7 @@ class MigrationController(
             "ask_withdraw": self.ask_withdraw,
             "ask_reassign": self.ask_reassign,
             "handoff_suggest": self.handoff_suggest,
+            "people_search": self.people_search,
             "handoff_bulk": self.handoff_bulk,
             "handoff_send_back": self.handoff_send_back,
             "handoff_decline": self.handoff_decline,
@@ -11151,6 +11445,7 @@ class MigrationController(
                     "conn_create_open": self.conn_create_open,
                     "explore_match": self.explore_match,
                     "explore_options": self.explore_options,
+                    "people_search": self.people_search,
                 }[action](data)
             except Exception as exc:
                 self._status(
@@ -11526,6 +11821,7 @@ class MigrationController(
         self._status(
             f"Preparing the plan for display ({len(plan['operations']):,} changes)\u2026"
         )
+        plan = self._with_entra_names(plan)
         operations = _operation_rows(
             plan["operations"],
             plan.get("tasks") or {},
@@ -11768,7 +12064,8 @@ class MigrationController(
             "actors": sorted(actors.items(), key=lambda kv: kv[1].casefold()),
             "people": [
                 {
-                    "value": principal_label(p),
+                    "value": person_text(p),
+                    "name": p.get("name"),
                     "object_id": p["object_id"],
                     "type": p.get("type"),
                     "upn": friendly_upn(p.get("upn")),
@@ -12318,7 +12615,7 @@ class MigrationController(
                 )
             elif person and not person.get("can_update_state"):
                 note = (
-                    f" {principal_label(person)} has the {person.get('role') or 'no'} role "
+                    f" {person_text(person)} has the {person.get('role') or 'no'} role "
                     "on the migration workspace: they can read the migration state but not "
                     "save approvals or run the work."
                 )

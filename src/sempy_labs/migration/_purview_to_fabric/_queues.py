@@ -756,6 +756,12 @@ def worklist(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "access_mapping": bool(first.get("access_mapping")),
                 "role": first.get("fabric_role"),
                 "destination_label": first.get("destination_label"),
+                # Why some people it names have no name (Microsoft Graph's reason).
+                "unnamed": {
+                    pid: why
+                    for r in members
+                    for pid, why in (r.get("principal_problems") or {}).items()
+                },
                 # The operations themselves, for the item rows (never sent as is).
                 "_members": members,
             }

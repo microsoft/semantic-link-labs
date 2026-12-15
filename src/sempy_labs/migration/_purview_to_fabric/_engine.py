@@ -3686,13 +3686,39 @@ class MigrationSession:
                 tenant_id=tenant,
                 can_update_state=row.get("role") in ("Admin", "Member", "Contributor"),
             )
-            for row in rows
+            for row in self.entra_named(rows)
             if row.get("object_id")
         ]
         people.sort(
             key=lambda p: (p.get("type") != "User", principal_label(p).casefold())
         )
         return {"people": people, "problem": None}
+
+    def entra_named(self, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Workspace principals named as Microsoft Entra names them (Graph
+        ``displayName``, read in one batch), not by the name Fabric's role assignment
+        shows; ``fabric_name`` keeps that one. Unchanged when Graph cannot read them."""
+
+        ids = [str(r.get("object_id")) for r in rows if r.get("object_id")]
+        if not ids:
+            return rows
+        try:
+            found = self.fabric.resolve_directory_names(ids) or {}
+        except Exception:
+            return rows
+        found = {str(k).casefold(): v for k, v in found.items()}
+        named = []
+        for row in rows:
+            entry = found.get(str(row.get("object_id") or "").casefold()) or {}
+            if entry.get("name") and entry["name"] != row.get("name"):
+                row = dict(
+                    row,
+                    name=entry["name"],
+                    fabric_name=row.get("name"),
+                    upn=row.get("upn") or entry.get("upn"),
+                )
+            named.append(row)
+        return named
 
     def _actor_identity(self) -> Dict[str, Any]:
         actor = self.connection.get("actor") or {}

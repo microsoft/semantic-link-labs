@@ -225,7 +225,7 @@ def test_suggestions_and_bulk_hand_off_each_workspace_to_its_writer():
     assert sug["key"] == "k" and sug["total"] >= 1
     (group,) = sug["groups"]
     assert group["workspace"] == "Sales EMEA"
-    assert group["suggested"] == "Ren (ren@contoso.com)" and group["writers_known"]
+    assert group["suggested"] == "Ren \u00b7 ren@contoso.com" and group["writers_known"]
     adi.handle({"action": "handoff_bulk", "run_ws": fakes.WS_SALES})
     assert aw.status["kind"] == "success", aw.status
     record = _record(adi)

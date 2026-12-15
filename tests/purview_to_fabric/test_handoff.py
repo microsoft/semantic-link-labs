@@ -132,7 +132,9 @@ def test_adi_asks_ren_to_run_ren_approves_and_runs_and_adi_sees_the_outcome():
     adi, aw = _person(store, fabric, ADI, inventory=True)
     (group,) = aw.tasks["handoff"]["blocked"]
     assert group["workspace"] == "Sales EMEA" and group["role"] == "Viewer"
-    assert group["writers"] == ["Ren (ren@contoso.com)"] and group["request"] is None
+    assert (
+        group["writers"] == ["Ren \u00b7 ren@contoso.com"] and group["request"] is None
+    )
     adi.handle(
         {
             "action": "ask",

@@ -568,6 +568,45 @@ class FabricAdapter:
 
         return self.resolve_people(identities)
 
+    def resolve_directory_names(
+        self, identities: List[str]
+    ) -> Dict[str, Dict[str, Any]]:
+        """Display names of Entra users and groups by object ID, for display only.
+
+        Returns ``{id: {"name", "upn", "type"}}``; an ID that cannot be named maps to
+        ``{"problem": why}`` (for example the Microsoft Graph permission it needs).
+        The real adapter reads Microsoft Graph in batches and caches what it read."""
+
+        wanted = [str(i) for i in dict.fromkeys(identities or []) if i]
+        found: Dict[str, Dict[str, Any]] = {}
+        try:
+            for p in self.resolve_access_principals(wanted) or []:
+                name = (
+                    p.get("name")
+                    or p.get("displayName")
+                    or p.get("userPrincipalName")
+                    or p.get("mail")
+                )
+                if p.get("id") and name and str(name) != str(p["id"]):
+                    found[str(p["id"]).casefold()] = {
+                        "name": str(name),
+                        "upn": p.get("userPrincipalName") or p.get("mail"),
+                        "type": p.get("type") or "User",
+                    }
+        except Exception:
+            pass
+        why = {"problem": "Microsoft Graph is not available to name it"}
+        return {i: found.get(i.casefold()) or dict(why) for i in wanted}
+
+    def search_people(self, text: str, limit: int = 8) -> Dict[str, Any]:
+        """People in Microsoft Entra whose name or user principal name starts with
+        ``text``: ``{"people": [{object_id, type, name, upn}], "problem": why}``."""
+
+        return {
+            "people": [],
+            "problem": "Microsoft Entra people search is not available here",
+        }
+
     def add_workspace_role(
         self, workspace_id: str, role: str, principal: Dict[str, Any]
     ) -> Dict[str, Any]:
@@ -1175,7 +1214,7 @@ class SemanticLinkFabricAdapter(FabricAdapter):
                 found.append(dict(person, id=identity))
         return found
 
-    def _graph_by_credential(self, request):
+    def _graph_by_credential(self, request, method="get", body=None):
         import requests
 
         credential = self.graph_credential
@@ -1199,14 +1238,12 @@ class SemanticLinkFabricAdapter(FabricAdapter):
                 f"no Microsoft Graph token ({type(exc).__name__}: "
                 f"{safe_detail(str(exc), 200)})",
             ) from exc
-        response = requests.get(
-            f"https://graph.microsoft.com/v1.0/{request}",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "ConsistencyLevel": "eventual",
-            },
-            timeout=30,
-        )
+        url = f"https://graph.microsoft.com/v1.0/{request}"
+        headers = {"Authorization": f"Bearer {token}", "ConsistencyLevel": "eventual"}
+        if method.lower() == "get":
+            response = requests.get(url, headers=headers, timeout=30)
+        else:
+            response = requests.post(url, headers=headers, json=body, timeout=30)
         if response.status_code >= 400:
             error = requests.HTTPError(
                 f"{response.status_code} {response.text[:300]}", response=response
@@ -1217,6 +1254,232 @@ class SemanticLinkFabricAdapter(FabricAdapter):
 
     def assign_domain_role(self, domain_id, role, principals):
         self._domain_roles(domain_id, role, principals, "bulkAssign")
+
+    # -- Entra names (display only) ---------------------------------------------------
+    # How long a name Graph could not read is remembered before it is asked again (a
+    # permission granted meanwhile is then used); names read are kept.
+    _NAME_RETRY_SECONDS = 300.0
+
+    def _graph_route(self):
+        """``(send, via)`` to call Microsoft Graph, or ``(None, why)`` when no
+        identity here can reach it. ``send(method, request, body)`` returns JSON."""
+
+        from sempy_labs._authentication import token_provider
+
+        if token_provider.get() is not None:
+
+            def send(method, request, body=None):
+                from sempy_labs._helper_functions import _base_api
+
+                return _base_api(
+                    request=f"/v1.0/{request}",
+                    client="graph",
+                    method=method,
+                    payload=body,
+                    status_codes=200,
+                    headers={"ConsistencyLevel": "eventual"},
+                ).json()
+
+            return send, "the service principal of service_principal_authentication"
+        if self.graph_credential is not None:
+
+            def send(method, request, body=None):
+                return self._graph_by_credential(request, method=method, body=body)
+
+            kind = self.graph_credential_kind or "sign-in"
+            return send, f"the Purview {kind}"
+        return None, (
+            "no Microsoft Graph token here: the notebook identity gets none; sign in "
+            "to Purview with a device code or a service principal (with "
+            "User.ReadBasic.All) to see names"
+        )
+
+    def resolve_directory_names(self, identities):
+        import time
+
+        wanted = [str(i) for i in dict.fromkeys(identities or []) if i]
+        cache = self.__dict__.setdefault("_directory_names", {})
+        now = time.monotonic()
+        todo = [
+            i
+            for i in wanted
+            if i.casefold() not in cache
+            or (
+                "problem" in cache[i.casefold()][1]
+                and now - cache[i.casefold()][0] > self._NAME_RETRY_SECONDS
+            )
+        ]
+        if todo:
+            for identity, entry in self._read_directory(todo).items():
+                cache[identity.casefold()] = (now, entry)
+        return {i: dict(cache[i.casefold()][1]) for i in wanted}
+
+    @staticmethod
+    def _directory_entry(obj: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        kind = str(obj.get("@odata.type") or "").rsplit(".", 1)[-1]
+        name = obj.get("displayName") or obj.get("userPrincipalName") or obj.get("mail")
+        if not name:
+            return None
+        return {
+            "name": str(name),
+            "upn": obj.get("userPrincipalName") or obj.get("mail"),
+            "type": {"group": "Group", "servicePrincipal": "ServicePrincipal"}.get(
+                kind, "User" if obj.get("userPrincipalName") else kind or "User"
+            ),
+        }
+
+    def _read_directory(self, ids: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Names of ``ids`` from Microsoft Graph: one ``directoryObjects/getByIds``
+        call per 1,000 IDs (Directory.Read.All), else ``$batch`` reads of
+        ``users/{id}`` and ``groups/{id}`` (User.ReadBasic.All, GroupMember.Read.All),
+        20 per request."""
+
+        from urllib.parse import quote
+
+        send, via = self._graph_route()
+        if send is None:
+            return {i: {"problem": via} for i in ids}
+        out: Dict[str, Dict[str, Any]] = {}
+        try:
+            for start in range(0, len(ids), 1000):
+                chunk = ids[start:][:1000]
+                payload = self._call(
+                    lambda: send(
+                        "post",
+                        "directoryObjects/getByIds",
+                        {"ids": chunk, "types": ["user", "group", "servicePrincipal"]},
+                    )
+                )
+                for obj in (payload or {}).get("value") or []:
+                    entry = self._directory_entry(obj)
+                    if entry and obj.get("id"):
+                        out[str(obj["id"]).casefold()] = entry
+            gone = "not found in Microsoft Entra ID (deleted, or in another tenant)"
+            return {i: out.get(i.casefold()) or {"problem": gone} for i in ids}
+        except FabricOperationError as exc:
+            if exc.kind not in ("denied", "invalid"):
+                why = graph_problem(exc, via).replace("group lookup", "name lookup")
+                return {i: {"problem": why} for i in ids}
+        # No Directory.Read.All: read each object on its own, batched.
+        users = self._graph_batch(
+            send,
+            {
+                i: f"/users/{quote(i, safe='')}?$select=id,displayName,userPrincipalName,mail"
+                for i in ids
+            },
+        )
+        rest = [i for i in ids if users.get(i, (0, None))[0] != 200]
+        groups = self._graph_batch(
+            send,
+            {i: f"/groups/{quote(i, safe='')}?$select=id,displayName" for i in rest},
+        )
+        result: Dict[str, Dict[str, Any]] = {}
+        for i in ids:
+            status, body = users.get(i, (0, None))
+            if status == 200 and body:
+                result[i] = self._directory_entry(
+                    dict(body, **{"@odata.type": "#microsoft.graph.user"})
+                ) or {"problem": "Microsoft Graph returned no name"}
+                continue
+            g_status, g_body = groups.get(i, (0, None))
+            if g_status == 200 and g_body:
+                result[i] = self._directory_entry(
+                    dict(g_body, **{"@odata.type": "#microsoft.graph.group"})
+                ) or {"problem": "Microsoft Graph returned no name"}
+            elif status in (401, 403) or g_status in (401, 403):
+                needs = (
+                    "User.ReadBasic.All"
+                    if status in (401, 403) and g_status not in (401, 403)
+                    else (
+                        "GroupMember.Read.All"
+                        if g_status in (401, 403) and status not in (401, 403)
+                        else "User.ReadBasic.All (people) or GroupMember.Read.All "
+                        "(groups)"
+                    )
+                )
+                result[i] = {
+                    "problem": f"Microsoft Graph refused to read it with {via}: "
+                    f"needs {needs}"
+                }
+            elif status == 404 and g_status == 404:
+                result[i] = {
+                    "problem": "not found in Microsoft Entra ID (deleted, or in "
+                    "another tenant)"
+                }
+            else:
+                detail = body if isinstance(body, str) else g_body
+                result[i] = {
+                    "problem": "Microsoft Graph could not be read"
+                    + (f" ({safe_detail(str(detail), 160)})" if detail else "")
+                }
+        return result
+
+    def _graph_batch(self, send, requests_by_id: Dict[str, str]):
+        """``{id: (status, body)}`` of GET requests sent as JSON batches of 20; a
+        batch that cannot be sent gives its requests status 0 and the reason."""
+
+        out: Dict[str, Tuple[int, Any]] = {}
+        items = list(requests_by_id.items())
+        for start in range(0, len(items), 20):
+            chunk = items[start:][:20]
+            body = {
+                "requests": [
+                    {"id": str(n), "method": "GET", "url": url}
+                    for n, (_, url) in enumerate(chunk)
+                ]
+            }
+            try:
+                payload = self._call(lambda: send("post", "$batch", body))
+            except FabricOperationError as exc:
+                for identity, _ in chunk:
+                    out[identity] = (exc.status or 0, exc.detail)
+                continue
+            for response in (payload or {}).get("responses") or []:
+                try:
+                    identity = chunk[int(response.get("id"))][0]
+                except (TypeError, ValueError, IndexError):
+                    continue
+                out[identity] = (int(response.get("status") or 0), response.get("body"))
+        return out
+
+    def search_people(self, text: str, limit: int = 8) -> Dict[str, Any]:
+        """People and groups whose name or user principal name starts with ``text``
+        (Microsoft Graph ``$search``), for the person picker: ``{"people": [...],
+        "problem": why | None}``."""
+
+        text = str(text or "").strip().replace('"', "")
+        if len(text) < 2:
+            return {"people": [], "problem": None}
+        send, via = self._graph_route()
+        if send is None:
+            return {"people": [], "problem": via}
+        found = []
+        try:
+            users = self._call(
+                lambda: send(
+                    "get",
+                    f'users?$search="displayName:{text}" OR "userPrincipalName:{text}"'
+                    f"&$select=id,displayName,userPrincipalName,mail&$top={int(limit)}",
+                )
+            )
+            found += [
+                {
+                    "object_id": u["id"],
+                    "type": "User",
+                    "name": u.get("displayName") or u.get("userPrincipalName"),
+                    "upn": u.get("userPrincipalName") or u.get("mail"),
+                }
+                for u in (users or {}).get("value") or []
+                if u.get("id")
+            ]
+        except FabricOperationError as exc:
+            return {
+                "people": [],
+                "problem": graph_problem(exc, via)
+                .replace("group lookup", "people search")
+                .replace("Group.Read.All", "User.ReadBasic.All"),
+            }
+        return {"people": found[:limit], "problem": None}
 
     def resolve_access_principals(self, identities):
         from urllib.parse import quote
