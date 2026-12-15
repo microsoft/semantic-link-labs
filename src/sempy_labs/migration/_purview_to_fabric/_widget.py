@@ -9324,9 +9324,8 @@ class MigrationController(
 
     def _mark_handed(self) -> None:
         """Mark the changes this person handed to someone else to run (``handed``:
-        the first name of who has them); they leave this person's approval list."""
+        the full name of who has them); they leave this person's approval list."""
 
-        from sempy_labs.migration._purview_to_fabric._glance_ui import _first_name
         from sempy_labs.migration._purview_to_fabric._proposals import asked_of, asks
 
         handed: Dict[str, str] = {}
@@ -9342,10 +9341,8 @@ class MigrationController(
                 assignee = ask.get("assignee") or {}
                 # Named as the request cards name them (Entra name, never a sign-in).
                 to = (
-                    _first_name(
-                        self._entra_name_of(assignee.get("principal"))
-                        or self._known_label(assignee.get("actor"))
-                    )
+                    self._entra_name_of(assignee.get("principal"))
+                    or self._known_label(assignee.get("actor"))
                     or "someone"
                 )
                 for o in ask.get("op_ids") or []:

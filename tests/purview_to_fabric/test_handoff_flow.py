@@ -1026,13 +1026,19 @@ def test_handed_changes_show_who_has_them_and_have_their_own_filter():
 
     from tests.purview_to_fabric.happy_path import SALES_SHORTCUTS, adi_cannot_write
 
-    adi, aw, _ = adi_cannot_write()
+    adi, aw, fabric = adi_cannot_write()
+    # Ren's Entra name is his full name, as in the demo tenant.
+    for people in fabric.principals.values():
+        for p in people:
+            if p.get("upn") == REN:
+                p["name"] = "Ren Tanaka"
+    adi._people_cache = None
     picked = [f"shortcut|data_map:asset:{g}" for g in SALES_SHORTCUTS[:2]]
     adi.handle(
         {
             "action": "ask",
             "mode": "run",
-            "person": "Ren (ren@contoso.com)",
+            "person": "Ren Tanaka (ren@contoso.com)",
             "selection": {"op_ids": picked},
             "label": "2 selected changes",
         }
@@ -1044,7 +1050,7 @@ def test_handed_changes_show_who_has_them_and_have_their_own_filter():
         adi.handle({"action": "objects", "outcome": "handed", "offset": 0})
         rows = aw.objects["rows"]
         assert aw.objects["rows_total"] == 2, (mode, rows)
-        assert all(r.get("handed") == "Ren" for r in rows), rows
+        assert all(r.get("handed") == "Ren Tanaka" for r in rows), rows
 
 
 def test_receiver_row_explains_a_prerequisite_outside_the_request():
