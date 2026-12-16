@@ -1,0 +1,55 @@
+.slls-wm { display: grid; gap: 10px; }
+.slls-wm [hidden] { display: none !important; }
+.slls-wm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.slls-wm .slls-wm-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ui-text-secondary);
+}
+.slls-wm .slls-wm-field select, .slls-wm .slls-wm-field input {
+    width: auto;
+    min-height: 30px;
+    padding: 4px 8px;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--ui-text);
+    background: var(--ui-bg);
+    border: 1px solid var(--ui-border-strong);
+    border-radius: 8px;
+}
+.slls-wm .slls-wm-field input { width: 68px; }
+.slls-wm .slls-wm-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ui-text-secondary);
+    cursor: pointer;
+}
+.slls-wm .slls-wm-load {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-left: auto;
+    min-height: 32px;
+    padding: 6px 14px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--ui-accent);
+    color: var(--ui-on-accent);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 120ms ease;
+}
+.slls-wm .slls-wm-load:hover:not(:disabled) { background: var(--ui-accent-hover); }
+.slls-wm .slls-wm-load:disabled { opacity: 0.6; cursor: progress; }
+.slls-wm .slls-wm-load svg { width: 16px; height: 16px; flex: none; }
+.slls-wm .slls-wm-load.slls-wm-loading svg { opacity: 0.6; }

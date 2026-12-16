@@ -39,7 +39,7 @@ Semantic Link Labs has exactly two supported patterns for interactive UI tools. 
 
 | Export | Purpose |
 |--------|---------|
-| `ICONS` | Dict of monochrome SVG icons. All use `stroke="currentColor"` / `fill="currentColor"` so they adapt to light and dark themes automatically. Keys include tabular-object icons (`table`, `calculation_group`, `column`, `column_chunk`, `measure`, `hierarchy`, `calculation_item`, `partition`, `relationship`), tree/navigation icons (`caret_right`, `folder`, `level`), and UI/action icons (`sun`, `moon`, `search`, `plus`, `play`, `stop`, `refresh`, `swap`, `sort_asc`, `sort_desc`, `panel_collapse`, `panel_expand`, `builder`, `close`, `fullscreen`, `fullscreen_exit`). |
+| `ICONS` | Dict of monochrome SVG icons. All use `stroke="currentColor"` / `fill="currentColor"` so they adapt to light and dark themes automatically. Keys include tabular-object icons (`table`, `calculation_group`, `column`, `column_chunk`, `measure`, `hierarchy`, `calculation_item`, `partition`, `relationship`), tree/navigation icons (`caret_right`, `folder`, `level`), item icons (`workspace`, `semantic_model` — show them next to workspace / semantic model pickers and names), and UI/action icons (`sun`, `moon`, `search`, `plus`, `play`, `stop`, `refresh`, `swap`, `sort_asc`, `sort_desc`, `panel_collapse`, `panel_expand`, `builder`, `close`, `fullscreen`, `fullscreen_exit`). |
 | `LIGHT_THEME_VARS`, `DARK_THEME_VARS` | CSS custom-property blocks defining the Apple-inspired light and dark palettes. Always reference colors via these `--ui-*` tokens, never hard-coded hex values. Includes semantic tokens for hover backgrounds (`--ui-bg-hover`), on-accent text (`--ui-on-accent`), and destructive/error states (`--ui-danger*`). |
 | `SYNTAX_HIGHLIGHT_VARS` | Theme-independent `--ui-syntax-*` token block for colorizing DAX/code in an editor. Inject once into the widget's base scope (it is the same in light and dark). |
 | `HEADER_CSS`, `scoped_header_css(root_selector)` | Standard widget header styles (title + dataset/workspace subtitle) **and the four standard header controls** (`.sl-theme-btn`, `.sl-change-btn`, `.sl-reload-btn`). `scoped_header_css` prefixes every rule with the root selector so the styles win against notebook host CSS (e.g. Jupyter's `.jp-RenderedHTMLCommon button`). Every tool must inject this, even when it builds its own header markup. |
@@ -52,6 +52,41 @@ Semantic Link Labs has exactly two supported patterns for interactive UI tools. 
 | `TABLE_COLUMN_RESIZE_JS`, `scoped_table_column_resize_css(root_selector)` | Resizable table columns. Embed the JS in the widget's ESM module and call `sllsInstallColumnResizers(table, { widths, key })` after the table is in the DOM (drag a header border to resize, double-click to fit; pass a persistent `widths` Map so widths survive re-renders). Inject the scoped CSS for the default handle classes. Reference: `lakehouse._lakehouse_manager`. |
 | `ATTRIBUTION_CSS`, `scoped_attribution_css(root_selector)`, `render_attribution_html(extra_links=None)` | "Powered by Semantic Link Labs" attribution shown at the bottom of every widget, with an optional list of extra `(label, url)` links. |
 | `SEARCH_SELECT_CSS`, `SEARCH_SELECT_JS` | The standard **searchable single-select** picker (`createSearchSelect({ placeholder, searchPlaceholder, ariaLabel, emptyLabel, onChange })`). Every workspace / semantic model / item picker must use this control — never a plain `<select>` — so long lists can always be filtered by typing. Inject the CSS into the widget stylesheet and the JS into the widget's ESM module, then drive the returned controller with `setOptions(items, value)`, `setEmptyLabel(text)` and `setDisabled(flag)`. Reference implementations: `semantic_model._find_unused_objects`, `semantic_model._bpa`. |
+| `MULTI_SELECT_CSS`, `MULTI_SELECT_JS` | Searchable **multi-select** with the same look as the single-select (`createMultiSelect({ placeholder, ariaLabel, emptyLabel, onChange })`, then `setOptions(items, values)`, `values`, `setDisabled(flag)`). Include it after `SEARCH_SELECT_JS`. Reference: role pickers in `semantic_model._load_test`. |
+| `INFO_DIALOG_CSS`, `scoped_info_dialog_css(root_selector)`, `INFO_DIALOG_JS` | The **"About this tool" info dialog**: `sllsSetupInfoDialog(root, button, { title, icon, intro, features: [{ icon, title, text }] })` wires a header `sl-theme-btn` (placed just left of the full-screen button) to a dialog summarizing the tool's capabilities as feature cards; Escape, the close button or the backdrop close it. The root must be positioned. Keep the features current when the tool changes. Reference: `semantic_model._load_test`. |
+| `SWITCH_CSS` | On/off **toggle switch** for a native `<input type="checkbox" role="switch" class="slls-switch">`. Use switches, not checkboxes, for on/off settings. |
+| `CHART_CSS`, `CHART_JS` | Native SVG **time-series chart** (`sllsTimeChart(container, { title, subtitle, x, bucket, format, series })`) with legend, gridlines and hover tooltip. Series types: `line`, `area`, `band` (min–max), stacked `bar`; colors are token names (`accent`, `danger`, `chart-1` … `chart-5`), so charts follow light/dark mode without re-rendering. Use it instead of matplotlib images for any chart shown inside a widget. Reference: `semantic_model._load_test`. |
+
+### Reusable component modules
+
+Larger reusable components live in their own module next to it, each with
+sibling `.js`/`.css` files. Embed each module's JS once in the widget's ESM and
+its `scoped_*_css(root)` after the tool's own CSS. The host owns every kernel
+round trip; components only call back. Reference host: `semantic_model._load_test`.
+
+- **Query picker** (`sempy_labs._query_picker_ui`): the selectable query table —
+  sortable, searchable, resizable, select-all, row actions. Optional columns
+  (status, runs, durations, time, user, report) hide when no row has a value.
+  `sllsCreateQueryPicker({ actions, onChange })`, then `setRows(rows, { grouped, select })`,
+  `setHint({ icon, title, text, link })` and `selected()`. Build row tokens with
+  `query_spans(query)`. Embed `QUERY_PICKER_JS` (after `TABLE_COLUMN_RESIZE_JS`)
+  before the components below, which use it.
+- **Workspace Monitoring** (`sempy_labs._workspace_monitoring_ui`): collection
+  controls on top of the picker, mirroring the Tools app's workspace monitoring
+  pane. Kernel: `read_monitoring_queries(workspace, dataset_name, time_range, top, grouped)`.
+  Frontend: `sllsCreateWorkspaceMonitoring({ onLoad, actions })`; queries are
+  collected only when the user selects **Collect queries** (never on opening the
+  tool or changing the range/top). `onLoad({ range, top, grouped })` sends the
+  request; `setLoading(flag)` / `setResult(payload)` show the outcome.
+- **Report query capture** (`sempy_labs._report_capture_ui`): captures the DAX
+  queries a report's visuals send, like the DAX Perf Optimizer — the kernel traces
+  the model while a hidden frame embeds each report and views every page.
+  Kernel: `list_capture_reports(dataset_id, workspace_id)` (reports in any
+  workspace) and `ReportQueryCapture(...).start(reports)` → `checkpoint(nonce, report)`
+  → `finish()`. Frontend: `sllsCreateReportCapture({ onStart, onCheckpoint, onFinish, actions })`
+  (needs `SEARCH_SELECT_JS`/`MULTI_SELECT_JS`); pass `setReports(list)`,
+  `capture(payload)` and `setResult(rows)` / `fail()`. `onCheckpoint` returns a
+  promise that settles when the kernel has collected the report's queries.
 
 ### When to extend `_ui_components`
 
@@ -87,9 +122,10 @@ Rules:
   `--ui-border-strong`, `--ui-text`, `--ui-text-secondary`,
   `--ui-text-tertiary`, `--ui-accent`, `--ui-accent-soft`.
 - Tools rendering their header with `render_header_html` get these for free via
-  `theme_btn_id`, `fullscreen_btn_id` and `picker_btn_id`. For an extra button
-  that changes the model/workspace, pass `"base": "sl-change-btn"` in
-  `extra_buttons`.
+  `theme_btn_id`, `fullscreen_btn_id` and `picker_btn_id` (set `picker_label`,
+  e.g. `"Change model / workspace"`, to describe what the picker changes). For
+  an extra button that changes the model/workspace, pass
+  `"base": "sl-change-btn"` in `extra_buttons`.
 - Buttons that are *not* one of these four (e.g. expand/collapse, delete,
   tool-specific actions) keep their own tool-scoped classes.
 
@@ -126,6 +162,7 @@ All interactive UIs share one visual language. Stick to these tokens — do not 
 | `--ui-on-accent` | Text/icon color placed on top of an `--ui-accent` (or `--ui-danger`) fill — i.e. "white" |
 | `--ui-danger`, `--ui-danger-hover` | Destructive button fill + hover (e.g. a Stop button) |
 | `--ui-danger-bg`, `--ui-danger-border`, `--ui-danger-text` | Inline error/alert box background, border, and text (themed for light + dark) |
+| `--ui-chart-1` … `--ui-chart-5` | Chart series colors (blue, green, purple, orange, pink), tuned per theme |
 | `--ui-shadow-sm`, `--ui-shadow-md`, `--ui-shadow-lg` | Elevation |
 
 Never hard-code `#fff`, red error colors, or any other literal — always go through a token. If a destructive action, error banner, or white-on-accent label is needed, use the danger / on-accent tokens above rather than inlining hex values.
