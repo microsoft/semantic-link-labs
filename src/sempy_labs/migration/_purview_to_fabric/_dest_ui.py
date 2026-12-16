@@ -1327,9 +1327,10 @@ class DestinationsMixin(GlanceMixin):
                 return
         started = time.perf_counter()
         plan = session.decide(destinations.subject(gid), destinations.ASPECT, value)
-        self._publish_plan(plan)
         self._dest_replan_seconds = round(time.perf_counter() - started, 1)
-        self._publish_destinations()
+        # A destination can move changes across groups and invalidate approvals.
+        # Publish that revision once, without retrying unrelated Graph name reads.
+        self._publish_plan(plan, destination_edit=True)
         self._status(
             (
                 "Destination recorded. Approvals of edited changes no longer apply."

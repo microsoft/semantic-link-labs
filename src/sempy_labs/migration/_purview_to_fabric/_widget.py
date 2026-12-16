@@ -8572,6 +8572,7 @@ class MigrationController(
         self._scope_names: Dict[str, Optional[str]] = {}
         self._busy_depth = 0
         self._people_cache: Optional[Dict[str, Any]] = None
+        self._plan_directory_names: Dict[str, Any] = {}
         # Every operation row of the published plan; the browser gets pages of it.
         self.rows: List[Dict[str, Any]] = []
         self._ctx: Any = None
@@ -8594,7 +8595,10 @@ class MigrationController(
             self._people_cache = self.session.people()
         return self._people_cache or {"people": [], "problem": None}
 
-    def _with_entra_names(self, plan: Dict[str, Any]) -> Dict[str, Any]:
+    @_timed("publish.directory_names")
+    def _with_entra_names(
+        self, plan: Dict[str, Any], refresh: bool = True
+    ) -> Dict[str, Any]:
         """``plan`` with the people it shows as "Unnamed" named from Microsoft Graph
         where Graph can now read them (a saved plan made before a permission was
         granted, or in a kernel without Graph). Display text only: what each change
@@ -8607,11 +8611,17 @@ class MigrationController(
                     wanted[str(pid)] = str(label)
         if not wanted or self.session is None:
             return plan
-        try:
-            found = self.session.fabric.resolve_directory_names(list(wanted)) or {}
-        except Exception:
+        if refresh:
+            try:
+                found = self.session.fabric.resolve_directory_names(list(wanted)) or {}
+            except Exception:
+                return plan
+            self._plan_directory_names = {
+                str(k).casefold(): v for k, v in found.items()
+            }
+        found = self._plan_directory_names
+        if not found and not refresh:
             return plan
-        found = {str(k).casefold(): v for k, v in found.items()}
 
         def renamed(text: Any, names: Dict[str, str]) -> Any:
             if not isinstance(text, str):
@@ -12230,6 +12240,7 @@ class MigrationController(
             self.widget.device_code = {}
         self.session = None
         self._people_cache = None
+        self._plan_directory_names.clear()
         self._noticed = None
         self._glance_reset()
         self.session = self.session_factory(form)
@@ -12555,8 +12566,15 @@ class MigrationController(
         return self.session
 
     def _publish_plan(
-        self, plan: Optional[Dict[str, Any]] = None, stage_text: Optional[str] = None
+        self,
+        plan: Optional[Dict[str, Any]] = None,
+        stage_text: Optional[str] = None,
+        *,
+        destination_edit: bool = False,
     ) -> None:
+        # A decision made before Discover has nothing to replan yet.
+        if plan == {}:
+            return
         if getattr(self, "_dest_cache", None):
             # Source groups can change with the plan; shared tokens are recomputed.
             self._dest_cache["noise"] = None
@@ -12584,9 +12602,11 @@ class MigrationController(
         ):
             self.widget.home = dict(shown, evaluating=True)
         self._status(
-            f"Preparing the plan for display ({len(plan['operations']):,} changes)\u2026"
+            "Updating destinations, decisions and approval counts\u2026"
+            if destination_edit
+            else f"Preparing the plan for display ({len(plan['operations']):,} changes)\u2026"
         )
-        plan = self._with_entra_names(plan)
+        plan = self._with_entra_names(plan, refresh=not destination_edit)
         operations = _operation_rows(
             plan["operations"],
             plan.get("tasks") or {},
@@ -13056,6 +13076,9 @@ class MigrationController(
 
     def plan(self, data: Dict[str, Any]) -> None:
         session = self._require_session()
+        if session.state is not None and session.state.latest_snapshot() is None:
+            self._status("Read Purview in Discover before building a plan.")
+            return
         tasks = self.widget.tasks or {}
         handoff = tasks.get("handoff") or {}
         receiver_startup = handoff.get("loading") or handoff.get("error")
@@ -13154,7 +13177,11 @@ class MigrationController(
             )
         else:
             plan = session.decide(subject, aspect, value)
-        self._publish_plan(plan)
+        self._publish_plan(
+            plan,
+            destination_edit=before is not None
+            and aspect in ("workspace", "lakehouse"),
+        )
         if subject.startswith("undo|"):
             self._publish_undo()
             self._status("Review recorded. Approve the undo plan to reverse anything.")

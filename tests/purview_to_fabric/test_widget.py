@@ -456,6 +456,53 @@ def test_controller_loads_lakehouses_per_workspace():
     assert widget.lakehouses == {"ws-9": [{"id": "lh", "name": "State"}]}
 
 
+def test_plan_and_destination_edits_before_inventory_keep_the_empty_plan():
+    widget = _stand_in()
+    controller = _controller(widget)
+    controller.handle(
+        {
+            "action": "connect",
+            "form": {"purview_account": "contoso", "lakehouse_id": "lh"},
+        }
+    )
+    controller.handle({"action": "plan", "saved": True})
+    assert widget.plan == {}
+    assert "Read Purview" in widget.status["message"]
+
+    controller.handle(
+        {
+            "action": "dest_set",
+            "gid": "collection|sales|*",
+            "value": {"workspace": {"id": "ws-9", "name": "Sales"}},
+        }
+    )
+    assert widget.plan == {}
+    assert widget.status["kind"] == "success"
+
+
+def test_destination_edits_reuse_display_names_without_reading_graph(monkeypatch):
+    widget = _stand_in()
+    controller = _controller(widget)
+    controller.handle(
+        {
+            "action": "connect",
+            "form": {"purview_account": "contoso", "lakehouse_id": "lh"},
+        }
+    )
+    reads = []
+
+    def resolve(ids):
+        reads.append(ids)
+        return {"person": {"name": "Ren"}}
+
+    monkeypatch.setattr(controller.session.fabric, "resolve_directory_names", resolve)
+    plan = {"operations": [{"principal_labels": {"person": "Unnamed user"}}]}
+    controller._with_entra_names(plan)
+    updated = controller._with_entra_names(plan, refresh=False)
+    assert updated["operations"][0]["principal_labels"] == {"person": "Ren"}
+    assert reads == [["person"]]
+
+
 def test_controller_creates_or_reuses_the_default_state_lakehouse(monkeypatch):
     widget = _stand_in()
     widget.form = {"setup_workspace_id": "ws-9", "workspace_id": "ws-9"}

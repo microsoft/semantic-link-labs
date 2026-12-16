@@ -18,10 +18,18 @@ def test_destination_groups_are_listed_in_small_pages():
     assert view["totals"]
 
 
-def test_setting_a_destination_replans_and_clearing_restores_the_default():
+def test_setting_a_destination_replans_and_clearing_restores_the_default(monkeypatch):
     controller, widget, session, _ = _controller()
     view = _open(controller, widget)
     gid = view["rows"][0]["gid"]
+    published = []
+    refresh = controller._publish_destinations
+
+    def publish_destinations():
+        published.append(True)
+        refresh()
+
+    monkeypatch.setattr(controller, "_publish_destinations", publish_destinations)
     controller.handle(
         {
             "action": "dest_set",
@@ -31,9 +39,11 @@ def test_setting_a_destination_replans_and_clearing_restores_the_default():
     )
     ops = [r for r in controller.rows if r.get("destination_group") == gid]
     assert ops and all(r["destination_source"] == "map" for r in ops)
+    assert len(published) == 1
     controller.handle({"action": "dest_set", "gid": gid, "value": None})
     ops = [r for r in controller.rows if r.get("destination_group") == gid]
     assert all(r["destination_source"] != "map" for r in ops)
+    assert len(published) == 2
 
 
 def test_bulk_accept_needs_a_matching_preview():
