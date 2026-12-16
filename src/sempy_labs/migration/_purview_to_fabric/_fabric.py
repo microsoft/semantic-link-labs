@@ -125,6 +125,19 @@ _AUTH_CODE = re.compile(
 )
 
 
+def _sign_in_domain(claims: Dict[str, Any]) -> Optional[str]:
+    """The verified domain of the signed-in user's name (the part after the last @),
+    which names the tenant the token was issued in, also for guests
+    (``alice_contoso.com#EXT#@fabrikam.onmicrosoft.com``)."""
+
+    for key in ("upn", "unique_name", "preferred_username"):
+        value = str(claims.get(key) or "")
+        domain = value.rpartition("@")[2].strip().lower()
+        if "@" in value and "." in domain:
+            return domain
+    return None
+
+
 def _notebook_fabric_token() -> Optional[str]:
     """The token the next Fabric request will use: the service principal's, or the
     notebook identity's from ``notebookutils``."""
@@ -1107,7 +1120,9 @@ class SemanticLinkFabricAdapter(FabricAdapter):
     """Fabric adapter built on Semantic Link Labs functions."""
 
     def notebook_tenant(self) -> Dict[str, str]:
-        """Display-only Entra metadata from the notebook user's identity."""
+        """Display-only Entra metadata from the notebook user's identity: the tenant
+        ID, its display name when Microsoft Graph can be read, and otherwise the
+        verified domain of the user's sign-in name."""
         try:
             import notebookutils
 
@@ -1121,23 +1136,47 @@ class SemanticLinkFabricAdapter(FabricAdapter):
         if not tenant:
             return {}
         result = {"id": tenant}
+        name = self._tenant_display_name(tenant)
+        if name:
+            result["name"] = name
+        domain = _sign_in_domain(claims)
+        if domain:
+            result["domain"] = domain
+        return result
+
+    def _tenant_display_name(self, tenant: str) -> Optional[str]:
+        # Each Graph identity this notebook may have is tried in turn: the notebook
+        # user's own token, then the tool's Graph route (a service principal, or the
+        # Purview sign-in, silently). Why each fails is logged for diagnostics.
+        request = f"organization/{tenant}?$select=displayName"
+        attempts = []
         try:
-            import requests
+            import notebookutils
 
             token = notebookutils.credentials.getToken("https://graph.microsoft.com")
-            response = requests.get(
-                f"https://graph.microsoft.com/v1.0/organization/{tenant}",
-                params={"$select": "displayName"},
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=4,
-            )
-            response.raise_for_status()
-            name = response.json().get("displayName")
-            if name:
-                result["name"] = name
+            attempts.append(("notebook", lambda: self._send_graph(token, request)))
         except Exception as exc:
-            _auth_logger.debug("Cannot resolve the tenant name: %s", type(exc).__name__)
-        return result
+            _auth_logger.debug(
+                "No notebook Graph token for the tenant name: %s", type(exc).__name__
+            )
+        send, _via = self._graph_route()
+        if send is not None:
+            attempts.append(("tool", lambda: send("get", request)))
+        for label, attempt in attempts:
+            try:
+                found = attempt()
+            except Exception as exc:
+                status = http_status_of(exc)
+                _auth_logger.debug(
+                    "Cannot resolve the tenant name with the %s identity: %s",
+                    label,
+                    f"HTTP {status}" if status else type(exc).__name__,
+                )
+                continue
+            name = found.get("displayName") if isinstance(found, dict) else None
+            if name:
+                return name
+        return None
 
     def tenant_id(self) -> Optional[str]:
         from sempy_labs._helper_functions import get_tenant_id

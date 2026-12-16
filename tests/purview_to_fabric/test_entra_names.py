@@ -46,6 +46,67 @@ def test_notebook_sender_name_uses_graph_scope_and_escaped_upn(monkeypatch):
     ]
 
 
+def _jwt(claims):
+    import base64
+    import json
+
+    body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"e30.{body}.sig"
+
+
+TENANT = "72f988bf-86f1-41af-91ab-2d7cd011db47"
+
+
+def _notebook_tokens(monkeypatch, graph_token):
+    import sys
+
+    def token(audience):
+        if audience == "pbi":
+            return _jwt({"tid": TENANT, "upn": "admin2@fabricPM.onmicrosoft.com"})
+        if isinstance(graph_token, Exception):
+            raise graph_token
+        return graph_token
+
+    monkeypatch.setitem(
+        sys.modules,
+        "notebookutils",
+        SimpleNamespace(credentials=SimpleNamespace(getToken=token)),
+    )
+
+
+def test_tenant_name_falls_back_to_the_tool_graph_route(monkeypatch):
+    _notebook_tokens(monkeypatch, "notebook-graph")
+
+    def graph(method, request, body):
+        assert request == f"organization/{TENANT}?$select=displayName"
+        return {"displayName": "fabricPM"}
+
+    adapter, _calls = _adapter(monkeypatch, graph)
+
+    def refused(token, request):
+        raise FabricOperationError("graph", "HTTP 403")
+
+    monkeypatch.setattr(adapter, "_send_graph", refused)
+    assert adapter.notebook_tenant() == {
+        "id": TENANT,
+        "name": "fabricPM",
+        "domain": "fabricpm.onmicrosoft.com",
+    }
+
+
+def test_tenant_without_graph_shows_its_sign_in_domain_and_no_name(monkeypatch):
+    from sempy_labs import _authentication
+
+    _notebook_tokens(monkeypatch, RuntimeError("audience not supported"))
+    monkeypatch.setattr(
+        _authentication, "token_provider", SimpleNamespace(get=lambda: None)
+    )
+    assert SemanticLinkFabricAdapter().notebook_tenant() == {
+        "id": TENANT,
+        "domain": "fabricpm.onmicrosoft.com",
+    }
+
+
 def _adapter(monkeypatch, graph):
     from sempy_labs import _authentication
 

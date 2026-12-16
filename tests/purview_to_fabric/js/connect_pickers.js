@@ -39,6 +39,8 @@ const live = require("./live.js");
   const received = t.traits.form || {};
   out(received.lakehouse_id === form.lakehouse_id && typeof received.lakehouse_id === "string", "Python received the lakehouse ID string");
   out(!/There's no item|\{'value'/.test(JSON.stringify(t.traits.status || {})), "no 'no item' error from an option object: " + JSON.stringify((t.traits.status || {}).message || ""));
+  const tech = $('[data-testid="connect-tech"]');
+  out(!!tech && !/Name unavailable/.test(tech.textContent) && /Tenant ID/.test(tech.textContent), "without a tenant name, Technical details shows the tenant ID and no placeholder name: " + ((tech || {}).textContent || "").slice(0, 120));
 
   // While the first discovery is still running, Plan says so instead of asking for one.
   const press = (n) => { n.dispatchEvent(new t.W.MouseEvent("click", { bubbles: true })); return new Promise((r) => setTimeout(r, 30)); };
