@@ -57,15 +57,13 @@ def _jwt(claims):
 TENANT = "72f988bf-86f1-41af-91ab-2d7cd011db47"
 
 
-def _notebook_tokens(monkeypatch, graph_token):
+def _notebook_tokens(monkeypatch, graph):
     import sys
 
     def token(audience):
         if audience == "pbi":
             return _jwt({"tid": TENANT, "upn": "admin2@fabricPM.onmicrosoft.com"})
-        if isinstance(graph_token, Exception):
-            raise graph_token
-        return graph_token
+        return graph(audience)
 
     monkeypatch.setitem(
         sys.modules,
@@ -74,30 +72,33 @@ def _notebook_tokens(monkeypatch, graph_token):
     )
 
 
-def test_tenant_name_falls_back_to_the_tool_graph_route(monkeypatch):
-    _notebook_tokens(monkeypatch, "notebook-graph")
+def test_tenant_name_is_requested_once_using_the_tools_credential(monkeypatch):
+    adapter, _calls = _adapter(monkeypatch, None)
+    calls = []
 
-    def graph(method, request, body):
+    def get_token(scope, **kwargs):
+        calls.append(scope)
+        return SimpleNamespace(token="tool-graph")
+
+    def graph(token, request, *, timeout):
+        assert token == "tool-graph"
         assert request == f"organization/{TENANT}?$select=displayName"
+        assert timeout == 5
         return {"displayName": "fabricPM"}
 
-    adapter, _calls = _adapter(monkeypatch, graph)
-
-    def refused(token, request):
-        raise FabricOperationError("graph", "HTTP 403")
-
-    monkeypatch.setattr(adapter, "_send_graph", refused)
-    assert adapter.notebook_tenant() == {
-        "id": TENANT,
-        "name": "fabricPM",
-        "domain": "fabricpm.onmicrosoft.com",
-    }
+    adapter.use_graph_credential(SimpleNamespace(get_token=get_token), "device code")
+    monkeypatch.setattr(adapter, "_send_graph", graph)
+    assert adapter.notebook_tenant_name(TENANT) == "fabricPM"
+    assert calls == ["https://graph.microsoft.com/.default"]
 
 
 def test_tenant_without_graph_shows_its_sign_in_domain_and_no_name(monkeypatch):
     from sempy_labs import _authentication
 
-    _notebook_tokens(monkeypatch, RuntimeError("audience not supported"))
+    def unsupported(audience):
+        pytest.fail(f"Connect asked for an unexpected audience: {audience}")
+
+    _notebook_tokens(monkeypatch, unsupported)
     monkeypatch.setattr(
         _authentication, "token_provider", SimpleNamespace(get=lambda: None)
     )
@@ -105,6 +106,60 @@ def test_tenant_without_graph_shows_its_sign_in_domain_and_no_name(monkeypatch):
         "id": TENANT,
         "domain": "fabricpm.onmicrosoft.com",
     }
+
+
+def test_a_hanging_graph_request_never_delays_connect(monkeypatch):
+    import threading
+    import time
+
+    from sempy_labs.migration._purview_to_fabric import _fabric
+    from tests.purview_to_fabric import happy_path
+
+    release = threading.Event()
+    attempts = []
+
+    def stall(*_args, **_kwargs):
+        attempts.append(threading.current_thread())
+        release.wait(5)
+        return {"displayName": "Too late"}
+
+    _notebook_tokens(monkeypatch, stall)
+    monkeypatch.setattr(_fabric, "_TENANT_LOOKUP_TIMEOUT", 0.1)
+    adapter, _calls = _adapter(monkeypatch, None)
+    adapter.use_graph_credential(
+        SimpleNamespace(
+            get_token=lambda *_a, **_k: SimpleNamespace(token="tool-graph")
+        ),
+        "device code",
+    )
+    monkeypatch.setattr(adapter, "_send_graph", stall)
+    ctl, widget, fabric = happy_path.fresh_notebook()
+    fabric.notebook_tenant = adapter.notebook_tenant
+    fabric.notebook_tenant_name = adapter.notebook_tenant_name
+    try:
+        ctl.handle({"action": "connect", "form": dict(widget.form, lakehouse_id="lh")})
+        assert widget.status["message"].startswith("Connected")
+        assert not attempts
+        assert widget.connection["notebook_tenant"] == {
+            "id": TENANT,
+            "domain": "fabricpm.onmicrosoft.com",
+        }
+        action = {
+            "action": "load_tenant_name",
+            "migration_id": widget.connection["migration_id"],
+        }
+        start = time.monotonic()
+        ctl.handle(action)
+        assert time.monotonic() - start < 1
+        assert widget.connection["notebook_tenant"]["name_checked"]
+        assert "name" not in widget.connection["notebook_tenant"]
+        ctl.handle(action)
+        assert len(attempts) == 1
+    finally:
+        release.set()
+        for worker in attempts:
+            if worker is not threading.current_thread():
+                worker.join(1)
 
 
 def _adapter(monkeypatch, graph):

@@ -2122,7 +2122,7 @@ function render({ model, el }) {
         const actor = (c.actor || {}).name || c.purview_identity || "";
         const summary = collapsed ? `<div class="pv2fab-connect-health" data-testid="connect-summary"><div class="pv2fab-health-title">${I.check}<div><h3>Connected and ready</h3><p>Purview is read only. Fabric changes still need your approval.</p></div><button class="slls-pv2fab-btn" data-conn-change data-testid="connect-change">Change connection\u2026</button></div><div class="pv2fab-health-facts">${[["Signed in as", actor], ["Purview account", c.purview_account], ["Migration workspace", c.workspace_name], ["State lakehouse", (String(c.state_store || "").match(/lakehouse '([^']+)'/) || [])[1] || s.form.lakehouse_name || "Saved migration state"]].map(([k,v]) => `<div><span>${esc(k)}</span><b>${esc(v || "Not recorded")}</b></div>`).join("")}</div>${exp ? `<div class="pv2fab-exps">${exp}</div>` : ""}</div>` : "";
         const tenant = c.notebook_tenant || {};
-        const tech = `<details class="pv2fab-more" data-testid="connect-tech"><summary>Technical details</summary>${facts([...(tenant.name ? [["Tenant", tenant.name]] : []), ...(tenant.domain ? [["Tenant domain", tenant.domain]] : []), ["Tenant ID", tenant.id, true], ["Migration ID", c.migration_id, true], ["Migration state", c.state_store]])}</details>`;
+        const tech = `<details class="pv2fab-more" data-testid="connect-tech"${s.connTechOpen ? " open" : ""}><summary>Technical details</summary>${facts([...(tenant.name ? [["Tenant", tenant.name]] : []), ...(tenant.domain ? [["Tenant domain", tenant.domain]] : []), ["Tenant ID", tenant.id, true], ["Migration ID", c.migration_id, true], ["Migration state", c.state_store]])}</details>`;
         const fconns = model.get("connections") || [];
         const made = ((model.get("history") || {}).connections || []).filter((x) => !x.deleted_at).length;
         const fabricConns = connected() ? `<div class="pv2fab-connect-fabric" data-testid="connect-fabric-connections"><div class="pv2fab-health-title">${I.link}<div><h3>Fabric connections</h3><p>${fconns.length ? `${esc(num(fconns.length))} listed for you` : "Listed when a change needs one"}${made ? ` · ${esc(num(made))} created here` : ""}. Shortcuts and mirrors read sources through them; source credentials from Purview are never reused.</p></div><div class="pv2fab-cc-acts"><button type="button" class="slls-pv2fab-btn" data-load-connections data-testid="connect-refresh-connections">${I.refresh}<span>Refresh</span></button><button type="button" class="slls-pv2fab-btn" data-cc-open data-cc-label="" data-testid="connect-create-connection">${I.link}<span>Create connection\u2026</span></button></div></div><p class="pv2fab-fine">Anything this tool can't create (on-premises gateways, other types) can be created in Fabric under Settings > Manage connections and gateways, then reused here. <a href="https://learn.microsoft.com/en-us/fabric/data-factory/data-source-management" target="_blank" rel="noopener">Learn how</a></p></div>` : "";
@@ -2130,6 +2130,14 @@ function render({ model, el }) {
             ["Tenant", tenant.name || tenant.id], ["Purview account", c.purview_account], ["Signed in as", c.purview_identity],
             ["Sign-in method", c.purview_auth], ["Workspace", c.workspace_name], ["Actor", (c.actor || {}).name],
         ]) + (exp ? `<div class="pv2fab-exps">${exp}</div>` : "") + fabricConns + tech, healthy && !collapsed ? `<button class="slls-pv2fab-btn" data-conn-change data-testid="connect-change">Done</button>` : "");
+        const technicalDetails = box.querySelector('[data-testid="connect-tech"]');
+        technicalDetails.addEventListener("toggle", () => {
+            if (!technicalDetails.isConnected) return;
+            s.connTechOpen = technicalDetails.open;
+            if (technicalDetails.open && connected() && tenant.id && !tenant.name_checked && !unfinished().some((a) => a.action === "load_tenant_name")) {
+                bgDispatch("load_tenant_name", { migration_id: c.migration_id });
+            }
+        });
     }
     function drawPreflight() {
         const p = model.get("preflight") || {};
@@ -2437,7 +2445,6 @@ function render({ model, el }) {
     const planButtons = () => `<span class="slls-pv2fab-muted">Plan revision ${esc(plan().revision)}</span><button class="slls-pv2fab-btn" data-plan ${busyAttr()}>${I.refresh}<span>Refresh plan</span></button>`;
 
     // ---------------------------------------------------------------- Home: where the migration stands, what changed
-    let wasConnected = null;
     function groupBar(g) {
         const src = g.dispositions && Object.keys(g.dispositions).length ? g.dispositions : g.statuses || {};
         const parts = Object.entries(src).map(([k, n]) => ({ n, tone: k, label: label(k) })).filter((p) => p.n > 0);
@@ -2465,8 +2472,6 @@ function render({ model, el }) {
         const ok = connected();
         const ctaBox = $("[data-home-cta]");
         if (ctaBox) ctaBox.innerHTML = homeConnectCta();
-        const signIn = needsPurview();
-        if (ok !== wasConnected || signIn !== s.wasSignIn) { $("[data-connect-box]").open = !ok || signIn; wasConnected = ok; s.wasSignIn = signIn; }
         const h = model.get("home") || {};
         const savedCounts = h.saved_overview ? `<p class="slls-pv2fab-hint" data-testid="home-saved-summary">${esc(savedOverviewText(h.saved_overview))}</p>` : "";
         const snapId = (model.get("snapshot") || {}).snapshot_id;
@@ -8173,6 +8178,7 @@ _LIGHT_ACTIONS = frozenset(
         "explore_match",
         "explore_options",
         "people_search",
+        "load_tenant_name",
     }
 )
 # Seconds an action may run before it is stopped with an error (see _watchdog.py).
@@ -12140,6 +12146,7 @@ class MigrationController(
                     "explore_match": self.explore_match,
                     "explore_options": self.explore_options,
                     "people_search": self.people_search,
+                    "load_tenant_name": self.load_tenant_name,
                 }[action](data)
             except Exception as exc:
                 self._status(
@@ -12338,10 +12345,10 @@ class MigrationController(
             with timings.phase("connect.session_timeout"):
                 minutes = timeout() if callable(timeout) else None
             connection = dict(connection, session_timeout_minutes=minutes)
-        tenant = getattr(self.session.fabric, "notebook_tenant", None)
-        if callable(tenant):
-            with timings.phase("connect.notebook_tenant"):
-                connection = dict(connection, notebook_tenant=tenant())
+            tenant = getattr(self.session.fabric, "notebook_tenant", None)
+            if callable(tenant):
+                with timings.phase("connect.tenant_claims"):
+                    connection = dict(connection, notebook_tenant=tenant())
         self.widget.connection = connection
         if connection.get("blocked"):
             self.widget.preflight = {"checks": self._setup_checks(connection)}
@@ -12495,6 +12502,26 @@ class MigrationController(
         # Remembered as this person's way to sign in to Purview for this migration.
         form["auth_mode"] = "device_code"
         self.connect({"form": form})
+
+    @_timed("connect.tenant_name")
+    def load_tenant_name(self, data: Dict[str, Any]) -> None:
+        """Resolve optional display metadata only when Technical details opens."""
+        connection = self.widget.connection or {}
+        tenant = connection.get("notebook_tenant") or {}
+        if (
+            self.session is None
+            or connection.get("blocked")
+            or connection.get("migration_id") != data.get("migration_id")
+            or not tenant.get("id")
+            or tenant.get("name_checked")
+        ):
+            return
+        lookup = getattr(self.session.fabric, "notebook_tenant_name", None)
+        name = lookup(tenant["id"]) if callable(lookup) else None
+        details = dict(tenant, name_checked=True)
+        if name:
+            details["name"] = name
+        self.widget.connection = dict(connection, notebook_tenant=details)
 
     def preflight(self, data: Dict[str, Any]) -> None:
         if self.session is None:

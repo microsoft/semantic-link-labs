@@ -80,6 +80,13 @@ def test_connect_pickers_send_ids_in_a_fresh_notebook():
     )
 
 
+def test_connect_pickers_reopen_the_saved_migration_on_connection_review():
+    _run(
+        "connect_pickers.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":reopening_notebook",
+    )
+
+
 def test_people_and_access_policy_drafts_and_saves_without_granting():
     _run(
         "policy_people.js",

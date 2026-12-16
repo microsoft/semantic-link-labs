@@ -116,6 +116,7 @@ GRAPH_AUDIENCE = "Microsoft Graph"
 # code, the next token's remaining lifetime), for the run summary and diagnostics.
 AUTH_EVENTS: "collections.deque[Dict[str, Any]]" = collections.deque(maxlen=200)
 _auth_logger = logging.getLogger("sempy_labs.migration.purview_to_fabric.auth")
+_TENANT_LOOKUP_TIMEOUT = 5.0
 _RETRYING = threading.local()
 _AUTH_CODE = re.compile(
     r"AADSTS\d+|TokenExpired|ExpiredAuthenticationToken|InvalidAuthenticationToken|"
@@ -1120,9 +1121,7 @@ class SemanticLinkFabricAdapter(FabricAdapter):
     """Fabric adapter built on Semantic Link Labs functions."""
 
     def notebook_tenant(self) -> Dict[str, str]:
-        """Display-only Entra metadata from the notebook user's identity: the tenant
-        ID, its display name when Microsoft Graph can be read, and otherwise the
-        verified domain of the user's sign-in name."""
+        """Display-only tenant ID and sign-in domain, without a Graph lookup."""
         try:
             import notebookutils
 
@@ -1136,47 +1135,48 @@ class SemanticLinkFabricAdapter(FabricAdapter):
         if not tenant:
             return {}
         result = {"id": tenant}
-        name = self._tenant_display_name(tenant)
-        if name:
-            result["name"] = name
         domain = _sign_in_domain(claims)
         if domain:
             result["domain"] = domain
         return result
 
-    def _tenant_display_name(self, tenant: str) -> Optional[str]:
-        # Each Graph identity this notebook may have is tried in turn: the notebook
-        # user's own token, then the tool's Graph route (a service principal, or the
-        # Purview sign-in, silently). Why each fails is logged for diagnostics.
-        request = f"organization/{tenant}?$select=displayName"
-        attempts = []
-        try:
-            import notebookutils
+    def notebook_tenant_name(self, tenant: str) -> Optional[str]:
+        """Look up the tenant name only on demand, with one bounded Graph attempt."""
+        from sempy_labs._authentication import token_provider
 
-            token = notebookutils.credentials.getToken("https://graph.microsoft.com")
-            attempts.append(("notebook", lambda: self._send_graph(token, request)))
-        except Exception as exc:
-            _auth_logger.debug(
-                "No notebook Graph token for the tenant name: %s", type(exc).__name__
-            )
-        send, _via = self._graph_route()
-        if send is not None:
-            attempts.append(("tool", lambda: send("get", request)))
-        for label, attempt in attempts:
+        # Don't ask notebookutils for a Graph token: acquiring it can stall the
+        # notebook. Use only a credential already available to the tool.
+        credential = token_provider.get() or self.graph_credential
+        if credential is None:
+            return None
+        name = None
+
+        def lookup() -> None:
+            nonlocal name
             try:
-                found = attempt()
+                found = self._send_graph(
+                    self._graph_token(credential),
+                    f"organization/{tenant}?$select=displayName",
+                    timeout=_TENANT_LOOKUP_TIMEOUT,
+                )
+                if isinstance(found, dict):
+                    name = found.get("displayName")
             except Exception as exc:
                 status = http_status_of(exc)
                 _auth_logger.debug(
-                    "Cannot resolve the tenant name with the %s identity: %s",
-                    label,
+                    "Cannot resolve the tenant name: %s",
                     f"HTTP {status}" if status else type(exc).__name__,
                 )
-                continue
-            name = found.get("displayName") if isinstance(found, dict) else None
-            if name:
-                return name
-        return None
+
+        # An HTTP timeout alone cannot bound token acquisition. A late reply
+        # is discarded; only the kernel thread publishes widget traits.
+        worker = threading.Thread(target=lookup, daemon=True, name="pv2fab-tenant")
+        worker.start()
+        worker.join(_TENANT_LOOKUP_TIMEOUT)
+        if worker.is_alive():
+            _auth_logger.debug("Tenant name lookup exceeded the time limit")
+            return None
+        return name
 
     def tenant_id(self) -> Optional[str]:
         from sempy_labs._helper_functions import get_tenant_id
@@ -1541,7 +1541,12 @@ class SemanticLinkFabricAdapter(FabricAdapter):
         return found
 
     def _graph_by_credential(self, request, method="get", body=None):
-        credential = self.graph_credential
+        return self._send_graph(
+            self._graph_token(self.graph_credential), request, method, body
+        )
+
+    @staticmethod
+    def _graph_token(credential) -> str:
         options = {}
         if hasattr(credential, "_disable_automatic_authentication"):
             # An interactive sign-in (device code) reuses its sign-in silently; it
@@ -1553,7 +1558,7 @@ class SemanticLinkFabricAdapter(FabricAdapter):
 
         try:
             with quiet_identity_logs():
-                token = credential.get_token(
+                return credential.get_token(
                     "https://graph.microsoft.com/.default", **options
                 ).token
         except Exception as exc:
@@ -1562,18 +1567,17 @@ class SemanticLinkFabricAdapter(FabricAdapter):
                 f"no Microsoft Graph token ({type(exc).__name__}: "
                 f"{safe_detail(str(exc), 200)})",
             ) from exc
-        return self._send_graph(token, request, method, body)
 
     @staticmethod
-    def _send_graph(token, request, method="get", body=None):
+    def _send_graph(token, request, method="get", body=None, *, timeout=30):
         import requests
 
         url = f"https://graph.microsoft.com/v1.0/{request}"
         headers = {"Authorization": f"Bearer {token}", "ConsistencyLevel": "eventual"}
         if method.lower() == "get":
-            response = requests.get(url, headers=headers, timeout=30)
+            response = requests.get(url, headers=headers, timeout=timeout)
         else:
-            response = requests.post(url, headers=headers, json=body, timeout=30)
+            response = requests.post(url, headers=headers, json=body, timeout=timeout)
         if response.status_code >= 400:
             error = requests.HTTPError(
                 f"{response.status_code} {response.text[:300]}", response=response

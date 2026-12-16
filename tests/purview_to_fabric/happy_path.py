@@ -652,7 +652,7 @@ def inspector_destination():
     return ctl, widget, fabric
 
 
-def fresh_notebook():
+def fresh_notebook(reopen=False):
     """A new notebook on Connect: nothing connected yet, the notebook workspace chosen
     and its workspaces listed, as the launcher opens it."""
 
@@ -660,10 +660,17 @@ def fresh_notebook():
     from tests.purview_to_fabric.test_widget import _stand_in
 
     widget = _stand_in()
-    fabric = HappyFabric()
+    if reopen:
+        first, _, fabric = controller()
+        store = first.session.store
+        widget.expected_migration_id = first.session.state.migration["migration_id"]
+    else:
+        store, fabric = None, HappyFabric()
+    fabric.notebook_tenant = lambda: {"id": uid("Tenant"), "domain": "contoso.com"}
+    fabric.notebook_tenant_name = lambda _tenant: "Contoso"
 
     def factory(form, *args, **kwargs):
-        return make_session(fabric=fabric)[0]
+        return make_session(fabric=fabric, store=store)[0]
 
     def lakehouses(workspace_id):
         return [
@@ -683,6 +690,10 @@ def fresh_notebook():
     }
     widget.lakehouses = {fakes.WORKSPACE_ID: lakehouses(fakes.WORKSPACE_ID)}
     return ctl, widget, fabric
+
+
+def reopening_notebook():
+    return fresh_notebook(reopen=True)
 
 
 def needs_sign_in(profile=None):
