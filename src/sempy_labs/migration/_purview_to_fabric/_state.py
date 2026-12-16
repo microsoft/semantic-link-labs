@@ -1507,19 +1507,50 @@ class LakehouseStateStore(StateStore):
         )
 
     def prepare_tables(self, progress: Callable[[int, int], None]) -> None:
-        """Create missing state tables before the first migration is saved."""
+        """Create missing state tables before the first migration is saved.
+
+        Each new table is its own Delta commit (seconds each in Fabric), so they are
+        created in parallel. ``progress`` is only called on the calling thread: Fabric
+        drops widget updates made from worker threads."""
         from sempy_labs._helper_functions import _pure_python_notebook
+        from sempy_labs.migration._purview_to_fabric import _timings as timings
 
         with_leases = not (self._direct or _pure_python_notebook())
         total = len(COLLECTIONS) + int(with_leases)
-        for i, collection in enumerate(COLLECTIONS):
-            progress(i, total)
-            if not self._exists(self._path(collection)):
+        progress(0, total)
+        # Resolved once here (a REST call for the lakehouse schema) rather than racing
+        # in the workers.
+        self._path(COLLECTIONS[0])
+        rec = timings.current()
+
+        def create(collection: Optional[str]) -> None:
+            started = time.perf_counter()
+            if collection is None:
+                self._spark()
+            elif not self._exists(self._path(collection)):
                 self._append(collection, [])
-        if with_leases:
-            progress(total - 1, total)
-            self._spark()
-        progress(total, total)
+            if rec is not None:
+                rec.detail(
+                    f"state.create_table:{collection or 'leases'}",
+                    time.perf_counter() - started,
+                )
+
+        tasks: List[Optional[str]] = list(COLLECTIONS) + ([None] if with_leases else [])
+        failed: Optional[BaseException] = None
+        with timings.phase("state.prepare_tables"):
+            with concurrent.futures.ThreadPoolExecutor(
+                min(8, len(tasks)), thread_name_prefix="pv2fab-setup"
+            ) as pool:
+                futures = [pool.submit(create, task) for task in tasks]
+                for done, future in enumerate(
+                    concurrent.futures.as_completed(futures), start=1
+                ):
+                    error = future.exception()
+                    if error is not None and failed is None:
+                        failed = error
+                    progress(done, total)
+        if failed is not None:
+            raise failed
 
     def _read_table(
         self,

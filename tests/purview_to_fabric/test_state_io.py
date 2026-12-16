@@ -99,9 +99,47 @@ def test_prepare_tables_only_creates_missing_tables_and_reports_progress(monkeyp
         store, "_append", lambda collection, rows: tables.append(collection)
     )
     store.prepare_tables(lambda done, total: steps.append((done, total)))
-    assert tables == [c for c in contract.COLLECTIONS if c != "migration"]
+    assert sorted(tables) == sorted(c for c in contract.COLLECTIONS if c != "migration")
     total = len(contract.COLLECTIONS)
     assert steps == [(i, total) for i in range(total + 1)]
+
+
+def test_prepare_tables_creates_tables_in_parallel_and_reports_on_caller(monkeypatch):
+    store = LakehouseStateStore.__new__(LakehouseStateStore)
+    store.onelake_token = lambda: "unused"
+    monkeypatch.setattr(store, "_path", lambda collection: collection)
+    monkeypatch.setattr(store, "_exists", lambda collection: False)
+    together = threading.Barrier(2, timeout=10)
+    created = []
+
+    def append(collection, rows):
+        if collection in contract.COLLECTIONS[:2]:
+            together.wait()  # only returns when two tables are created at once
+        created.append(collection)
+
+    monkeypatch.setattr(store, "_append", append)
+    caller = threading.get_ident()
+    reported_on = set()
+    store.prepare_tables(lambda done, total: reported_on.add(threading.get_ident()))
+    assert sorted(created) == sorted(contract.COLLECTIONS)
+    assert reported_on == {caller}
+
+
+def test_prepare_tables_reports_every_table_and_then_raises_a_failure(monkeypatch):
+    store = LakehouseStateStore.__new__(LakehouseStateStore)
+    store.onelake_token = lambda: "unused"
+    monkeypatch.setattr(store, "_path", lambda collection: collection)
+    monkeypatch.setattr(store, "_exists", lambda collection: False)
+
+    def append(collection, rows):
+        if collection == "plans":
+            raise PermissionError("no write access")
+
+    monkeypatch.setattr(store, "_append", append)
+    steps = []
+    with pytest.raises(PermissionError):
+        store.prepare_tables(lambda done, total: steps.append(done))
+    assert steps[-1] == len(contract.COLLECTIONS)
 
 
 def _session(store):

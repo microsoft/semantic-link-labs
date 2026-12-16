@@ -521,7 +521,8 @@ class MigrationSession:
                 prepare = getattr(self.store, "prepare_tables", None)
                 if callable(prepare):
                     prepare(setup_progress or (lambda done, total: None))
-                self.store.save(state)
+                with timings.phase("state.first_save"):
+                    self.store.save(state)
             except Exception as exc:
                 logging.getLogger(__name__).debug(
                     "Could not initialize migration tables: %s", type(exc).__name__

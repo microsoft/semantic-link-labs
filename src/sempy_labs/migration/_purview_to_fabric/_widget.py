@@ -12277,6 +12277,12 @@ class MigrationController(
                 "of": total,
                 "unit": "tables",
             }
+            # Connect shows the status line in its header pill, not the progress bar.
+            self._status(
+                f"First launch: creating migration tables ({done} of {total})"
+                if done < total
+                else "First launch: tables ready; saving the new migration"
+            )
 
         try:
             connection = self.session.connect(setup_progress=setup_progress)
