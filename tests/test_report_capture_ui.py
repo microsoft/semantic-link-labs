@@ -99,7 +99,11 @@ def test_capture_collects_each_reports_queries_grouped_in_order(traced):
     )
     assert capture.checkpoint(payload["nonce"], "Sales") == 2
     trace.logs = pd.concat(
-        [trace.logs, _logs(("QueryEnd", "", "EVALUATE B", "3", 60, 50))],
+        # The engine's wait-time suffix is dropped, so this is another run of B.
+        [
+            trace.logs,
+            _logs(("QueryEnd", "", "EVALUATE B\n[WaitTime: 0 ms]", "3", 60, 50)),
+        ],
         ignore_index=True,
     )
     assert capture.checkpoint(payload["nonce"], "Ops") == 1

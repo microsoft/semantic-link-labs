@@ -14,8 +14,9 @@ function render({ model, el }) {
     root.innerHTML = `__HEADER__
         <div class="lt-notice" role="alert" hidden></div>
         <section class="lt-monitor" hidden>
+            <button class="lt-btn lt-back" data-btn="edit" title="Return to the test setup to change it or run it again" hidden>${icons.arrow_left}Back to setup</button>
             <div class="lt-row">
-                <strong class="lt-phase" role="status"></strong>
+                <span class="lt-status-head"><strong class="lt-phase" role="status"></strong><span class="lt-run-name"></span></span>
                 <span class="lt-time"></span>
                 <button class="lt-btn lt-stop" data-btn="stop">${icons.stop}Stop test</button>
             </div>
@@ -25,7 +26,6 @@ function render({ model, el }) {
             <div class="lt-info"></div>
             <div class="lt-run-probe"></div>
             <div class="lt-results"></div>
-            <button class="lt-btn" data-btn="edit" hidden>Back to setup</button>
         </section>
         <form>
             <fieldset>
@@ -190,6 +190,17 @@ function render({ model, el }) {
             </fieldset>
         </form>
         <div class="lt-busy" role="status"></div>
+        <div class="lt-overlay" hidden>
+            <div class="lt-dialog" role="dialog" aria-modal="true" aria-label="Add queries to the DAX editor">
+                <strong class="lt-dialog-title"></strong>
+                <p class="lt-dialog-text"></p>
+                <div class="lt-dialog-actions">
+                    <button class="lt-btn" data-btn="place_cancel">Cancel</button>
+                    <button class="lt-btn" data-btn="place_replace" title="Remove the queries in the DAX editor and use only the selected ones">Replace</button>
+                    <button class="lt-btn lt-primary" data-btn="place_append" title="Keep the queries in the DAX editor and add the selected ones after them">Append</button>
+                </div>
+            </div>
+        </div>
         __CREDIT__`;
     root.querySelectorAll("button").forEach(b => b.type = "button");
     const form = $("form");
@@ -229,16 +240,123 @@ function render({ model, el }) {
     }
     const editAction = {
         label: "Edit in DAX editor", icon: icons.code,
-        title: "Copy the selected queries into the DAX editor to change them",
-        onClick: rows => {
-            $(".lt-queries").replaceChildren();
-            rows.forEach(row => addQuery(row.query));
-            source = "dax";
-            refresh();
-        },
+        title: "Copy the selected queries into the DAX editor to change them. "
+            + "If it already has queries, choose whether to append to them or replace them.",
+        onClick: rows => copyToEditor(rows),
     };
+    // Copies queries into the DAX editor, asking whether to append to or
+    // replace the queries already there.
+    async function copyToEditor(rows) {
+        const existing = editors().filter(e => e.value.trim()).length;
+        const mode = existing ? await askPlacement(rows.length, existing) : "replace";
+        if (!mode) return;
+        if (mode === "replace") $(".lt-queries").replaceChildren();
+        // Appending drops blank editors so no empty query is left in the list.
+        else editors().filter(e => !e.value.trim()).forEach(e => e.closest(".lt-query").remove());
+        rows.forEach(row => addQuery(row.query));
+        source = "dax";
+        refresh();
+    }
+    let placing = null;
+    function askPlacement(count, existing) {
+        const queries = n => `${n.toLocaleString()} ${n === 1 ? "query" : "queries"}`;
+        $(".lt-dialog-title").textContent = "Add the selected queries to the DAX editor";
+        $(".lt-dialog-text").textContent = `The DAX editor already has ${queries(existing)}. `
+            + `Append the ${queries(count)} selected after them, or replace them?`;
+        const overlay = $(".lt-overlay"), dialog = $(".lt-dialog");
+        // Open next to the button that asked, so it's in view in a tall widget.
+        const anchor = document.activeElement?.closest?.(".slls-load") === root ? document.activeElement : null;
+        const top = anchor ? anchor.getBoundingClientRect().top - root.getBoundingClientRect().top : 0;
+        dialog.style.marginTop = `${Math.max(24, top - 60)}px`;
+        overlay.hidden = false;
+        button("place_append").focus();
+        return new Promise(resolve => { placing = resolve; });
+    }
+    function placed(mode) {
+        $(".lt-overlay").hidden = true;
+        const resolve = placing;
+        placing = null;
+        resolve?.(mode);
+    }
+    button("place_append").onclick = () => placed("append");
+    button("place_replace").onclick = () => placed("replace");
+    button("place_cancel").onclick = () => placed(null);
+    $(".lt-overlay").addEventListener("click", e => { if (e.target === e.currentTarget) placed(null); });
+    $(".lt-overlay").addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); placed(null); } });
     const monitoring = sllsCreateWorkspaceMonitoring({ onLoad: loadMonitoring, actions: [editAction] });
     $(".lt-wm").appendChild(monitoring.el);
+    // Finished runs (the kernel's past_runs) open from a menu on the header's history button.
+    const runsBtn = $("#load-history");
+    runsBtn.removeAttribute("id");
+    // Sit beside the model picker button in the title row.
+    change.after(runsBtn);
+    runsBtn.setAttribute("aria-haspopup", "menu");
+    const runsMenu = document.createElement("div");
+    runsMenu.className = "lt-runs-menu";
+    runsMenu.setAttribute("role", "menu");
+    runsMenu.setAttribute("aria-label", "Previous runs");
+    runsMenu.hidden = true;
+    root.appendChild(runsMenu);
+    function usersLabel(count) {
+        return `${count} ${count === 1 ? "user" : "users"}`;
+    }
+    function listRuns() {
+        const runs = model.get("past_runs") || [];
+        runsBtn.hidden = !runs.length;
+        runsBtn.title = `Previous runs (${runs.length}): open the results of a test run earlier in this session`;
+        runsBtn.setAttribute("aria-label", `Previous runs (${runs.length})`);
+        const head = document.createElement("div");
+        head.className = "lt-runs-head";
+        head.textContent = "Previous runs";
+        runsMenu.replaceChildren(head);
+        for (const run of runs) {
+            const item = document.createElement("button");
+            item.type = "button";
+            item.className = "lt-runs-item";
+            item.setAttribute("role", "menuitem");
+            const top = document.createElement("span"), name = document.createElement("b"), phase = document.createElement("span");
+            top.className = "lt-runs-top";
+            name.textContent = run.name;
+            phase.className = `lt-runs-phase lt-runs-${String(run.phase).toLowerCase()}`;
+            phase.textContent = run.phase;
+            top.append(name, phase);
+            const meta = document.createElement("span");
+            meta.className = "lt-runs-meta";
+            meta.textContent = `${run.dataset} · ${usersLabel(run.users)} · ${new Date(run.finishedAt).toLocaleString()}`;
+            item.append(top, meta);
+            item.onclick = () => {
+                closeRuns();
+                send("run_view", { runId: run.runId });
+            };
+            runsMenu.appendChild(item);
+        }
+        if (!runs.length) closeRuns();
+    }
+    function openRuns() {
+        const at = runsBtn.getBoundingClientRect(), origin = root.getBoundingClientRect();
+        runsMenu.style.top = `${at.bottom - origin.top + 6}px`;
+        runsMenu.style.left = `${Math.max(8, at.left - origin.left)}px`;
+        runsMenu.hidden = false;
+        runsBtn.setAttribute("aria-expanded", "true");
+        runsMenu.querySelector(".lt-runs-item")?.focus();
+    }
+    function closeRuns() {
+        runsMenu.hidden = true;
+        runsBtn.setAttribute("aria-expanded", "false");
+    }
+    runsBtn.onclick = () => (runsMenu.hidden ? openRuns() : closeRuns());
+    function closeRunsOutside(e) {
+        if (!runsMenu.hidden && !runsMenu.contains(e.target) && !runsBtn.contains(e.target)) closeRuns();
+    }
+    document.addEventListener("pointerdown", closeRunsOutside);
+    runsMenu.addEventListener("keydown", e => {
+        if (e.key === "Escape") {
+            closeRuns();
+            runsBtn.focus();
+        }
+    });
+    model.on("change:past_runs", listRuns);
+    listRuns();
     // Report capture: the model whose reports are listed, the running capture's
     // payload and the checkpoint awaiting the kernel.
     let captureDataset = null, capturePayload = null, checkpointWaiter = null, captureError = "";
@@ -989,7 +1107,7 @@ function render({ model, el }) {
             start: "Preparing the workload and checking the first identity…",
             probe: "Checking identity…", list: "Loading models…", format: "Formatting DAX…",
             lakehouses: "Loading lakehouses…", lakehouse_info: "Loading schemas…", roles: "Loading roles…", stop: "Stopping…", download: "Downloading…",
-            monitoring: "Reading workspace monitoring…"
+            monitoring: "Reading workspace monitoring…", run_view: "Opening the run…"
         })[action] || "";
         model.set("pending_action", { action, data });
         model.set("run", model.get("run") + 1);
@@ -1034,9 +1152,20 @@ function render({ model, el }) {
         peak = Math.max(peak, m.qps || 0);
         const panel = $(".lt-trends");
         panel.replaceChildren();
-        for (const [key, label] of [["qps", `Queries/s · peak ${peak}`], ["durationMsP95", "P95 (ms)"], ["driverCpuPct", "Driver CPU (%)"]]) {
+        for (const [key, label, about] of [
+            ["qps", `Queries/s · peak ${peak}`, "Queries completed per second over the last 5 seconds, for about the last minute. "
+                + "Peak is the highest rate so far in this run. Throughput that stops rising as users are added means the model or capacity is saturated."],
+            ["durationMsP95", "P95 (ms)", "95th percentile query duration over the last 5 seconds: 95% of the queries that finished in that window "
+                + "took this long or less. A rising line means queries slow down as the load builds."],
+            ["driverCpuPct", "Driver CPU (%)", "CPU use of the notebook's driver, which sends the queries. Near 100%, the notebook itself limits the load, "
+                + "so the results understate what the model can handle. Needs the psutil package."],
+        ]) {
             const group = document.createElement("section");
-            group.textContent = label;
+            const title = document.createElement("span");
+            title.className = "lt-trend-title";
+            title.textContent = label;
+            title.title = about;
+            group.appendChild(title);
             const bars = document.createElement("div");
             const scale = Math.max(1, ...history.map(sample => sample[key] || 0));
             for (const sample of history) {
@@ -1058,10 +1187,20 @@ function render({ model, el }) {
             "P50 (ms)": m.durationMsP50, "P95 (ms)": m.durationMsP95, "P99 (ms)": m.durationMsP99,
             "Driver CPU (%)": m.driverCpuPct, "Memory (%)": m.driverMemPct
         };
+        const icon = {
+            "Users": "users", "In flight": "activity", "Successful": "check_circle", "Failed": "error_circle",
+            "Queries/s": "zap", "Mean (ms)": "history", "P50 (ms)": "history", "P95 (ms)": "flame", "P99 (ms)": "flame",
+            "Driver CPU (%)": "cpu", "Memory (%)": "server",
+        };
         $(".lt-metrics").replaceChildren();
         for (const [key, value] of Object.entries(values)) {
             const tile = document.createElement("div");
-            tile.textContent = key;
+            tile.dataset.metric = icon[key];
+            const label = document.createElement("span");
+            label.className = "lt-metric-label";
+            label.innerHTML = icons[icon[key]] || "";
+            label.append(key);
+            tile.appendChild(label);
             const count = document.createElement("b");
             count.textContent = value?.toLocaleString() ?? "—";
             tile.appendChild(count);
@@ -1129,7 +1268,7 @@ function render({ model, el }) {
                 if (pending) return;
                 chunks = [];
                 button("edit").disabled = true;
-                send("download", {name, offset: 0});
+                send("download", {runId: info.runId, name, offset: 0});
             };
             files.appendChild(link);
         }
@@ -1144,10 +1283,43 @@ function render({ model, el }) {
             if (timeline) block(results, "Timeline", timeline);
             const save = document.createElement("button");
             save.className = "lt-btn";
-            save.textContent = "Download summary";
+            save.innerHTML = icons.download;
+            save.append("Download summary");
+            save.title = "Download the run statistics, per-user details and timeline as JSON";
             save.onclick = () => download(`${info.runId}.json`, info.summary);
             results.appendChild(save);
         }
+    }
+    // The run view, for a test that's starting or one that finished earlier.
+    function openMonitor(info, identity, title) {
+        stopping = false;
+        history.length = 0;
+        peak = 0;
+        $(".lt-trends").replaceChildren();
+        form.hidden = true;
+        change.disabled = true;
+        $(".lt-monitor").hidden = false;
+        $(".lt-results").replaceChildren();
+        $(".lt-info").textContent = info;
+        $(".lt-run-name").textContent = title;
+        $(".lt-run-probe").replaceChildren();
+        if (identity) probe($(".lt-run-probe"), identity);
+    }
+    function showPastRun(view) {
+        const start = view.start || {}, summary = view.report.summary;
+        openMonitor(start.queries == null ? ""
+            : `${start.queries} queries · ${start.visuals} visual bindings · ${start.identities} identities · ${start.source}.`,
+            start.probe,
+            `${view.name} · ${view.dataset} · ${usersLabel(view.users)} · finished ${new Date(view.finishedAt).toLocaleString()}`);
+        const elapsed = summary ? summary.totalDurationMs / 1000 : 0;
+        $(".lt-phase").textContent = view.report.phase;
+        $(".lt-time").textContent = `${elapsed.toFixed(1)}s / ${view.durationSeconds}s`;
+        $("progress").value = view.report.phase === "Completed" ? 100 : Math.min(100, elapsed / view.durationSeconds * 100);
+        metrics({}, summary);
+        button("stop").hidden = true;
+        button("edit").hidden = false;
+        button("edit").disabled = false;
+        report(view.report);
     }
     function receive() {
         const r = model.get("reply");
@@ -1155,6 +1327,8 @@ function render({ model, el }) {
         if (r.action?.startsWith("capture_")) return receiveCapture(r);
         pending = false;
         $("fieldset").disabled = r.running;
+        // A previous run can only be opened between tests.
+        runsBtn.disabled = !!r.running;
         $(".lt-busy").textContent = "";
         button("reload").classList.remove("sl-spinning");
         monitoring.setLoading(false);
@@ -1166,7 +1340,7 @@ function render({ model, el }) {
             notice(r.error);
         } else if (r.action === "download") {
             chunks.push(Uint8Array.from(atob(r.chunk), c => c.charCodeAt(0)));
-            if (!r.done) send("download", {name: r.name, offset: r.offset});
+            if (!r.done) send("download", {runId: r.runId, name: r.name, offset: r.offset});
             else {
                 download(r.name, new Blob(chunks));
                 chunks = [];
@@ -1200,17 +1374,10 @@ function render({ model, el }) {
             });
         } else if (r.action === "probe") probe($(".lt-probe"), r.probe);
         else if (r.action === "start") {
-            stopping = false;
-            history.length = 0;
-            peak = 0;
-            $(".lt-trends").replaceChildren();
-            form.hidden = true;
-            change.disabled = true;
-            $(".lt-monitor").hidden = false;
-            $(".lt-results").replaceChildren();
-            $(".lt-info").textContent = `${r.queries} queries · ${r.visuals} visual bindings · ${r.identities} identities · ${r.source}. Keep this output open until the test finishes. ${r.warning}`;
-            probe($(".lt-run-probe"), r.probe);
-        }
+            openMonitor(`${r.queries} queries · ${r.visuals} visual bindings · ${r.identities} identities · ${r.source}. `
+                + `Keep this output open until the test finishes. ${r.warning}`, r.probe,
+                `${field("name").value} · ${chosen?.datasetName || ""}`);
+        } else if (r.action === "run_view") showPastRun(r.view);
         if (r.running || r.report) {
             const m = r.metrics || {}, summary = r.report?.summary;
             const elapsed = summary ? summary.totalDurationMs / 1000 : m.elapsed || 0;
@@ -1243,6 +1410,8 @@ function render({ model, el }) {
         clearTimeout(timer);
         clearTimeout(queryTimer);
         model.off("change:reply", receive);
+        model.off("change:past_runs", listRuns);
+        document.removeEventListener("pointerdown", closeRunsOutside);
         model.off("change:highlights", receiveHighlights);
         model.off("change:dark_mode", applyTheme);
     };

@@ -2587,7 +2587,12 @@ button:not(:disabled):active,
     transform: scale(0.96);
     filter: brightness(0.9);
 }
+.slls-ss-opt:not(:disabled):active {
+    transform: none;
+}
 """
+# Dropdown options span the list, so scaling them moves their edges (and the
+# multi-select checkbox) out from under the pointer, and the click is lost.
 
 
 def _scope_css(root_selector: str, css: str) -> str:

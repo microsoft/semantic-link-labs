@@ -3,6 +3,7 @@
 import base64
 from contextlib import redirect_stderr
 from dataclasses import asdict
+from datetime import datetime, timezone
 import importlib.util
 import io
 import json
@@ -630,6 +631,14 @@ def _assets() -> tuple[str, str]:
         fullscreen_btn_id="load-full",
         picker_btn_id="load-picker",
         picker_label="Change model / workspace",
+        extra_buttons=[
+            {
+                "id": "load-history",
+                "icon": ui.ICONS["history"],
+                "title": "Previous runs",
+                "base": "sl-change-btn",
+            }
+        ],
     )
     icons = (
         "sun",
@@ -647,6 +656,15 @@ def _assets() -> tuple[str, str]:
         "code",
         "download",
         "upload",
+        "arrow_left",
+        "history",
+        "activity",
+        "check_circle",
+        "error_circle",
+        "zap",
+        "flame",
+        "cpu",
+        "server",
         "workspace",
         "semantic_model",
         "daxformatter",
@@ -749,6 +767,8 @@ def load_test(
         # Syntax coloring runs outside the action queue so typing never waits.
         highlight_request = traitlets.Dict().tag(sync=True)
         highlights = traitlets.Dict().tag(sync=True)
+        # Finished runs (newest first) the setup screen can reopen.
+        past_runs = traitlets.List().tag(sync=True)
 
         def close(self) -> None:
             if active is not None:
@@ -768,7 +788,10 @@ def load_test(
             "models": ui.list_picker_datasets(str(ws_id), str(ds_id), ds_name),
         },
     )
-    artifacts: dict[str, Path] = {}
+    # Finished runs by ID: their results view and downloadable files.
+    runs: dict[str, dict] = {}
+    # What the start reply showed for each running test.
+    started: dict[str, dict] = {}
 
     def dispatch(action: str, data: dict) -> dict:
         nonlocal active, queries, capture
@@ -785,25 +808,50 @@ def load_test(
             }
             if result is not None:
                 completed, active = active, None
-                progress["report"] = completed.finish(result)
+                report = progress["report"] = completed.finish(result)
                 files = (
                     completed.csv,
                     completed.csv.with_suffix(".log"),
                     completed.trace,
                     completed.directory / "result.json",
                 )
-                artifacts.clear()
-                artifacts.update({p.name: p for p in files if p.is_file()})
-                progress["report"]["files"] = list(artifacts)
+                run_files = {p.name: p for p in files if p.is_file()}
+                report["files"] = list(run_files)
+                cfg = completed.cfg
+                view = {
+                    "runId": completed.run_id,
+                    "name": cfg.load_test_name,
+                    "dataset": cfg.target_dataset,
+                    "workspace": cfg.target_workspace,
+                    "users": cfg.concurrent_users,
+                    "durationSeconds": cfg.duration_seconds,
+                    "finishedAt": datetime.now(timezone.utc).isoformat(
+                        timespec="seconds"
+                    ),
+                    "phase": report["phase"],
+                }
+                runs[completed.run_id] = {
+                    "files": run_files,
+                    "view": {
+                        **view,
+                        "start": started.pop(completed.run_id, {}),
+                        "report": report,
+                    },
+                }
+                widget.past_runs = [view] + list(widget.past_runs)
             return progress
+        if action == "run_view":
+            return {"view": runs[data["runId"]]["view"]}
         if action == "download":
-            path = artifacts[data["name"]]
+            run_id = data.get("runId") or next(reversed(runs), None)
+            path = runs[run_id]["files"][data["name"]]
             # Keep individual notebook messages small even for large traces.
             with path.open("rb") as stream:
                 stream.seek(data["offset"])
                 chunk = stream.read(512 * 1024)
                 offset = stream.tell()
             return {
+                "runId": run_id,
                 "name": path.name,
                 "chunk": base64.b64encode(chunk).decode("ascii"),
                 "offset": offset,
@@ -886,6 +934,8 @@ def load_test(
         if action == "start" and capture is not None and capture.active:
             raise ValueError("Wait for the report capture to finish or stop it.")
         active, response = _start(data, action == "probe")
+        if active is not None:
+            started[active.run_id] = response
         return response
 
     def handle() -> None:

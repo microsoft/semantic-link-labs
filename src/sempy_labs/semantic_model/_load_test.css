@@ -90,7 +90,8 @@
     color: var(--ui-text);
     margin: 0;
 }
-.slls-load input:not([type=checkbox]), .slls-load textarea, .slls-load select {
+/* Dropdown search boxes keep their own padding, which leaves room for the search icon. */
+.slls-load input:not([type=checkbox]):not(.slls-ss-search), .slls-load textarea, .slls-load select {
     font: inherit;
     color: var(--ui-text);
     background: var(--ui-bg);
@@ -349,3 +350,74 @@
     .slls-load .lt-summary { text-align: left; }
     .slls-load .lt-footer button { flex: auto; }
 }
+.slls-load { position: relative; }
+.slls-load .lt-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 0 16px 24px;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.45);
+}
+.slls-load .lt-dialog {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+    max-width: 460px;
+    height: fit-content;
+    padding: 20px 22px;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: 12px;
+    background: var(--ui-bg-solid);
+    box-shadow: var(--ui-shadow-lg);
+}
+.slls-load .lt-dialog-title { font-size: 15px; }
+.slls-load .lt-dialog-text { margin: 0; font-size: 13px; }
+.slls-load .lt-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.slls-load .lt-back { justify-self: start; }
+.slls-load .lt-trend-title { cursor: help; text-decoration: underline dotted var(--ui-text-tertiary); text-underline-offset: 3px; }
+.slls-load .lt-runs-menu {
+    position: absolute;
+    z-index: 40;
+    display: grid;
+    width: min(380px, calc(100% - 16px));
+    max-height: 360px;
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid var(--ui-border-strong);
+    border-radius: 10px;
+    background: var(--ui-bg-solid);
+    box-shadow: var(--ui-shadow-lg);
+}
+.slls-load .lt-runs-head { padding: 6px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--ui-text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+.slls-load .lt-runs-item {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    padding: 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ui-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+/* Wide rows don't scale when pressed, so the click stays on the row. */
+.slls-load .lt-runs-menu .lt-runs-item:active { transform: none; }
+.slls-load .lt-runs-item:hover, .slls-load .lt-runs-item:focus-visible { background: var(--ui-surface-2); outline: none; }
+.slls-load .lt-runs-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.slls-load .lt-runs-top b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slls-load .lt-runs-meta { font-size: 12px; color: var(--ui-text-secondary); }
+.slls-load .lt-runs-phase { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--ui-bg-secondary); color: var(--ui-text-secondary); }
+.slls-load .lt-runs-completed { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.slls-load .lt-runs-failed { background: var(--ui-danger-bg); color: var(--ui-danger-text); }
+.slls-load .lt-status-head { display: inline-flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.slls-load .lt-run-name { font-size: 12.5px; color: var(--ui-text-secondary); }
+.slls-load .lt-metric-label { display: flex; align-items: center; gap: 6px; }
+.slls-load .lt-metric-label svg { width: 14px; height: 14px; flex: none; color: var(--ui-accent); }
+.slls-load .lt-metrics [data-metric=check_circle] svg { color: var(--ui-chart-2); }
+.slls-load .lt-metrics [data-metric=error_circle] svg { color: var(--ui-danger); }

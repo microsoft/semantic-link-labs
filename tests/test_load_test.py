@@ -945,3 +945,25 @@ def test_widget_captures_report_queries(widget, setup, monkeypatch):
         {"query": "EVALUATE {1}"}
     ]
     assert "error" in send("capture_checkpoint", {"nonce": "n", "report_name": "Ops"})
+
+
+def test_finished_runs_can_be_reopened_with_their_files(widget, setup):
+    widget("start", setup)
+    first = widget.finish()
+    widget("start", {**setup, "name": "Peak", "log_file": "peak.csv"})
+    second = widget.finish()
+    runs = widget.view.past_runs
+    assert [r["name"] for r in runs] == ["Peak", "Baseline"]
+    assert [r["runId"] for r in runs] == [second["runId"], first["runId"]]
+    assert runs[1]["phase"] == "Completed" and runs[1]["users"] == 2
+    view = widget("run_view", {"runId": first["runId"]})["view"]
+    assert view["report"]["summary"]["successfulExecutions"] > 0
+    assert view["start"]["queries"] == 2 and view["start"]["probe"]["ok"]
+    # Each run keeps its own files.
+    download = widget(
+        "download", {"runId": first["runId"], "name": "test.csv", "offset": 0}
+    )
+    assert download["runId"] == first["runId"] and download["chunk"]
+    assert "error" in widget(
+        "download", {"runId": second["runId"], "name": "test.csv", "offset": 0}
+    )

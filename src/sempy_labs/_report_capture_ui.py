@@ -242,7 +242,10 @@ class ReportQueryCapture:
         int
             The number of queries collected for the report.
         """
-        from sempy_labs.semantic_model._dax_perf import _captured_queries_from_df
+        from sempy_labs.semantic_model._dax_perf import (
+            _captured_queries_from_df,
+            _clean_monitoring_query,
+        )
 
         self._check(nonce)
         # Let the last page's trace events arrive.
@@ -253,6 +256,12 @@ class ReportQueryCapture:
         self._baseline = max(total, start)
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         captured = _captured_queries_from_df(new) if new is not None else []
+        # The engine appends e.g. "[WaitTime: 0 ms]", which isn't part of the query.
+        captured = [
+            {**item, "dax_query": query}
+            for item in captured
+            if (query := _clean_monitoring_query(item["dax_query"]))
+        ]
         self._queries.extend(
             {**item, "report": report_name, "timestamp": stamp} for item in captured
         )
