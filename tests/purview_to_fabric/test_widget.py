@@ -7,6 +7,7 @@ from inspect import signature
 from types import SimpleNamespace
 
 from sempy_labs.migration._purview_to_fabric import _widget
+from sempy_labs.migration._purview_to_fabric._fabric import SemanticLinkFabricAdapter
 from tests.purview_to_fabric import fakes
 from tests.purview_to_fabric.preview import build_preview
 
@@ -453,6 +454,33 @@ def test_controller_loads_lakehouses_per_workspace():
     widget = _stand_in()
     _controller(widget).handle({"action": "load_lakehouses", "workspace_id": "ws-9"})
     assert widget.lakehouses == {"ws-9": [{"id": "lh", "name": "State"}]}
+
+
+def test_controller_creates_or_reuses_the_default_state_lakehouse(monkeypatch):
+    widget = _stand_in()
+    widget.form = {"setup_workspace_id": "ws-9", "workspace_id": "ws-9"}
+    controller = _controller(widget)
+    calls = []
+
+    def create(self, workspace_id, name):
+        calls.append((workspace_id, name))
+        return {"id": "new-lh", "displayName": name}
+
+    monkeypatch.setattr(SemanticLinkFabricAdapter, "create_lakehouse", create)
+    action = {
+        "action": "create_state_lakehouse",
+        "form": {"workspace_id": "ws-9"},
+    }
+
+    controller.handle(action)
+    assert calls == [("ws-9", "PV2FabMigration")]
+    assert widget.form["lakehouse_id"] == "new-lh"
+    assert widget.progress == {}
+
+    controller.list_lakehouses = lambda workspace_id: widget.lakehouses[workspace_id]
+    controller.handle(action)
+    assert calls == [("ws-9", "PV2FabMigration")]
+    assert widget.form["lakehouse_id"] == "new-lh"
 
 
 def test_service_principal_context_is_reapplied_around_widget_actions():

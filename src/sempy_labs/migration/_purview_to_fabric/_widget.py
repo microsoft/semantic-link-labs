@@ -1998,7 +1998,7 @@ function render({ model, el }) {
                     <label class="slls-pv2fab-field"><span>Purview account</span><input class="slls-pv2fab-input" data-form="purview_account" placeholder="e.g. contoso-purview" autocomplete="off" spellcheck="false"></label>
                     <div class="slls-pv2fab-field"><span>Migration workspace</span><div class="slls-pv2fab-row" data-ws></div></div>
                     <div class="slls-pv2fab-field"><span>Migration-state lakehouse</span><div class="slls-pv2fab-row" data-lh></div></div>
-                    <button type="button" class="slls-pv2fab-btn" data-create-state-lakehouse hidden>Create PV2FabMigration</button>
+                    <button type="button" class="slls-pv2fab-btn" data-create-state-lakehouse style="display:none">Create PV2FabMigration</button>
                     <div class="slls-pv2fab-field"><span>Purview authentication</span>
                         <div class="slls-pv2fab-segment pv2fab-auth" data-auth role="group" aria-label="Purview sign-in method">
                             <button type="button" data-auth-mode="default">Notebook credential</button>
@@ -12148,6 +12148,10 @@ class MigrationController(
             self.widget.picker_loading = False
 
     def create_state_lakehouse(self, data: Dict[str, Any]) -> None:
+        from sempy_labs.migration._purview_to_fabric._fabric import (
+            SemanticLinkFabricAdapter,
+        )
+
         form = dict(self.widget.form)
         workspace_id = form.get("setup_workspace_id")
         requested = data.get("form") or {}
@@ -13953,7 +13957,8 @@ def purview_to_fabric(
         or if no lakehouse attached, resolves to the workspace of the notebook.
     lakehouse : str | uuid.UUID, default=None
         The lakehouse that stores the migration state. Defaults to None which
-        uses the lakehouse attached to the notebook, if any, or asks for it.
+        uses the lakehouse attached to the notebook, if any. Otherwise, choose an
+        existing lakehouse or create ``PV2FabMigration`` in the notebook's workspace.
     migration_id : str, default=None
         Reopen a specific migration. Defaults to None which reopens the latest
         migration of the Purview account, or starts a new one.
