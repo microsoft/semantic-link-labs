@@ -12270,12 +12270,6 @@ class MigrationController(
                 "Select the lakehouse that stores the migration state.", "error"
             )
             return
-        self._status(
-            f"Connecting to Purview account '{form['purview_account'].strip()}' and opening "
-            f"the migration state in lakehouse '{form.get('lakehouse_name') or form.get('lakehouse_id')}'. "
-            "In a new Spark session the first lakehouse read starts Spark, which can take "
-            "a minute or two."
-        )
         # Nothing from an earlier connection attempt (another credential) may remain.
         self.widget.connection = {}
         self.widget.preflight = {}
@@ -12295,11 +12289,15 @@ class MigrationController(
             elif form.get("auth_mode") == "device_code":
                 self.device_sign_in({"form": form})
                 return
-            elif auto and notebook_identity_known_to_fail(
+            elif notebook_identity_known_to_fail(
                 getattr(self.session, "token_provider", None)
             ):
-                # Opening the tool does not wait for a request that cannot work; the
-                # person chooses how to sign in (or their last choice is used).
+                if not auto:
+                    form = dict(form, auth_mode="device_code")
+                    self.widget.form = form
+                    self.device_sign_in({"form": form})
+                    return
+                # Automatic reopen can show saved work without asking for a sign-in.
                 self.session.use_purview_token_provider(
                     purview_sign_in_needed_provider()
                 )
@@ -12312,6 +12310,12 @@ class MigrationController(
                     "blocked": True,
                     "opening": True,
                 }
+
+        self._status(
+            f"Connecting to Purview account '{form['purview_account'].strip()}' and opening "
+            f"the migration state in lakehouse '{form.get('lakehouse_name') or form.get('lakehouse_id')}'. "
+            "In a new Spark session opening saved tables can take a minute or two."
+        )
 
         def setup_progress(done: int, total: int) -> None:
             self.widget.progress = {
@@ -14065,9 +14069,9 @@ def purview_to_fabric(
     active :func:`sempy_labs.service_principal_authentication` context; a
     service principal whose details are read from Azure Key Vault (chosen in
     the tool); otherwise the notebook identity. Fabric notebooks currently do not
-    issue Purview tokens for the notebook identity, so inside Fabric use a service
-    principal (Key Vault or :func:`sempy_labs.service_principal_authentication`) or
-    `purview_credential`; the tool explains this when it cannot connect.
+    issue Purview tokens for the notebook identity, so clicking Connect with that
+    credential starts Microsoft sign-in instead. Automatic reopen still opens saved
+    work without prompting for a Purview sign-in.
 
     Parameters
     ----------
@@ -14098,8 +14102,8 @@ def purview_to_fabric(
         for this migration (remembered per person in the migration state: the
         mode and Key Vault secret names, never secret values or tokens; a
         remembered device code sign-in is preselected but starts only when you
-        ask). Inside Fabric the notebook identity, which cannot get Purview
-        tokens, is not tried on opening; the tool asks how to sign in instead.
+        ask). If no credential is available in Fabric, clicking Connect starts
+        Microsoft sign-in; automatic reopen does not prompt for a code.
         Some organizations block device code sign-in with Conditional Access; use
         a service principal from Azure Key Vault then. The token is kept in memory
         only.

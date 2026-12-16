@@ -446,14 +446,33 @@ def test_the_way_to_connect_is_shown_before_the_migration_state_opens(monkeypatc
     assert not widget.connection.get("opening")
 
 
-def test_clicking_connect_with_the_notebook_identity_still_tries_it_and_explains_neutrally(
-    monkeypatch,
-):
-    controller, widget, seen = _opening(MemoryStateStore(), monkeypatch=monkeypatch)
+def test_default_connect_in_fabric_shows_device_code_before_reading_state(monkeypatch):
+    class FreshStateStore(MemoryStateStore):
+        def list_migrations(self):
+            order.append("read")
+            return super().list_migrations()
+
+    order = []
+    controller, widget, seen = _opening(FreshStateStore(), monkeypatch=monkeypatch)
+    real = controller.device_code_provider
+
+    def device(tenant, prompt):
+        def record(info):
+            prompt(info)
+            assert widget.device_code["state"] == "waiting"
+            assert widget.device_code["user_code"] == USER_CODE
+            assert widget.form["auth_mode"] == "device_code"
+            order.append("prompt")
+
+        return real(tenant, record)
+
+    controller.device_code_provider = device
     controller.handle({"action": "connect", "form": OPEN})
-    assert [t.calls for t in seen["notebook"]] == [1]
-    assert widget.connection["purview_sign_in_needed"]
-    assert widget.status["kind"] == "info"
+    assert order == ["prompt", "read"]
+    assert all(t.calls == 0 for t in seen["notebook"])
+    assert widget.device_code["state"] == "signed_in"
+    assert not widget.connection["blocked"]
+    assert not widget.connection.get("purview_sign_in_needed")
 
 
 def test_opening_a_saved_migration_opens_it_and_remembers_the_device_code_choice(
