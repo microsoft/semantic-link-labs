@@ -706,3 +706,18 @@ def test_model_roles_are_listed_or_explained(widget, monkeypatch):
 def test_list_without_destination_keeps_the_lakehouse_selection(widget):
     reply = widget("list", {"workspace": "ws", "destination": ""})
     assert "lakehouses" not in reply and "models" in reply
+
+
+def test_unsupported_trace_column_is_parsed_from_the_service_error():
+    wanted = {136: ("ExecutionMetrics", [0, 2, 28])}
+    message = (
+        "The event Id=136 does not contain the column Id=2. Please refer to "
+        "product documentation for a list of available event columns."
+    )
+    assert engine._unsupported_trace_column(message, wanted) == (136, 2)
+    # Pairs that weren't requested, or other errors, are not retried.
+    assert (
+        engine._unsupported_trace_column(message.replace("Id=2", "Id=5"), wanted)
+        is None
+    )
+    assert engine._unsupported_trace_column("Access denied", wanted) is None

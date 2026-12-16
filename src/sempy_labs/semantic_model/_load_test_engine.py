@@ -336,6 +336,22 @@ def _trace_events(trace: Any) -> Any:
     )
 
 
+def _unsupported_trace_column(message: str, wanted: dict) -> Optional[tuple]:
+    """
+    Returns the (event id, column id) the service rejected, if it is one of
+    the subscribed pairs.
+    """
+    match = re.search(
+        r"event Id=(\d+) does not contain the column Id=(\d+)", message, re.I
+    )
+    if match is None:
+        return None
+    event_id, column = int(match.group(1)), int(match.group(2))
+    if column not in wanted.get(event_id, (None, []))[1]:
+        return None
+    return event_id, column
+
+
 class XmlaTrace:
     """Server trace on the run's endpoint that streams events to a CSV."""
 
@@ -347,31 +363,61 @@ class XmlaTrace:
         application: str,
         path: Path,
     ):
-        import Microsoft.AnalysisServices as AS
         import Microsoft.AnalysisServices.Tabular as TOM
 
         self._run_id, self._application = run_id, application
         self._lock = threading.Lock()
         self.events = 0
+        self.dropped: list[str] = []
         self._file = path.open("a", encoding="utf-8", newline="")
         self._server = TOM.Server()
         self._trace = None
         try:
             _authenticate(self._server, refresh)
             self._server.Connect(connection_string)
-            self._trace = self._server.Traces.Add(f"SLL_LoadTest_{run_id}")
-            events = _trace_events(self._trace)
-            for name, columns in TRACE_EVENTS.items():
-                event = TOM.TraceEvent(getattr(AS.TraceEventClass, name))
-                for column in columns:
-                    event.Columns.Add(AS.TraceColumn(column))
-                events.Add(event)
+            self._trace = self._create(f"SLL_LoadTest_{run_id}")
             self._trace.OnEvent += TOM.TraceEventHandler(self._on_event)
-            self._trace.Update()
             self._trace.Start()
         except Exception:
             self.close()
             raise
+
+    def _create(self, name: str) -> Any:
+        """
+        Creates the server trace. The service rejects event/column pairs it
+        doesn't support (and names only the first), so drop each rejected
+        column and retry rather than losing the whole trace.
+        """
+        import Microsoft.AnalysisServices as AS
+        import Microsoft.AnalysisServices.Tabular as TOM
+
+        wanted = {
+            int(getattr(AS.TraceEventClass, event)): (event, list(columns))
+            for event, columns in TRACE_EVENTS.items()
+        }
+        while True:
+            trace = self._server.Traces.Add(name)
+            events = _trace_events(trace)
+            for event_id, (_, columns) in wanted.items():
+                event = TOM.TraceEvent(AS.TraceEventClass(event_id))
+                for column in columns:
+                    event.Columns.Add(AS.TraceColumn(column))
+                events.Add(event)
+            try:
+                trace.Update()
+                return trace
+            except Exception as exc:
+                try:
+                    self._server.Traces.Remove(trace)
+                except Exception:
+                    pass
+                rejected = _unsupported_trace_column(_message(exc), wanted)
+                if rejected is None:
+                    raise
+                event_id, column = rejected
+                event, columns = wanted[event_id]
+                columns.remove(column)
+                self.dropped.append(f"{event}.{AS.TraceColumn(column)}")
 
     @staticmethod
     def _value(args: Any, column: str) -> str:
@@ -611,6 +657,12 @@ class LoadTest:
                         self.trace_path,
                     )
                     self.log(f"Tracing ApplicationName={self.application}")
+                    dropped = getattr(tracer, "dropped", None)
+                    if isinstance(dropped, list) and dropped:
+                        self.log(
+                            "Trace columns unsupported by the service, skipped: "
+                            + ", ".join(dropped)
+                        )
                 except Exception as exc:
                     message = f"Engine trace unavailable: {redact(_message(exc), self._token)}"
                     self.warnings.append(message)
