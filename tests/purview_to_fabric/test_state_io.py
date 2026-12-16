@@ -56,6 +56,39 @@ def test_state_paths_use_the_runtime_onelake_endpoint(monkeypatch, schema):
     )
 
 
+@pytest.mark.parametrize(
+    "stage,host",
+    [
+        ("daily", "daily-onelake.dfs.fabric.microsoft.com"),
+        ("msit", "msit-onelake.dfs.fabric.microsoft.com"),
+    ],
+)
+def test_direct_state_paths_follow_the_fabric_environment(monkeypatch, stage, host):
+    context = pytest.importorskip("fabric.analytics.environment.context")
+    from fabric.analytics.environment.base.context import InternalContext
+
+    def no_runtime(key):
+        raise ImportError("not in a Fabric notebook")
+
+    monkeypatch.setattr(
+        "sempy_labs._helper_functions._get_fabric_context_setting", no_runtime
+    )
+    store = LakehouseStateStore.__new__(LakehouseStateStore)
+    store._schema = ""
+    store.workspace_id = "workspace"
+    store.lakehouse_id = "lakehouse"
+    store.onelake_token = lambda: "unused"
+    with context.SetFabricDefaultContext(
+        internal_context=InternalContext(rollout_stage=stage)
+    ):
+        path = store._path("migration")
+        api_host = context.FabricContext().pbi_shared_host
+    assert path == (
+        f"abfss://workspace@{host}/lakehouse/Tables/purview_migration_migration"
+    )
+    assert stage in api_host and "onelake" not in api_host
+
+
 def test_prepare_tables_only_creates_missing_tables_and_reports_progress(monkeypatch):
     store = LakehouseStateStore.__new__(LakehouseStateStore)
     store.onelake_token = lambda: "unused"

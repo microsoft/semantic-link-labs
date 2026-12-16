@@ -48,6 +48,28 @@ class LeaseUnavailableError(Exception):
         self.technical = technical
 
 
+def _environment_onelake_endpoint() -> str:
+    """The OneLake endpoint of the Fabric environment (prod, Daily, DXT, MSIT, ...)
+    outside a notebook runtime. Semantic Link resolves the Fabric REST host from the
+    same context, so state and API calls always target the same environment."""
+
+    try:
+        from fabric.analytics.environment.context import FabricContext
+
+        endpoint = FabricContext().onelake_endpoint
+    except Exception as exc:
+        raise RuntimeError(
+            "The Fabric environment's OneLake endpoint could not be determined, so "
+            "the migration state cannot be opened outside a Fabric notebook."
+        ) from exc
+    if not endpoint:
+        raise RuntimeError(
+            "The Fabric environment has no OneLake endpoint, so the migration state "
+            "cannot be opened outside a Fabric notebook."
+        )
+    return endpoint
+
+
 _JAVA_FRAME = re.compile(r"^\s*(at |Trace:|py4j\.|\.\.\. \d+ more|Caused by:)")
 
 
@@ -1468,12 +1490,10 @@ class LakehouseStateStore(StateStore):
             except (ImportError, RuntimeError):
                 self._onelake_endpoint = None
         endpoint = self._onelake_endpoint
-        if endpoint or self._direct:
-            host = (
-                (endpoint or "onelake.dfs.fabric.microsoft.com")
-                .removeprefix("https://")
-                .rstrip("/")
-            )
+        if not endpoint and self._direct:
+            endpoint = self._onelake_endpoint = _environment_onelake_endpoint()
+        if endpoint:
+            host = endpoint.removeprefix("https://").rstrip("/")
             schema = f"{self._schema}/" if self._schema else ""
             return (
                 f"abfss://{self.workspace_id}@{host}/"
