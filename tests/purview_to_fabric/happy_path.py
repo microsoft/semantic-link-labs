@@ -652,6 +652,39 @@ def inspector_destination():
     return ctl, widget, fabric
 
 
+def fresh_notebook():
+    """A new notebook on Connect: nothing connected yet, the notebook workspace chosen
+    and its workspaces listed, as the launcher opens it."""
+
+    from sempy_labs.migration._purview_to_fabric import _widget
+    from tests.purview_to_fabric.test_widget import _stand_in
+
+    widget = _stand_in()
+    fabric = HappyFabric()
+
+    def factory(form, *args, **kwargs):
+        return make_session(fabric=fabric)[0]
+
+    def lakehouses(workspace_id):
+        return [
+            {"id": i["id"], "name": i["displayName"]}
+            for i in fabric.items.get(workspace_id, [])
+            if i.get("type") == "Lakehouse"
+        ]
+
+    ctl = _widget.MigrationController(
+        widget, factory, fabric.list_workspaces, lakehouses
+    )
+    widget.workspaces = fabric.list_workspaces()
+    widget.form = {
+        "purview_account": ACCOUNT,
+        "workspace_id": fakes.WORKSPACE_ID,
+        "setup_workspace_id": fakes.WORKSPACE_ID,
+    }
+    widget.lakehouses = {fakes.WORKSPACE_ID: lakehouses(fakes.WORKSPACE_ID)}
+    return ctl, widget, fabric
+
+
 def needs_sign_in(profile=None):
     """The saved migration opened again after a kernel restart: the notebook identity
     cannot read Purview, so a sign-in is needed (device code faked). With ``profile``

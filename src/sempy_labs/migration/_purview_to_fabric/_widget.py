@@ -2026,7 +2026,7 @@ function render({ model, el }) {
     });
     const wsPicker = namedSelect({
         placeholder: "Select a workspace", searchPlaceholder: "Search workspaces", ariaLabel: "Migration workspace", emptyLabel: "No workspaces",
-        onChange: (value) => {
+        onChange: ({ value }) => {
             s.form.workspace_id = value; s.form.workspace_name = wsPicker.label; s.form.lakehouse_id = ""; s.form.lakehouse_name = "";
             drawPickers();
             if (!(model.get("lakehouses") || {})[value]) dispatch("load_lakehouses", { workspace_id: value });
@@ -2034,7 +2034,7 @@ function render({ model, el }) {
     });
     const lhPicker = namedSelect({
         placeholder: "Select a lakehouse", searchPlaceholder: "Search lakehouses", ariaLabel: "Migration-state lakehouse", emptyLabel: "No lakehouses in this workspace",
-        onChange: (value) => { s.form.lakehouse_id = value; s.form.lakehouse_name = lhPicker.label; drawPickers(); },
+        onChange: ({ value }) => { s.form.lakehouse_id = value; s.form.lakehouse_name = lhPicker.label; drawPickers(); },
     });
     $("[data-ws]").appendChild(wsPicker.el);
     $("[data-lh]").appendChild(lhPicker.el);
@@ -2368,7 +2368,11 @@ function render({ model, el }) {
     }
     function needPlan(box, title, detail) {
         if (!connected()) { box.innerHTML = `<div class="slls-pv2fab-empty">Connect to a Purview account first.</div>`; return true; }
-        if (!(model.get("snapshot") || {}).snapshot_id) { box.innerHTML = `<div class="slls-pv2fab-empty">Run an inventory first.</div>`; return true; }
+        if (!(model.get("snapshot") || {}).snapshot_id) {
+            const reading = unfinished().some((a) => a.action === "inventory") || (!!model.get("busy") && (model.get("snapshot") || {}).status === "in_progress");
+            box.innerHTML = reading ? `<div class="slls-pv2fab-empty" data-testid="plan-discovering">Discovery is still running. The plan appears here when it finishes.</div>` : `<div class="slls-pv2fab-empty">Run an inventory first.</div>`;
+            return true;
+        }
         requestSavedPlan();
         if (!plan().plan_id && (model.get("busy") || s.pending || s.savedScheduled || unfinished().some((a) => a.action === "plan"))) {
             box.innerHTML = pageHead(title, detail) + `<div data-testid="plan-loading" aria-busy="true">${card(I.book, title === "Open decisions" ? "Preparing your open decisions\u2026" : title === "Run" ? "Checking changes ready to approve\u2026" : title === "Policy" ? "Counting changes for each rule\u2026" : "Finding where each change lands\u2026", K.skeleton(4))}</div>`;

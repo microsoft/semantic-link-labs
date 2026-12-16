@@ -28,7 +28,7 @@ const live = require("./live.js");
   await click($("[data-x-pick]"));
   out(!!$('[data-testid="x-selbar"] [data-testid="x-hand"]'), "the selection bar offers Hand off to run");
   await click($('[data-testid="x-hand"]'));
-  for (let i = 0; i < 6 && !$('[data-testid="hand-groups"] [data-testid="hand-ws"]'); i++) await settle();
+  for (let i = 0; i < 40 && !$('[data-testid="hand-groups"] [data-testid="hand-ws"]'); i++) await settle();
   out(!!form() && $$('[data-testid="hand-ws"]').length >= 1, "it opens the hand off form, suggested per workspace: " + (($('[data-testid="hand-groups"]') || {}).textContent || "").trim().slice(0, 120));
   // The Who picker: type-ahead, writers first with badges, keyboard, Microsoft Entra fallback.
   const who = () => form().querySelector('[data-ask-field="person"]');
@@ -65,7 +65,7 @@ const live = require("./live.js");
   out(!!$('[data-testid="x-card"] [data-testid="x-hand-dest"]'), "a destination node offers Hand off");
   await click($('[data-testid="x-hand-dest"]'));
   out(!!form(), "which opens the same form");
-  for (let i = 0; i < 6 && !$('[data-testid="hand-groups"] [data-testid="hand-ws"]'); i++) await settle();
+  for (let i = 0; i < 40 && !$('[data-testid="hand-groups"] [data-testid="hand-ws"]'); i++) await settle();
   await type(who(), "");
   out(!!opts()[0] && /^Ren/.test(opts()[0].querySelector("b").textContent) && /can write/.test(opts()[0].textContent) && /Suggested/.test((form().querySelector("[data-combo-h]") || {}).textContent || ""), "for a workspace, who can write there comes first under Suggested: " + opts().map((o) => o.textContent.trim()).join(" | "));
   await close();

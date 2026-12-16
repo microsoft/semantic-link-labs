@@ -73,6 +73,13 @@ def test_explore_inspector_preselects_the_destination_and_records_overrides():
     )
 
 
+def test_connect_pickers_send_ids_in_a_fresh_notebook():
+    _run(
+        "connect_pickers.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":fresh_notebook",
+    )
+
+
 def test_people_and_access_policy_drafts_and_saves_without_granting():
     _run(
         "policy_people.js",
