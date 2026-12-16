@@ -709,7 +709,7 @@ def test_a_plan_saved_before_permission_marks_is_still_checked_again():
 
 def test_people_are_named_where_their_work_is_shown_not_by_their_sign_in():
     """Demo dry run: Results, History and the request card showed
-    p2f-demo-presenter@... (and "P2f-demo-presenter" as an owner). Each person's own
+    pv2fab-demo-presenter@... (and "Pv2Fab-demo-presenter" as an owner). Each person's own
     session records the name their token carries; others show that name."""
 
     store, fabric = MemoryStateStore(), _fabric()

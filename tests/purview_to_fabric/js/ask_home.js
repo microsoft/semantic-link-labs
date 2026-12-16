@@ -10,7 +10,7 @@ const live = require("./live.js");
   // Home is drawn from the saved summary first; the saved revision may then load in the
   // background (never a new build), so what Home showed first is recorded as it renders.
   let savedNote = false;
-  const watch = new t.W.MutationObserver(() => { if (!savedNote && $(".p2f-journey") && /From the saved plan/.test(text('[data-testid="home-saved"]'))) savedNote = true; });
+  const watch = new t.W.MutationObserver(() => { if (!savedNote && $(".pv2fab-journey") && /From the saved plan/.test(text('[data-testid="home-saved"]'))) savedNote = true; });
   watch.observe(t.el, { childList: true, subtree: true, characterData: true });
   await click($('[data-step="overview"]'));
   for (let i = 0; i < 20 && !$('[data-testid="home-asked"]'); i++) await settle();

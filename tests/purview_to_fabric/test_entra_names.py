@@ -73,7 +73,7 @@ def test_names_are_read_in_one_getbyids_call_and_cached(monkeypatch):
                     "@odata.type": "#microsoft.graph.user",
                     "id": REN,
                     "displayName": "Ren Tanaka",
-                    "userPrincipalName": "p2f-ren@contoso.com",
+                    "userPrincipalName": "pv2fab-ren@contoso.com",
                 },
                 {
                     "@odata.type": "#microsoft.graph.group",
@@ -87,7 +87,7 @@ def test_names_are_read_in_one_getbyids_call_and_cached(monkeypatch):
     names = adapter.resolve_directory_names([REN, GROUP, LOCKED])
     assert names[REN] == {
         "name": "Ren Tanaka",
-        "upn": "p2f-ren@contoso.com",
+        "upn": "pv2fab-ren@contoso.com",
         "type": "User",
     }
     assert names[GROUP]["name"] == "Finance Admins" and names[GROUP]["type"] == "Group"
@@ -112,7 +112,7 @@ def test_without_directory_read_all_users_and_groups_are_read_in_batches(monkeyp
                     200,
                     {
                         "displayName": "Ren Tanaka",
-                        "userPrincipalName": "p2f-ren@contoso.com",
+                        "userPrincipalName": "pv2fab-ren@contoso.com",
                     },
                 )
             elif url.startswith("/users/"):
@@ -158,7 +158,7 @@ def test_people_search_uses_graph_search_by_name_or_upn(monkeypatch):
                 {
                     "id": REN,
                     "displayName": "Ren Tanaka",
-                    "userPrincipalName": "p2f-ren@contoso.com",
+                    "userPrincipalName": "pv2fab-ren@contoso.com",
                 }
             ]
         }
@@ -171,7 +171,7 @@ def test_people_search_uses_graph_search_by_name_or_upn(monkeypatch):
                 "object_id": REN,
                 "type": "User",
                 "name": "Ren Tanaka",
-                "upn": "p2f-ren@contoso.com",
+                "upn": "pv2fab-ren@contoso.com",
             }
         ],
         "problem": None,
@@ -259,7 +259,11 @@ def test_access_decisions_name_role_holders_from_entra_and_say_why_when_not():
         def resolve_directory_names(self, identities):
             return {
                 i: (
-                    {"name": "Ren Tanaka", "upn": "p2f-ren@contoso.com", "type": "User"}
+                    {
+                        "name": "Ren Tanaka",
+                        "upn": "pv2fab-ren@contoso.com",
+                        "type": "User",
+                    }
                     if i == REN
                     else {"problem": "needs User.ReadBasic.All"}
                 )
@@ -288,8 +292,8 @@ def test_access_decisions_name_role_holders_from_entra_and_say_why_when_not():
     "person,expected",
     [
         (
-            {"name": "Ren Tanaka", "upn": "p2f-ren@contoso.com"},
-            "Ren Tanaka \u00b7 p2f-ren@contoso.com",
+            {"name": "Ren Tanaka", "upn": "pv2fab-ren@contoso.com"},
+            "Ren Tanaka \u00b7 pv2fab-ren@contoso.com",
         ),
         ({"name": "Finance Admins", "type": "Group"}, "Finance Admins \u00b7 group"),
     ],
@@ -301,7 +305,7 @@ def test_people_are_shown_by_name_with_their_upn_as_secondary_text(person, expec
 
 
 def test_hand_off_names_people_from_entra_not_their_workspace_role_name():
-    """Demo dry run: the picker showed 'P2F Ren (delegate) (p2f-ren@…)', the name of
+    """Demo dry run: the picker showed 'PV2Fab Ren (delegate) (pv2fab-ren@…)', the name of
     the workspace role assignment. Graph's displayName is used everywhere instead,
     with the UPN as secondary text, and the old typed forms still resolve."""
 
@@ -339,7 +343,7 @@ def test_hand_off_names_people_from_entra_not_their_workspace_role_name():
     fabric = Named(admin=True)
     base = _fabric()
     fabric.roles, fabric.principals = base.roles, base.principals
-    fabric.principals[fakes.WS_SALES][0]["name"] = "P2F Ren (delegate)"
+    fabric.principals[fakes.WS_SALES][0]["name"] = "PV2Fab Ren (delegate)"
     adi, aw = _person(MemoryStateStore(), fabric, ADI, inventory=True)
     ren_text = f"Ren Tanaka \u00b7 {REN}"
     (group,) = aw.tasks["handoff"]["blocked"]

@@ -1,4 +1,4 @@
-# Contributing a policy profile
+# Contributing a PV2Fab policy profile
 
 A **profile** is a named, versioned set of rules, mappings and a target-architecture
 structure that a Purview-to-Fabric migration can adopt in one click (Decide > Policy).
@@ -15,7 +15,7 @@ here is a shipped profile.
 ## File format
 
 ```yaml
-schema: p2f-policy/1          # required, exactly this
+schema: p2f-policy/1          # versioned wire identifier; unchanged for saved policies
 id: my-org-profile            # lowercase letters, digits, hyphens (2-80)
 name: My organization          # shown on the profile card
 version: 1.0.0                 # semantic version: any change bumps it

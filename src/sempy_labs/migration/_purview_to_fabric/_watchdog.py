@@ -88,7 +88,7 @@ def time_limit(
             return
         info["spark_cancelled"] = _cancel_spark_jobs()
 
-    watcher = threading.Thread(target=watch, name="p2f-time-limit", daemon=True)
+    watcher = threading.Thread(target=watch, name="pv2fab-time-limit", daemon=True)
     watcher.start()
     try:
         yield info

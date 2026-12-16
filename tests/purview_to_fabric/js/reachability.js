@@ -31,7 +31,7 @@ const ROUTES = [
   ["Plan › Destinations", "choose, accounts, accept High, search (Explore › By destination › Review all destinations)", [...EXPLORE, '[data-x-lens="destination"]', "[data-x-where]"], ['[data-testid="x-tree"] [data-x-node]', "[data-dest-choose]", "[data-where-expand]", "[data-accept-preview]", "[data-dest-search]", "[data-dest-status]"]],
   ["Plan › Changes", "the change on its own line, who decided as a compact chip", PLAN, ['[data-testid="object-row"] .gl-ochg > .gl-kind', '[data-testid="object-row"] .gl-ochg .gl-by [data-testid="decision-source"]']],
   ["Plan › detail", "before → after, change, reset to rule, make a rule", [...PLAN, '[data-testid="object-row"] [data-detail]'], ["[data-insp-change]", "[data-pol-reset-op]", "[data-pol-op-rule]", "[data-detail-close]"]],
-  ["Plan › detail", "why stack and every action, with a scroll cue", [...PLAN, '[data-testid="object-row"] [data-detail]'], ['[data-testid="decision-why-stack"]', '[data-testid="detail-ask"]', "[data-insp-change]", "[data-pol-reset-op]", "[data-pol-op-rule]", '.p2f-insp [data-testid="insp-more"]']],
+  ["Plan › detail", "why stack and every action, with a scroll cue", [...PLAN, '[data-testid="object-row"] [data-detail]'], ['[data-testid="decision-why-stack"]', '[data-testid="detail-ask"]', "[data-insp-change]", "[data-pol-reset-op]", "[data-pol-op-rule]", '.pv2fab-insp [data-testid="insp-more"]']],
   ["Plan › detail", "later until, skip with reason, wave, priority, assign", [...PLAN, '[data-testid="object-row"] [data-detail]', "[data-insp-change]"], ["[data-detail-until]", "[data-detail-defer]", "[data-detail-reason]", "[data-detail-exclude]", "[data-detail-wave]", "[data-detail-set]", "[data-detail-level]", "[data-detail-assignee]", "[data-detail-assign]", "[data-comments]"]],
   ["Plan › detail", "edit value, choose, connection input (shortcut)", [...PLAN, '[data-detail^="shortcut|"]', "[data-insp-change]"], ["[data-edit]", "[data-choice]", "[data-input]", "[data-input-save]", "[data-load-connections]", '[data-testid="cc-offer"] [data-cc-open]']],
   ["Plan › detail", "mirror tables and manual prerequisites", [...PLAN, '[data-detail^="mirror|"]', "[data-insp-change]"], ["[data-multi]", "[data-prereq]"]],
@@ -72,7 +72,7 @@ const ROUTES = [
   ["Verify › Outstanding work", "open work by owner, assign", ['[data-step="verify"]', '[data-verify-tab="outstanding"]'], ['[data-testid="verify-outstanding"]']],
   ["Verify › Sign-off", "continuity evidence, copy request", ['[data-step="verify"]', '[data-verify-tab="signoff"]'], ["[data-cont-save]", "[data-cont-status]", "[data-signoff-copy]"]],
   ["Verify › Report", "closeout, checklist download, past reports", ['[data-step="verify"]', '[data-verify-tab="report"]'], ["[data-readiness-download]", "[data-closeout]"]],
-  ["Requests", "requests to decide or review", ['[data-step="requests"]'], ['[data-testid="requests"], [data-pane="tasks"] .slls-p2f-card']],
+  ["Requests", "requests to decide or review", ['[data-step="requests"]'], ['[data-testid="requests"], [data-pane="tasks"] .slls-pv2fab-card']],
   // Last: it leaves the create form open.
   ["Open decisions", "create a connection: pre-filled form, Key Vault reference, help for anything unsupported", ["?[data-x-decide-cancel]", '[data-step="plan"]', '[data-dtab="worklist"]', '[data-wl-pick^="conns"]', '[data-testid="conns-create"]'], ['[data-testid="conn-create"]', '[data-cc-cred="KeyVault"]', '[data-testid="cc-help"] [data-load-connections]', '[data-testid="cc-create"]']],
 ];
@@ -98,7 +98,7 @@ const ROUTES = [
     console.log((missing.length ? "LOST " : "OK   ") + `${where}: ${what}${missing.length ? ` (missing ${missing.join(", ")})` : ""}`);
     if (missing.length) {
       lost.push(what);
-      if (process.env.P2F_REACH_DUMP) console.log("  hooks here: " + [...new Set($$("*").flatMap((e) => Object.keys(e.dataset)))].sort().join(" "));
+      if (process.env.PV2FAB_REACH_DUMP) console.log("  hooks here: " + [...new Set($$("*").flatMap((e) => Object.keys(e.dataset)))].sort().join(" "));
     }
   }
   // The who-decided chip is one short word; the full source and rule name are its tooltip.

@@ -51,7 +51,8 @@ _NOISE = {
     "lh",
     "domain",
     "dom",
-    "p2f",
+    "pv2fab",
+    "p2f",  # Existing destination names can still use the former prefix.
     "lab",
     "wh",
     "dw",
@@ -74,7 +75,7 @@ def group_id(fam: str, source: Optional[str], account: Optional[str]) -> str:
 
 def parent_id(fam: str, source: Optional[str], collection: Optional[str]) -> str:
     """A Purview source group: a collection, whatever its sources
-    (``collection|@p2f-lab-scale|*``). Assets without a collection group by source
+    (``collection|@pv2fab-lab-scale|*``). Assets without a collection group by source
     (``shortcut|@-|ADLS Gen2``). Accounts are the exceptions below it."""
 
     if collection:

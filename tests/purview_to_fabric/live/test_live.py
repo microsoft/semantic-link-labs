@@ -12,8 +12,8 @@ pytestmark = pytest.mark.live
 
 def _progress(result):
     # One line per finished case, so a long run can be followed and triaged while it runs.
-    folder = os.environ.get("P2F_LIVE_REPORT") or os.path.join(
-        os.getcwd(), "p2f-live-report"
+    folder = os.environ.get("PV2FAB_LIVE_REPORT") or os.path.join(
+        os.getcwd(), "pv2fab-live-report"
     )
     os.makedirs(folder, exist_ok=True)
     result = dict(result, finished_at=round(time.time(), 1))

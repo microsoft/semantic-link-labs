@@ -18,8 +18,8 @@ const live = require("./live.js");
   const found = c && !c.disabled && c.hasAttribute("data-wl-apply") ? c : $("[data-wl-apply][data-rec]");
   out(!!found, "a decision confirmed with a group answer");
   if (found) {
-    const before = (/Decision (\d+) of (\d+)/.exec(text(".p2f-qcount")) || []).slice(1).map(Number);
-    out(before[0] >= 1 && before[1] >= 1, "focus mode counts the open decisions: " + text(".p2f-qcount"));
+    const before = (/Decision (\d+) of (\d+)/.exec(text(".pv2fab-qcount")) || []).slice(1).map(Number);
+    out(before[0] >= 1 && before[1] >= 1, "focus mode counts the open decisions: " + text(".pv2fab-qcount"));
     const sentBefore = t.sent.filter((m) => m.action === "bulk").length;
     // A double click and Enter on the same answer.
     found.click(); found.click();
@@ -31,9 +31,9 @@ const live = require("./live.js");
     out(bulk === 1, `one Confirm records once (${bulk} sent)`);
     const toasts = $$(".ui-toast").filter((x) => /Applied to/.test(x.textContent));
     out(toasts.length === 1, `one toast, not a stack (${toasts.length})`);
-    const pos = /Decision (\d+) of (\d+)( · (\d+) answered)?/.exec(text(".p2f-qcount"));
+    const pos = /Decision (\d+) of (\d+)( · (\d+) answered)?/.exec(text(".pv2fab-qcount"));
     const tab = Number((/Open decisions\s*(\d+)/.exec(text('[data-dtab="worklist"]')) || [])[1]);
-    out(!!pos && Number(pos[2]) === tab && pos[4] === "1", `the position counts what is open now, as the tab does: ${text(".p2f-qcount")} / tab ${tab}`);
+    out(!!pos && Number(pos[2]) === tab && pos[4] === "1", `the position counts what is open now, as the tab does: ${text(".pv2fab-qcount")} / tab ${tab}`);
     const toast = toasts[0];
     out(!!toast && toast.textContent.includes("Applied to 1 change · Undo"), "one change uses the singular");
     for (const question of [/Who should certify/, /Use the existing Fabric domain/]) {

@@ -2149,7 +2149,7 @@ class MigrationSession:
         pool = getattr(self, "_index_pool", None)
         if pool is None:
             pool = self._index_pool = concurrent.futures.ThreadPoolExecutor(
-                1, thread_name_prefix="p2f-plan-index"
+                1, thread_name_prefix="pv2fab-plan-index"
             )
         self._index_ahead = (plan["plan_id"], pool.submit(self._read_index, missing))
 

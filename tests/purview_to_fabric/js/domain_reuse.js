@@ -22,7 +22,7 @@ const live = require("./live.js");
     }
     return false;
   };
-  const open = (re) => visit(re, () => /Use the existing Fabric domain/.test(text("h2.p2f-qtitle")) && re.test(text("h2.p2f-qtitle")));
+  const open = (re) => visit(re, () => /Use the existing Fabric domain/.test(text("h2.pv2fab-qtitle")) && re.test(text("h2.pv2fab-qtitle")));
   out(await open(/Sales/), "Sales has its own Reuse card");
   out(/High/i.test(text('[data-testid="wl-rec"]')) && /Reuse the Fabric domain .Sales./.test(text('[data-testid="wl-rec"]')), "Reuse is recommended, High: " + text('[data-testid="wl-rec"]').slice(0, 70));
   out(/Or instead: .*rename it/.test(text('[data-testid="wl-also"]')), "Rename is offered as the alternative: " + text('[data-testid="wl-also"]'));

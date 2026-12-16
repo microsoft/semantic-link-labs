@@ -246,7 +246,7 @@ def notebook_token_provider(
                     outcome["error"] = exc
 
             worker = threading.Thread(
-                target=request, name="p2f-notebook-token", daemon=True
+                target=request, name="pv2fab-notebook-token", daemon=True
             )
             worker.start()
             worker.join(timeout)

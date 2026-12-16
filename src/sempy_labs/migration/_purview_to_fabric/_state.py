@@ -346,9 +346,9 @@ class StateStore:
 
         for name, label in _TIMED_CALLS.items():
             fn = cls.__dict__.get(name)
-            if callable(fn) and not getattr(fn, "_p2f_timed", False):
+            if callable(fn) and not getattr(fn, "_pv2fab_timed", False):
                 wrapped = timed(label)(fn)
-                wrapped._p2f_timed = True
+                wrapped._pv2fab_timed = True
                 setattr(cls, name, wrapped)
 
     def claim(
@@ -1060,7 +1060,7 @@ def _lease_error(exc: BaseException) -> LeaseUnavailableError:
 DEFERRED_ON_OPEN = ("events", "comments", "proposals", "suggestions")
 # The inventory tables: large, and changed only by a new inventory.
 DISK_CACHED = ("source_objects", "relationships")
-_DISK_CACHE_MAGIC = b"p2f-state-cache-3\n"
+_DISK_CACHE_MAGIC = b"pv2fab-state-cache-3\n"
 # Records per pickled chunk: the interpreter lock is released between chunks, so the
 # tool stays responsive while a large table is written or read.
 _DISK_CACHE_CHUNK = 20_000
@@ -1998,7 +1998,7 @@ class LakehouseStateStore(StateStore):
         with (
             paused_gc(),
             concurrent.futures.ThreadPoolExecutor(
-                min(8, len(names)), thread_name_prefix="p2f-load"
+                min(8, len(names)), thread_name_prefix="pv2fab-load"
             ) as pool,
         ):
             futures = {c: pool.submit(read, c) for c in names}
@@ -2024,7 +2024,7 @@ class LakehouseStateStore(StateStore):
             if pool is None:
                 pool = self.__dict__["_later_pool"] = (
                     concurrent.futures.ThreadPoolExecutor(
-                        len(DEFERRED_ON_OPEN), thread_name_prefix="p2f-later"
+                        len(DEFERRED_ON_OPEN), thread_name_prefix="pv2fab-later"
                     )
                 )
             for collection in later:
@@ -2192,7 +2192,7 @@ class LakehouseStateStore(StateStore):
                 except Exception:
                     pass
 
-        threading.Thread(target=run, daemon=True, name="p2f-cache").start()
+        threading.Thread(target=run, daemon=True, name="pv2fab-cache").start()
 
     def _maintain_when_idle(self) -> None:
         """Run the deferred maintenance once the tool has been idle for
@@ -2307,7 +2307,7 @@ class LakehouseStateStore(StateStore):
         """Where table maintenance runs: one background worker (tests run it inline)."""
 
         return concurrent.futures.ThreadPoolExecutor(
-            1, thread_name_prefix="p2f-state-maintenance"
+            1, thread_name_prefix="pv2fab-state-maintenance"
         )
 
     def _maintenance_failed(self, path: str, exc: BaseException) -> None:

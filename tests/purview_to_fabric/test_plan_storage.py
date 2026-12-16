@@ -434,13 +434,13 @@ def test_agents_read_the_saved_plan_without_planning():
 
 
 @pytest.mark.skipif(
-    not os.environ.get("P2F_REAL_STATE"),
-    reason="set P2F_REAL_STATE to the folder of a saved large state",
+    not os.environ.get("PV2FAB_REAL_STATE"),
+    reason="set PV2FAB_REAL_STATE to the folder of a saved large state",
 )
 def test_a_real_large_state_converts_and_reads_back_exactly(tmp_path):
-    """Opt-in: P2F_REAL_STATE is a JSON state folder written by contract version 1."""
+    """Opt-in: PV2FAB_REAL_STATE is a JSON state folder written by contract version 1."""
 
-    source = os.environ["P2F_REAL_STATE"]
+    source = os.environ["PV2FAB_REAL_STATE"]
     for name in os.listdir(source):
         if os.path.isfile(os.path.join(source, name)):
             shutil.copy(os.path.join(source, name), tmp_path)
@@ -559,7 +559,7 @@ def _cached_store(tmp_path, monkeypatch):
         for store in stores:
             store._maintain_when_idle()
         for thread in threading.enumerate():
-            if thread.name == "p2f-cache":
+            if thread.name == "pv2fab-cache":
                 thread.join()
 
     def make():

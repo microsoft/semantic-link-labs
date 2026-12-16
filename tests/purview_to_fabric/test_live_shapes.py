@@ -89,7 +89,7 @@ def test_a_workspace_in_no_domain_is_read_as_having_none(monkeypatch):
         {
             f"/v1/admin/workspaces/{WS}": {
                 "id": WS,
-                "name": "P2F Test - Commercial",
+                "name": "PV2Fab Test - Commercial",
                 "state": "Active",
                 "type": "Workspace",
                 "tags": [],
@@ -116,7 +116,7 @@ def test_a_viewer_sees_its_view_only_workspaces_and_cannot_write_them(monkeypatc
     every = {
         "value": [
             {"id": finance, "displayName": "Contoso Finance", "type": "Workspace"},
-            {"id": demo, "displayName": "P2F Demo", "type": "Workspace"},
+            {"id": demo, "displayName": "PV2Fab Demo", "type": "Workspace"},
         ]
     }
     adapter = _fabric_api(
@@ -124,12 +124,12 @@ def test_a_viewer_sees_its_view_only_workspaces_and_cannot_write_them(monkeypatc
         {
             "/v1/workspaces": every,
             "/v1/workspaces?roles=Admin,Member,Contributor": {
-                "value": [{"id": demo, "displayName": "P2F Demo"}]
+                "value": [{"id": demo, "displayName": "PV2Fab Demo"}]
             },
         },
     )
     listed = {w["name"]: w["role"] for w in adapter.list_workspaces_detailed()}
-    assert listed == {"Contoso Finance": "Viewer", "P2F Demo": "Contributor"}
+    assert listed == {"Contoso Finance": "Viewer", "PV2Fab Demo": "Contributor"}
     assert adapter.workspace_roles() == {finance: "read", demo: "write"}
 
 
@@ -503,7 +503,7 @@ def test_a_unity_catalog_catalog_reuses_its_existing_mirrored_catalog(monkeypatc
             "id": item,
             "displayName": "Sales catalog",
             "workspaceId": fakes.WS_SALES,
-            "catalogName": "P2F_Sales",
+            "catalogName": "PV2FAB_Sales",
         }
     ]
     metastore = "databricks://11111111-1111-1111-1111-111111111111"
@@ -513,14 +513,14 @@ def test_a_unity_catalog_catalog_reuses_its_existing_mirrored_catalog(monkeypatc
             "g-uc-sales": fakes._entity(
                 "g-uc-sales",
                 "databricks_catalog",
-                "p2f_sales",
-                f"{metastore}/catalogs/p2f_sales",
+                "pv2fab_sales",
+                f"{metastore}/catalogs/pv2fab_sales",
             ),
             "g-uc-ops": fakes._entity(
                 "g-uc-ops",
                 "databricks_catalog",
-                "p2f_ops",
-                f"{metastore}/catalogs/p2f_ops",
+                "pv2fab_ops",
+                f"{metastore}/catalogs/pv2fab_ops",
             ),
         },
         fabric,
@@ -609,7 +609,7 @@ def test_tag_uses_are_read_from_each_workspace_item_list(monkeypatch):
         monkeypatch,
         {
             "/v1/admin/workspaces": _workspaces(
-                {"id": WS, "name": "P2F Test - Commercial", "tags": []}
+                {"id": WS, "name": "PV2Fab Test - Commercial", "tags": []}
             ),
             f"/v1/workspaces/{WS}/items": {
                 "value": [
@@ -643,7 +643,7 @@ def test_tag_uses_are_unknown_when_a_workspace_cannot_be_read(monkeypatch):
         monkeypatch,
         {
             "/v1/admin/workspaces": _workspaces(
-                {"id": WS, "name": "P2F Test - Commercial"},
+                {"id": WS, "name": "PV2Fab Test - Commercial"},
                 {"id": OTHER_WS, "name": "Someone's workspace"},
             ),
             f"/v1/workspaces/{WS}/items": {"value": []},
@@ -674,7 +674,7 @@ def _scanned_other_workspace(monkeypatch, scanned_items, listed_ids):
         monkeypatch,
         {
             "/v1/admin/workspaces": _workspaces(
-                {"id": WS, "name": "P2F Test - Commercial"},
+                {"id": WS, "name": "PV2Fab Test - Commercial"},
                 {"id": OTHER_WS, "name": "Someone's workspace"},
             ),
             f"/v1/workspaces/{WS}/items": {"value": []},
@@ -1199,7 +1199,7 @@ def test_workspace_role_assignments_become_assignable_people(monkeypatch):
                         "id": "aaaaaaaa-5555-0000-0000-000000000004",
                         "principal": {
                             "id": "aaaaaaaa-5555-0000-0000-000000000004",
-                            "displayName": "p2f-automation",
+                            "displayName": "pv2fab-automation",
                             "type": "ServicePrincipal",
                             "servicePrincipalDetails": {"aadAppId": "app-1"},
                         },
@@ -1222,7 +1222,7 @@ def test_workspace_role_assignments_become_assignable_people(monkeypatch):
         "admin2 (admin2@contoso.onmicrosoft.com)",
         "Sruly T (sruly@fabrikam.com)",
         "Migration team (group)",
-        "p2f-automation (service principal)",
+        "pv2fab-automation (service principal)",
     ]
 
 

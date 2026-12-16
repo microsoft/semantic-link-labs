@@ -414,7 +414,9 @@ class PolicyMixin:
             self._status("Adopt a profile first.", "error")
             return
         text = policy_rules.export(compiled, name=data.get("name"))
-        self._send_csv(text, f"p2f-policy-{_slug(compiled.label)}.yaml", kind="policy")
+        self._send_csv(
+            text, f"pv2fab-policy-{_slug(compiled.label)}.yaml", kind="policy"
+        )
         self._status(
             "Policy exported. It holds the rules, mappings and structure only: no "
             "migration data and no secrets."

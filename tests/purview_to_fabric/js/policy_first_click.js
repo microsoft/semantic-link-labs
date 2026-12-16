@@ -27,8 +27,8 @@ const live = require("./live.js");
     assert(t.$('[data-testid="policy-impact"]'));
     assert(t.$$('[data-testid="policy-rule-reach"]').every((e) => /counting/.test(e.textContent)));
     assert(!t.$('[data-testid="plan-loading"]'), "Policy is not gated by the full plan");
-    assert(!t.$('.slls-p2f-pane.active .slls-p2f-empty'));
-    assert(!t.$('.slls-p2f-pane.active').textContent.includes("Loading the saved plan"));
+    assert(!t.$('.slls-pv2fab-pane.active .slls-pv2fab-empty'));
+    assert(!t.$('.slls-pv2fab-pane.active').textContent.includes("Loading the saved plan"));
 
     for (const [step, text] of [
       ["plan", "Preparing your open decisions"],
@@ -38,7 +38,7 @@ const live = require("./live.js");
       ["history", "Applied changes"],
     ]) {
       t.$(`[data-step="${step}"]`).click();
-      const pane = t.$('.slls-p2f-pane.active');
+      const pane = t.$('.slls-pv2fab-pane.active');
       assert(!pane.textContent.includes("Loading the saved plan"), step);
       assert(pane.textContent.includes(text), step);
       if (["plan", "run"].includes(step)) {

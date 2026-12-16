@@ -81,13 +81,13 @@ def test_every_collapse_uses_the_shared_chevron():
         "\\u25be",
     ):
         assert glyph not in js, glyph
-    assert ".slls-p2f summary { display:block; list-style:none;" in css
-    assert ".slls-p2f summary::-webkit-details-marker { display:none; }" in css
-    assert '.slls-p2f summary::marker { content:""; }' in css
+    assert ".slls-pv2fab summary { display:block; list-style:none;" in css
+    assert ".slls-pv2fab summary::-webkit-details-marker { display:none; }" in css
+    assert '.slls-pv2fab summary::marker { content:""; }' in css
     assert "details[open] > summary::before { transform:rotate(90deg); }" in css
     assert "width:16px; height:16px;" in css and "background-color:currentColor;" in css
     assert (
-        ".slls-p2f-caret { border:0; background:none; cursor:pointer; color:var(--ui-text); width:24px; height:24px;"
+        ".slls-pv2fab-caret { border:0; background:none; cursor:pointer; color:var(--ui-text); width:24px; height:24px;"
         in css
     )
     # Nothing opts back into the native marker.

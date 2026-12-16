@@ -1,9 +1,9 @@
 """Live suite wiring: opt-in gate, one test per test-kit case, and a per-area summary.
 
-    set P2F_LIVE=1
-    pytest -s tests/purview_to_fabric/live --p2f-manifest <kit>/.state/<config>/manifest.json
+    set PV2FAB_LIVE=1
+    pytest -s tests/purview_to_fabric/live --pv2fab-manifest <kit>/.state/<config>/manifest.json
 
-Without ``P2F_LIVE=1`` every live test is skipped, so CI collects and skips them.
+Without ``PV2FAB_LIVE=1`` every live test is skipped, so CI collects and skips them.
 """
 
 import json
@@ -17,17 +17,17 @@ _RESULTS = []
 
 def pytest_addoption(parser):
     parser.addoption(
-        "--p2f-manifest",
+        "--pv2fab-manifest",
         default=None,
         help="Test-kit manifest for the live Purview to Fabric suite.",
     )
     parser.addoption(
-        "--p2f-area",
+        "--pv2fab-area",
         default=None,
         help="Only run live cases of these areas, comma-separated (e.g. standard,revert).",
     )
     parser.addoption(
-        "--p2f-skip-passed",
+        "--pv2fab-skip-passed",
         default=None,
         help="Comma-separated progress.jsonl files; cases that passed there are not rerun.",
     )
@@ -35,18 +35,18 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     config.addinivalue_line(
-        "markers", "live: runs against a real Fabric and Purview tenant (P2F_LIVE=1)"
+        "markers", "live: runs against a real Fabric and Purview tenant (PV2FAB_LIVE=1)"
     )
 
 
 def _enabled():
-    return os.environ.get("P2F_LIVE") == "1"
+    return os.environ.get("PV2FAB_LIVE") == "1"
 
 
 def _live_config(config):
     from tests.purview_to_fabric.live.harness import LiveConfig
 
-    return LiveConfig.load(config.getoption("--p2f-manifest", None))
+    return LiveConfig.load(config.getoption("--pv2fab-manifest", None))
 
 
 def pytest_generate_tests(metafunc):
@@ -56,15 +56,15 @@ def pytest_generate_tests(metafunc):
         metafunc.parametrize("live_case", [None], ids=["live-disabled"])
         return
     live = _live_config(metafunc.config)
-    area = metafunc.config.getoption("--p2f-area", None) or os.environ.get(
-        "P2F_LIVE_AREA"
+    area = metafunc.config.getoption("--pv2fab-area", None) or os.environ.get(
+        "PV2FAB_LIVE_AREA"
     )
     cases = [
         c
         for c in live.cases()
         if area is None or c["area"] in {a.strip() for a in area.split(",")}
     ]
-    passed = _passed(metafunc.config.getoption("--p2f-skip-passed", None))
+    passed = _passed(metafunc.config.getoption("--pv2fab-skip-passed", None))
     # A state chain runs as a whole: its later cases undo what earlier ones left in place.
     rerun_states = {
         c["spec"].get("state")
@@ -111,7 +111,7 @@ def _passed(files):
 def live_config(request):
     if not _enabled():
         pytest.skip(
-            "Live suite: set P2F_LIVE=1 and --p2f-manifest (or P2F_LIVE_MANIFEST)."
+            "Live suite: set PV2FAB_LIVE=1 and --pv2fab-manifest (or PV2FAB_LIVE_MANIFEST)."
         )
     return _live_config(request.config)
 
@@ -135,8 +135,8 @@ def live_results():
 def pytest_sessionfinish(session, exitstatus):
     if not _RESULTS:
         return
-    folder = os.environ.get("P2F_LIVE_REPORT") or os.path.join(
-        os.getcwd(), "p2f-live-report"
+    folder = os.environ.get("PV2FAB_LIVE_REPORT") or os.path.join(
+        os.getcwd(), "pv2fab-live-report"
     )
     os.makedirs(folder, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")

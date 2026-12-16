@@ -40,7 +40,7 @@ const live = require("./live.js");
   out(/Waiting on Ren to run/.test(text('[data-testid="run-waiting"]')), "Run shows it waits on Ren");
   out(!$('[data-testid="run-need-writer"]'), "handed off, they are no longer asked for as needing someone with write: " + text('[data-testid="run-need-writer"]').trim().slice(0, 100));
   await click($('[data-run-tab="run"]'));
-  const perm = text('[data-testid="run-panel"], #p2f-rpanel');
+  const perm = text('[data-testid="run-panel"], #pv2fab-rpanel');
   out(!/need someone with write/.test(perm) && /9 handed to Ren/.test(perm), "Before you run names who has them: " + (perm.match(/Permissions[^]{0,90}/) || [""])[0]);
   await click($('[data-run-tab="approve"]'));
   await click($('[data-step="requests"]'));

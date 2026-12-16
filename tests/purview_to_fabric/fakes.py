@@ -350,12 +350,12 @@ class FakeFabric(FabricAdapter):
 
     @classmethod
     def realistic(cls, **kwargs):
-        """A tenant shaped like the P2F demo tenant (names read from it), plus
+        """A tenant shaped like the PV2Fab demo tenant (names read from it), plus
         a few messy lookalikes (environment suffixes, abbreviations)."""
         import uuid
 
         def uid(name):
-            return str(uuid.uuid5(uuid.NAMESPACE_DNS, "p2f-fake/" + name))
+            return str(uuid.uuid5(uuid.NAMESPACE_DNS, "pv2fab-fake/" + name))
 
         domains = [
             ("Manufacturing", None),
@@ -366,7 +366,7 @@ class FakeFabric(FabricAdapter):
             ("Commercial", None),
             ("Sales & Demand", "Commercial"),
             ("Finance", None),
-            ("P2F Lab Domain", None),
+            ("PV2Fab Lab Domain", None),
         ]
         # (workspace, domain, lakehouses)
         spaces = [
@@ -378,13 +378,13 @@ class FakeFabric(FabricAdapter):
             ("Commercial", "Sales & Demand", ["SalesLakehouse", "MarketingLakehouse"]),
             ("Finance - Prod", "Finance", ["FinanceCurated"]),
             ("Finance - Dev", "Finance", ["FinanceStaging"]),
-            ("P2F Lab - Sales", "P2F Lab Domain", ["LH_Sales"]),
-            ("P2F Lab - Ops", "P2F Lab Domain", ["LH_Ops"]),
-            ("P2F Lab - Finance", "P2F Lab Domain", []),
-            ("P2F Lab - Databricks", "P2F Lab Domain", ["lab_dbx_landing"]),
+            ("PV2Fab Lab - Sales", "PV2Fab Lab Domain", ["LH_Sales"]),
+            ("PV2Fab Lab - Ops", "PV2Fab Lab Domain", ["LH_Ops"]),
+            ("PV2Fab Lab - Finance", "PV2Fab Lab Domain", []),
+            ("PV2Fab Lab - Databricks", "PV2Fab Lab Domain", ["lab_dbx_landing"]),
             ("SQL Sandbox", None, []),
-            ("P2F Lab - Landing", "P2F Lab Domain", ["LH_Landing"]),
-            ("P2F Lab - Purview Assets", None, ["p2f_lab_lakehouse"]),
+            ("PV2Fab Lab - Landing", "PV2Fab Lab Domain", ["LH_Landing"]),
+            ("PV2Fab Lab - Purview Assets", None, ["pv2fab_lab_lakehouse"]),
             ("My workspace", None, []),
         ]
         f = cls(workspaces=[{"id": uid(n), "name": n} for n, _, _ in spaces], **kwargs)
@@ -418,68 +418,72 @@ class FakeFabric(FabricAdapter):
         f.realistic_catalog = True
         live = [
             (
-                "P2F Lab adls",
+                "PV2Fab Lab adls",
                 "AzureDataLakeStorage",
                 "https://p2flabadlsb72492.dfs.core.windows.net/lake",
             ),
             (
-                "P2F Lab blob",
+                "PV2Fab Lab blob",
                 "AzureBlobs",
                 "https://p2flabblobb72492.blob.core.windows.net/",
             ),
             (
-                "P2F Lab cosmos",
+                "PV2Fab Lab cosmos",
                 "CosmosDB",
-                '{"host":"https://p2f-lab-cosmos-b72492.documents.azure.com:443/"}',
+                '{"host":"https://pv2fab-lab-cosmos-b72492.documents.azure.com:443/"}',
             ),
             (
-                "P2F Lab mysql",
+                "PV2Fab Lab mysql",
                 "MySql",
-                "p2f-lab-mysql-b72492.mysql.database.azure.com;p2f_webapp",
+                "pv2fab-lab-mysql-b72492.mysql.database.azure.com;pv2fab_webapp",
             ),
             (
-                "P2F Lab postgres",
+                "PV2Fab Lab postgres",
                 "PostgreSQL",
-                "p2f-pg-609604.postgres.database.azure.com;p2f_logistics",
+                "pv2fab-pg-609604.postgres.database.azure.com;pv2fab_logistics",
             ),
-            ("P2F Lab sqldb", "SQL", "p2f-sql-609604.database.windows.net;p2f_sales"),
             (
-                "P2F Lab sqlmi",
+                "PV2Fab Lab sqldb",
                 "SQL",
-                "p2f-sqlmi-609604.public.764c36361078.database.windows.net,3342;p2f_hr",
+                "pv2fab-sql-609604.database.windows.net;pv2fab_sales",
             ),
             (
-                "p2f-lab-dbx-workspace",
+                "PV2Fab Lab sqlmi",
+                "SQL",
+                "pv2fab-sqlmi-609604.public.764c36361078.database.windows.net,3342;pv2fab_hr",
+            ),
+            (
+                "pv2fab-lab-dbx-workspace",
                 "AzureDatabricksWorkspace",
                 "https://adb-7405607064181584.4.azuredatabricks.net",
             ),
             (
-                "p2f-lab-dbx-adls-uc-managed",
+                "pv2fab-lab-dbx-adls-uc-managed",
                 "AzureDataLakeStorage",
                 "https://p2flabdbxf06a67.dfs.core.windows.net/uc-managed",
             ),
             (
-                "p2f-lab-dbx-adls-uc-external",
+                "pv2fab-lab-dbx-adls-uc-external",
                 "AzureDataLakeStorage",
                 "https://p2flabdbxf06a67.dfs.core.windows.net/uc-external",
             ),
             (
-                "p2f-lab-dbx-adls-hive-external",
+                "pv2fab-lab-dbx-adls-hive-external",
                 "AzureDataLakeStorage",
                 "https://p2flabdbxf06a67.dfs.core.windows.net/hive-external",
             ),
             (
-                "P2F Demo adls",
+                "PV2Fab Demo adls",
                 "AzureDataLakeStorage",
                 "https://p2flabadlsb72492.dfs.core.windows.net/lake",
             ),
             (
-                "P2F Demo adls 2",
+                "PV2Fab Demo adls 2",
                 "AzureDataLakeStorage",
                 "https://p2flabadlsb72492.dfs.core.windows.net/lake",
             ),
-            ("p2f-lab-vm-sqlserver-SalesOLTP", "SQL", "10.62.1.10;SalesOLTP"),
-            ("p2f-lab-vm-oracle-FREEPDB1", "Oracle", "10.62.1.11:1521/FREEPDB1"),
+            ("pv2fab-lab-vm-sqlserver-SalesOLTP", "SQL", "10.62.1.10;SalesOLTP"),
+            ("pv2fab-lab-vm-oracle-FREEPDB1", "Oracle", "10.62.1.11:1521/FREEPDB1"),
             # Not in the live tenant: gives the preview a High (endpoint) and a Medium (name) match.
             (
                 "Gen2 landing (demo)",

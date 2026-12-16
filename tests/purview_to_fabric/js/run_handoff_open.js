@@ -14,7 +14,7 @@ const live = require("./live.js");
   out(/5 still need a decision \(connection, manual setup\)/.test(text('[data-testid="run-left"]')) && /4 wait for those/.test(text('[data-testid="run-left"]')), "and says what is left: " + text('[data-testid="run-left"]'));
   await click($('[data-testid="run-ask"]'));
   const form = () => $('[data-ask-scrim] [data-testid="hand-form"]');
-  out(/5 still need a decision/.test(text('[data-testid="hand-form"] .p2f-handdec')) && !!$('[data-testid="hand-decide-me"][aria-checked="true"]') && !$('[data-testid="hand-decide-them"][aria-checked="true"]'), "the hand off asks who decides first (I do, by default): " + text('[data-testid="hand-form"] .p2f-handdec'));
+  out(/5 still need a decision/.test(text('[data-testid="hand-form"] .pv2fab-handdec')) && !!$('[data-testid="hand-decide-me"][aria-checked="true"]') && !$('[data-testid="hand-decide-them"][aria-checked="true"]'), "the hand off asks who decides first (I do, by default): " + text('[data-testid="hand-form"] .pv2fab-handdec'));
   const guid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   out(/Sales/.test(text('[data-ask-scrim]')) && !guid.test(text('[data-ask-scrim]')), "the dialog names the workspace, never its ID: " + text('[data-testid="hand-ws"]').slice(0, 80));
   await type(form().querySelector('[data-ask-field="person"]'), "Ren (ren@contoso.com)");

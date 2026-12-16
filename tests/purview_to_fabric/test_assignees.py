@@ -32,7 +32,7 @@ VIEWER = {
 ROBOT = {
     "object_id": "oid-robot",
     "type": "ServicePrincipal",
-    "name": "p2f-automation",
+    "name": "pv2fab-automation",
     "upn": None,
     "role": "Contributor",
 }

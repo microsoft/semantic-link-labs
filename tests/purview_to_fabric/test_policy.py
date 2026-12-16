@@ -684,7 +684,8 @@ def test_evaluation_budget_10k():
 
 @pytest.mark.scale
 @pytest.mark.skipif(
-    os.environ.get("P2F_SCALE") != "1", reason="opt-in: set P2F_SCALE=1"
+    os.environ.get("PV2FAB_SCALE", os.environ.get("P2F_SCALE")) != "1",
+    reason="opt-in: set PV2FAB_SCALE=1",
 )
 def test_evaluation_budget_100k():
     """NFR-10, AC-92.13: 100,000 operations in at most 3 s on a reference core (scaled
@@ -2131,7 +2132,7 @@ def test_policy_decisions_are_the_same_from_the_local_copy_and_a_live_read(
         plan = again.saved_plan()
         store._maintain_when_idle()
         for thread in threading.enumerate():
-            if thread.name == "p2f-cache":
+            if thread.name == "pv2fab-cache":
                 thread.join()
         decided = sorted(r["decision_id"] for r in again.state.policy_overlay.values())
         outcomes = {

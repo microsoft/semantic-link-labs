@@ -417,14 +417,14 @@ def test_assigning_reuses_the_current_plan():
     assert calls == [] and session.last_plan_mode == "incremental"
 
 
-# The real 131k-object state (optional): P2F_REAL_STATE=<folder of a JSON state store>.
+# The real 131k-object state (optional): PV2FAB_REAL_STATE=<folder of a JSON state store>.
 @pytest.mark.skipif(
-    not os.environ.get("P2F_REAL_STATE"), reason="set P2F_REAL_STATE to run"
+    not os.environ.get("PV2FAB_REAL_STATE"), reason="set PV2FAB_REAL_STATE to run"
 )
 def test_incremental_equals_full_on_a_real_estate(tmp_path):
     from sempy_labs.migration._purview_to_fabric._state import JsonFileStateStore
 
-    source = os.environ["P2F_REAL_STATE"]
+    source = os.environ["PV2FAB_REAL_STATE"]
     for name in os.listdir(source):
         shutil.copy(os.path.join(source, name), tmp_path)
     migration_id = next(

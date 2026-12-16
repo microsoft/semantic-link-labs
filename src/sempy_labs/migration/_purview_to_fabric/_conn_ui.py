@@ -27,7 +27,7 @@ from sempy_labs.migration._purview_to_fabric._connection_create import (
     kind_of,
 )
 
-SECRET_MESSAGE = "p2f_secret"
+SECRET_MESSAGE = "pv2fab_secret"
 RECEIPT_ASPECT = "connection_receipt"
 _GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 

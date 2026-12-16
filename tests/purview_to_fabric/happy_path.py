@@ -22,7 +22,7 @@ PRODUCT_C360 = "dddddddd-1111-0000-0000-000000000001"
 
 
 def uid(name: str) -> str:
-    return str(uuid.uuid5(uuid.NAMESPACE_DNS, "p2f-happy/" + name))
+    return str(uuid.uuid5(uuid.NAMESPACE_DNS, "pv2fab-happy/" + name))
 
 
 def _entity(guid, type_name, name, qn, collection, description=None, **extra):

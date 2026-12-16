@@ -1,4 +1,4 @@
-# Purview to Fabric migration: guide for AI agents
+# PV2Fab: Purview to Fabric migration guide for AI agents
 
 This guide is for an AI agent, such as Fabric Copilot in a notebook or a coding agent like GitHub Copilot, Claude Code or Codex, working on a Purview to Fabric migration. It is also for the person who instructs the agent. The tool is the `sempy_labs.migration.purview_to_fabric()` widget. Agents use its Python API, `sempy_labs.migration.purview_to_fabric_session()`, which opens the same migration (the same state in the same lakehouse) that the widget shows.
 
@@ -364,7 +364,7 @@ Spark: `spark.sql("SELECT * FROM purview_migration_v_operations WHERE migration_
 - `criteria`: at least one of these, all of which must match exactly:
   - `kind`, `status`, `disposition`: as in `query("operations")`; `workspace`: the operation's `scope` column.
   - `source`: the Purview source of the operation's asset (the `source` column of `query("assets")`).
-  - `account`: the account or server in the asset's qualified name, for example `p2fsadls` for `https://p2fsadls.dfs.core.windows.net/...`.
+  - `account`: the account or server in the asset's qualified name, for example `contosoadls` for `https://contosoadls.dfs.core.windows.net/...`.
   - `reason`: the operation's first blocker up to its first quote, with digits replaced by `N` (prefer the other criteria).
   - `query`: text searched (case-insensitively) in titles, source and destination labels, qualified names and operation IDs.
 - `action`: `{"intent": "choice"|"input"|"include"|"review"|"wave"|"priority"|"value", "aspect", "value"}`, checked per operation like the intent it names. Operations that don't accept it are skipped.
@@ -397,7 +397,7 @@ One example per intent (the IDs come from `query`/`explain`):
 {"intent": "review", "op_id": "<op_id>", "value": {"status": "excluded", "reason": "Sandbox data; not migrated."}}
 {"intent": "review", "op_id": "<op_id>", "value": {"status": "acknowledged", "reason": "Gap accepted by the data owner."}}
 {"intent": "review", "op_id": "<op_id>", "value": null}
-{"intent": "rule", "value": {"name": "Account p2fsadls uses connection X", "criteria": {"kind": "create_shortcut", "account": "p2fsadls"}, "action": {"intent": "input", "aspect": "connection", "value": "<connection id>"}}}
+{"intent": "rule", "value": {"name": "Account contosoadls uses connection X", "criteria": {"kind": "create_shortcut", "account": "contosoadls"}, "action": {"intent": "input", "aspect": "connection", "value": "<connection id>"}}}
 {"intent": "rule", "value": {"name": "Ready sales work in Wave 1", "criteria": {"status": "ready", "workspace": "<workspace_id>"}, "action": {"intent": "wave", "value": "Wave 1"}}}
 {"intent": "policy_rule", "value": {"id": "defer-sandbox", "title": "Defer sandbox collections", "outcome": "defer", "when": {"type": ["shortcut", "mirror"], "collection_path": {"glob": "*sandbox*"}}}, "rationale": "1,204 operations; nobody owns these collections."}
 ```

@@ -10,7 +10,7 @@ Case contract (every key optional unless stated):
     in run order (evolution rounds, handoffs). Default: a fresh state per case.
 ``mutate_round``
     Run the kit's mutation command for this round first (``facts.mutate_command``,
-    default ``python -m p2f_testkit.mutate {round}``).
+    default ``python -m pv2fab_testkit.mutate {round}``).
 ``inventory``
     Force (``true``) or skip (``false``) an inventory. By default a case inventories
     only when it needs a current read: its persona's first case in a state, a
@@ -91,8 +91,8 @@ class LiveRun:
         self.initial: Optional[Dict[str, Any]] = None
         self.caches: Dict[str, Any] = {}
         self.locks = harness.LockSet()
-        # A frozen inventory to start from (P2F_LIVE_BASELINE), shared by parallel lanes.
-        seeded = os.environ.get("P2F_LIVE_BASELINE")
+        # A frozen inventory to start from (PV2FAB_LIVE_BASELINE), shared by parallel lanes.
+        seeded = os.environ.get("PV2FAB_LIVE_BASELINE")
         if seeded:
             self.baselines[0] = seeded
 
@@ -221,7 +221,7 @@ def in_scope(op: Dict[str, Any], scope: "harness.WriteScope") -> bool:
 def mutate(config: "harness.LiveConfig", round_name: Any) -> None:
     template = (
         config.facts.get("mutate_command")
-        or f"{shlex.quote(sys.executable)} -m p2f_testkit.mutate {{round}}"
+        or f"{shlex.quote(sys.executable)} -m pv2fab_testkit.mutate {{round}}"
     )
     command = template.format(round=round_name, manifest=config.path or "")
     completed = subprocess.run(

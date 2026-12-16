@@ -18,7 +18,7 @@ const live = require("./live.js");
   out(!!card().querySelector('[data-testid="mapping-row"]') && /In Purview/.test(card().textContent) && /In Fabric/.test(card().textContent), "the card shows what becomes what");
   out(card().querySelectorAll(".ui-crumb .c").length === 3 && /lh_sales/.test(card().querySelector(".ui-crumb").textContent), "and where: Domain › Workspace › Lakehouse");
   out(!!card().querySelector('[data-testid="wl-items"]') && !!card().querySelector('[data-testid="wl-travel"]'), "with its items and the curation that travels with them");
-  out(!!card().querySelector("details.p2f-qwhy2:not([open])"), "the explanation is collapsed");
+  out(!!card().querySelector("details.pv2fab-qwhy2:not([open])"), "the explanation is collapsed");
   // A database's connection is recommended by its server, in the database's terms.
   await click($$("[data-wl-pick]").find((b) => b.dataset.object === "SalesDB" || /SalesDB/.test(b.title || "")));
   out(/the SQL server of this database/.test(card().textContent) && !/storage account/.test(card().textContent), "a database's connection names its SQL server: " + (/Its endpoint is[^.]*\./.exec(card().textContent) || [""])[0]);
@@ -79,7 +79,7 @@ const live = require("./live.js");
   await click($('[data-testid="plan-moved-all"]'));
   out($$('[data-testid="object-row"]').length > 0 && /Glossary: Customer/.test(text(".gl-olist")), "Purview objects list with their curation");
   await click($('[data-testid="object-row"] [data-detail]'));
-  out(!!$('[data-testid="detail-curation"]') && /Becomes/.test(text(".slls-p2f-detail")), "the drawer shows the object, what it becomes and its curation");
+  out(!!$('[data-testid="detail-curation"]') && /Becomes/.test(text(".slls-pv2fab-detail")), "the drawer shows the object, what it becomes and its curation");
   await click($('[data-x-lens="concept"]'));
   out(/Customer/.test(text(".gl-objmain")) && /A person or company/.test(text(".gl-objmain")) && /Kept for later/.test(text(".gl-objmain")), "governance concepts show their configuration");
   console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");

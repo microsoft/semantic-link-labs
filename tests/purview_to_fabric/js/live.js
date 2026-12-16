@@ -3,7 +3,7 @@
 const path = require("path"), cp = require("child_process"), readline = require("readline");
 const { JSDOM } = require(process.env.JSDOM_HOME ? path.join(process.env.JSDOM_HOME, "node_modules", "jsdom") : "jsdom");
 module.exports = async function live() {
-  const py = cp.spawn(process.env.P2F_PYTHON || "python", ["-m", "tests.purview_to_fabric.js.live_bridge"], { stdio: ["pipe", "pipe", "inherit"] });
+  const py = cp.spawn(process.env.PV2FAB_PYTHON || "python", ["-m", "tests.purview_to_fabric.js.live_bridge"], { stdio: ["pipe", "pipe", "inherit"] });
   const rl = readline.createInterface({ input: py.stdout });
   const waiting = [];
   rl.on("line", (l) => { if (l.startsWith("@@")) { const m = JSON.parse(l.slice(2)); (waiting.shift() || (() => {}))(m); } });

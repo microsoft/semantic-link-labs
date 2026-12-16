@@ -6,7 +6,7 @@ const report = console.error;
   const t = await live();
   const { $, click, settle } = t;
   t.W.HTMLElement.prototype.scrollIntoView = () => {};
-  const picker = aspect => $(`.p2f-insp [data-insp-pick="${aspect}"]`);
+  const picker = aspect => $(`.pv2fab-insp [data-insp-pick="${aspect}"]`);
   const label = aspect => picker(aspect).querySelector(".slls-ss-btn").textContent.trim();
   const choose = async (aspect, name, selected) => {
     await click(picker(aspect).querySelector(".slls-ss-btn"));
@@ -18,10 +18,10 @@ const report = console.error;
     await settle();
   };
   const assertOverride = () => {
-    assert.match($(".p2f-insp [data-testid='decision-source']").textContent, /^You/);
+    assert.match($(".pv2fab-insp [data-testid='decision-source']").textContent, /^You/);
     assert.equal(t.traits.detail.operation.decision_source, "you");
     assert.equal(t.traits.detail.operation.overrides_rule, "accept-high-destinations");
-    assert.match($(".p2f-insp [data-testid='overrides-rule']").textContent, /overrides rule/);
+    assert.match($(".pv2fab-insp [data-testid='overrides-rule']").textContent, /overrides rule/);
   };
   try {
     await click($('[data-step="plan"]'));

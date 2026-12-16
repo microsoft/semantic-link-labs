@@ -136,7 +136,7 @@ def test_create_tests_chooses_and_never_keeps_the_secret(caplog, capsys):
     ctl.on_custom_message(
         widget,
         {
-            "type": "p2f_secret",
+            "type": "pv2fab_secret",
             "token": "t1",
             "values": {"servicePrincipalSecret": SECRET},
         },
@@ -185,7 +185,7 @@ def test_a_failure_echoing_the_request_is_scrubbed():
     ctl.on_custom_message(
         widget,
         {
-            "type": "p2f_secret",
+            "type": "pv2fab_secret",
             "token": "t2",
             "values": {"servicePrincipalSecret": SECRET},
         },

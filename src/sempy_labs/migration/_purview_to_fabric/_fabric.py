@@ -141,10 +141,10 @@ def _notebook_fabric_token() -> Optional[str]:
 
 def _tag(exc: BaseException, audience: str, token: Optional[Callable[[], Any]]):
     # The innermost call names the audience (a Graph request inside a Fabric call).
-    if getattr(exc, "p2f_audience", None) is None:
+    if getattr(exc, "pv2fab_audience", None) is None:
         try:
-            exc.p2f_audience = audience  # type: ignore[attr-defined]
-            exc.p2f_token = token  # type: ignore[attr-defined]
+            exc.pv2fab_audience = audience  # type: ignore[attr-defined]
+            exc.pv2fab_token = token  # type: ignore[attr-defined]
         except Exception:
             pass
 
@@ -211,7 +211,7 @@ def retry_on_expired_token(
     answered before anything is changed, so repeating a write is safe. Each refusal is
     recorded (audience, HTTP status, code, the next token's lifetime, and whether the
     credential handed out the same token again); the last refusal is raised with that
-    diagnosis in ``p2f_auth_diagnosis``. A retry inside another retry (a Graph request
+    diagnosis in ``pv2fab_auth_diagnosis``. A retry inside another retry (a Graph request
     inside a Fabric call) only names its audience and leaves retrying to the outer one.
     """
 
@@ -234,10 +234,10 @@ def retry_on_expired_token(
                     raise
                 text = f"{type(exc).__name__}: {exc}"
                 code = _AUTH_CODE.search(text)
-                facts = _token_facts(getattr(exc, "p2f_token", token))
+                facts = _token_facts(getattr(exc, "pv2fab_token", token))
                 last = attempt > len(AUTH_RETRY_DELAYS)
                 event = {
-                    "audience": getattr(exc, "p2f_audience", None) or audience,
+                    "audience": getattr(exc, "pv2fab_audience", None) or audience,
                     "status": http_status_of(exc),
                     "code": code.group(0) if code else type(exc).__name__,
                     "attempt": attempt,
@@ -253,7 +253,7 @@ def retry_on_expired_token(
                 _record_auth_event(event)
                 if last:
                     try:
-                        exc.p2f_auth_diagnosis = "; then ".join(  # type: ignore[attr-defined]
+                        exc.pv2fab_auth_diagnosis = "; then ".join(  # type: ignore[attr-defined]
                             dict.fromkeys(describe_auth_event(e) for e in refusals)
                         )
                     except Exception:
@@ -293,8 +293,8 @@ def classify_fabric_error(exc: BaseException, write: bool) -> FabricOperationErr
     if isinstance(exc, FabricOperationError):
         return exc
     if is_auth_failure(exc):
-        diagnosis = getattr(exc, "p2f_auth_diagnosis", None)
-        audience = getattr(exc, "p2f_audience", None) or FABRIC_AUDIENCE
+        diagnosis = getattr(exc, "pv2fab_auth_diagnosis", None)
+        audience = getattr(exc, "pv2fab_audience", None) or FABRIC_AUDIENCE
         text = AUTH_FAILURE_TEXT
         if audience != FABRIC_AUDIENCE:
             text = text.replace(

@@ -195,7 +195,7 @@ def test_a_refused_sign_in_names_the_service_the_status_and_the_stale_token():
     assert len(calls) == 4
     with pytest.raises(requests.HTTPError) as raw:
         retry_on_expired_token(call, sleep=lambda s: None, token=lambda: stale)
-    diagnosis = raw.value.p2f_auth_diagnosis
+    diagnosis = raw.value.pv2fab_auth_diagnosis
     assert "Fabric REST API, HTTP 401, TokenExpired" in diagnosis
     assert "the next token had already expired" in diagnosis
     assert "the credential handed out the same token again" in diagnosis

@@ -208,9 +208,9 @@ def test_realistic_fabric_lists_connections_mirroring_the_tenant():
 
     names = {c["name"] for c in FakeFabric.realistic().list_connections()}
     assert {
-        "P2F Lab adls",
-        "P2F Demo adls",
-        "P2F Demo adls 2",
+        "PV2Fab Lab adls",
+        "PV2Fab Demo adls",
+        "PV2Fab Demo adls 2",
         "Gen2 landing (demo)",
     } <= names
     assert len(names) >= 15

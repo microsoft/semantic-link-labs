@@ -1,7 +1,7 @@
 """Live end-to-end harness for the Purview to Fabric migration tool (not run in CI).
 
-The live suite runs only with ``P2F_LIVE=1`` and a test-kit manifest
-(``P2F_LIVE_MANIFEST=<path>`` or ``pytest --p2f-manifest <path>``). The manifest is
+The live suite runs only with ``PV2FAB_LIVE=1`` and a test-kit manifest
+(``PV2FAB_LIVE_MANIFEST=<path>`` or ``pytest --pv2fab-manifest <path>``). The manifest is
 written by the tenant-agnostic test kit (``p2f-test-kit``): ``resources`` (what the
 kit created), ``facts`` (tenant settings the suite needs) and ``expected[area][case]``
 (the outcomes the tool must produce). See ``docs`` in this module's README section of
@@ -61,7 +61,7 @@ class LiveConfig:
         self._credentials: Dict[str, Any] = {}
         self._state_roles: Dict[str, Optional[str]] = {}
         factory = self.facts.get("credential_factory") or os.environ.get(
-            "P2F_LIVE_CREDENTIALS"
+            "PV2FAB_LIVE_CREDENTIALS"
         )
         if factory:
             module, _, name = factory.partition(":")
@@ -76,10 +76,10 @@ class LiveConfig:
 
     @classmethod
     def load(cls, path: Optional[str] = None) -> "LiveConfig":
-        path = path or os.environ.get("P2F_LIVE_MANIFEST")
+        path = path or os.environ.get("PV2FAB_LIVE_MANIFEST")
         if not path or not os.path.exists(path):
             raise FileNotFoundError(
-                "Set P2F_LIVE_MANIFEST (or --p2f-manifest) to the test-kit manifest."
+                "Set PV2FAB_LIVE_MANIFEST (or --pv2fab-manifest) to the test-kit manifest."
             )
         with open(path, encoding="utf-8") as handle:
             return cls(json.load(handle), path)
@@ -342,7 +342,7 @@ def make_session(
 
 
 def new_state_dir() -> str:
-    return tempfile.mkdtemp(prefix="p2f-live-")
+    return tempfile.mkdtemp(prefix="pv2fab-live-")
 
 
 # -- write guard -------------------------------------------------------------------------------
@@ -538,7 +538,7 @@ class LockSet:
     def __init__(self, folder: Optional[str] = None):
         self.folder = (
             folder
-            or os.environ.get("P2F_LIVE_LOCKS")
+            or os.environ.get("PV2FAB_LIVE_LOCKS")
             or os.path.join(tempfile.gettempdir(), "p2f-live-locks")
         )
         os.makedirs(self.folder, exist_ok=True)

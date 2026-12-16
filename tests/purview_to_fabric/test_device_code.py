@@ -395,10 +395,10 @@ def _opening(store, actor="adi@contoso.com", monkeypatch=None):
 
 KEY_VAULT_FORM = {
     "auth_mode": "key_vault",
-    "key_vault_uri": "https://p2f-vault.vault.azure.net/",
-    "key_vault_tenant_id": "p2f-tenant",
-    "key_vault_client_id": "p2f-client",
-    "key_vault_client_secret": "p2f-secret",
+    "key_vault_uri": "https://pv2fab-vault.vault.azure.net/",
+    "key_vault_tenant_id": "pv2fab-tenant",
+    "key_vault_client_id": "pv2fab-client",
+    "key_vault_client_secret": "pv2fab-secret",
 }
 OPEN = {"purview_account": fakes.ACCOUNT, "lakehouse_id": "lh", "auth_mode": "default"}
 
@@ -498,7 +498,7 @@ def test_a_remembered_key_vault_sign_in_is_used_on_opening_with_secret_names_onl
     again, widget, seen = _opening(store, monkeypatch=monkeypatch)
     again.handle({"action": "connect", "form": OPEN, "auto": True})
     assert seen["forms"][-1]["auth_mode"] == "key_vault"
-    assert widget.form["key_vault_client_secret"] == "p2f-secret"
+    assert widget.form["key_vault_client_secret"] == "pv2fab-secret"
     assert widget.connection["source_access"]["available"]
     assert not widget.connection.get("purview_sign_in_needed")
     assert widget.status["kind"] == "success"

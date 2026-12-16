@@ -22,15 +22,15 @@ const live = require("./live.js");
     "Structure is ten plain sentence rules, not the old template form");
   out($$(".pol-edit > summary").length === 10 && $(".pol-edit-pop"),
     "underlined values open small labelled editors");
-  out(!!$('[data-testid="structure-tree"].p2f-ptree') &&
+  out(!!$('[data-testid="structure-tree"].pv2fab-ptree') &&
     /Sales/.test(text('[data-testid="tpl-preview"]')) &&
     /lh_sales/.test(text('[data-testid="tpl-preview"]')),
     "Where it lands reuses Plan's tree and shows the destination hierarchy");
-  out($('[data-structure-rule="governance_workspace"] .p2f-ochip').dataset.tone === "deferred" &&
-    $('[data-structure-rule="left_out_statuses"] .p2f-ochip').dataset.tone === "excluded" &&
-    $$('[data-testid="structure-tree"] .p2f-ochip').every((chip) => chip.dataset.tone === "deferred"),
+  out($('[data-structure-rule="governance_workspace"] .pv2fab-ochip').dataset.tone === "deferred" &&
+    $('[data-structure-rule="left_out_statuses"] .pv2fab-ochip').dataset.tone === "excluded" &&
+    $$('[data-testid="structure-tree"] .pv2fab-ochip').every((chip) => chip.dataset.tone === "deferred"),
     "Later and Skip use the shared outcome chips in rules and the destination preview");
-  out($('[data-testid="structure-tree"]').firstElementChild.classList.contains("p2f-ptree-h"),
+  out($('[data-testid="structure-tree"]').firstElementChild.classList.contains("pv2fab-ptree-h"),
     "Where it lands heads the destination preview before its counts");
   out(/ws-gov-sales/.test(text('[data-testid="tpl-preview"]')) &&
     /nothing written/.test(text('[data-testid="tpl-preview"]')),

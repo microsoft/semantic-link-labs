@@ -3126,9 +3126,9 @@ __R__ .ui-tour-foot .n { margin-right: auto; color: var(--ui-text-tertiary); fon
 __R__ .ui-tour-foot button { border: 1px solid var(--ui-border-strong); background: var(--ui-bg); color: var(--ui-text); padding: 6px 12px; border-radius: var(--ui-r-sm); cursor: pointer; }
 __R__ .ui-tour-foot button.go { background: var(--ui-accent); border-color: var(--ui-accent); color: var(--ui-on-accent); font-weight: 600; }
 __R__ .ui-tour-hit { background-color: var(--ui-accent-soft) !important; box-shadow: inset 0 0 0 1px var(--ui-accent-soft); border-radius: var(--ui-r-sm); }
-__R__[data-density="compact"] .slls-p2f-table td, __R__[data-density="compact"] .slls-p2f-table th { padding-top: 3px; padding-bottom: 3px; }
+__R__[data-density="compact"] .slls-pv2fab-table td, __R__[data-density="compact"] .slls-pv2fab-table th { padding-top: 3px; padding-bottom: 3px; }
 __R__[data-density="compact"] .ui-dense-pad { padding-top: 4px; padding-bottom: 4px; }
-__R__[data-density="compact"] .slls-p2f-card { padding: 12px; margin-bottom: 12px; }
+__R__[data-density="compact"] .slls-pv2fab-card { padding: 12px; margin-bottom: 12px; }
 @media (prefers-reduced-motion: reduce) {
   __R__ *, __R__ *::before, __R__ *::after, .ui-toasts * { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important;
     scroll-behavior: auto !important; }

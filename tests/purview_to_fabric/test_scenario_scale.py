@@ -8,7 +8,7 @@ page), 10,001 is one more and 46,999 one less. The definition scopes sit on thei
 own page boundaries, and a small-page matrix covers each paginator's edges.
 
 Timings are printed (run with ``-s``) and recorded with ``record_property``. A
-250k estate and a 50k plan are opt-in: mark ``scale`` and ``P2F_SCALE=1``.
+250k estate and a 50k plan are opt-in: mark ``scale`` and ``PV2FAB_SCALE=1``.
 """
 
 import math
@@ -47,7 +47,8 @@ MAX_PEAK_BYTES_PER_OBJECT = 64 * 1024
 MIN_SECONDS = 0.05  # floor for the smallest run, so timer noise cannot fail a bound
 
 opt_in = pytest.mark.skipif(
-    os.environ.get("P2F_SCALE") != "1", reason="opt-in load test: set P2F_SCALE=1"
+    os.environ.get("PV2FAB_SCALE", os.environ.get("P2F_SCALE")) != "1",
+    reason="opt-in load test: set PV2FAB_SCALE=1",
 )
 
 

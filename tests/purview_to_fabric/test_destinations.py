@@ -61,7 +61,7 @@ def test_a_view_only_workspace_that_matches_by_name_is_recommended_with_a_note()
     # The person decides where data lands; someone with write runs it.
     ws = [
         {"id": "v", "name": "Contoso Finance", "domainId": "d-fin", "role": "Viewer"},
-        {"id": "w", "name": "P2F Demo", "domainId": None, "role": "Contributor"},
+        {"id": "w", "name": "PV2Fab Demo", "domainId": None, "role": "Contributor"},
     ]
     rec = d.recommend(["Contoso Finance"], DOMAINS, ws)["workspace"]
     assert rec["id"] == "v" and rec["view_only"]

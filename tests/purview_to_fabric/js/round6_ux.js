@@ -34,7 +34,7 @@ const live = require("./live.js");
   const approve = $('[data-testid="approve-selected"]');
   press(approve);
   const working = $('[data-testid="approve-selected"]');
-  out(working && working.hasAttribute("data-working") && working.getAttribute("aria-busy") === "true" && !!working.querySelector(".slls-p2f-spin"), "the clicked button shows a spinner and aria-busy");
+  out(working && working.hasAttribute("data-working") && working.getAttribute("aria-busy") === "true" && !!working.querySelector(".slls-pv2fab-spin"), "the clicked button shows a spinner and aria-busy");
   out(/working/.test(working ? working.textContent : "") && $("[data-status]").getAttribute("role") === "status" && /sent to the notebook/.test(text("[data-status]")), "screen readers hear it: " + text("[data-status]").slice(0, 70));
   await t.settle();
   out(!$("[data-working]"), "the indicator goes when the notebook is done");

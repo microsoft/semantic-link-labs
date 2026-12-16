@@ -8,7 +8,7 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   const press = (b) => b.dispatchEvent(new W.MouseEvent("click", { bubbles: true }));
-  const tile = (name) => { const el = $$(".p2f-rfig").find((x) => x.textContent.includes(name)); return el ? Number((el.querySelector("b") || {}).textContent.replace(/\D/g, "")) : NaN; };
+  const tile = (name) => { const el = $$(".pv2fab-rfig").find((x) => x.textContent.includes(name)); return el ? Number((el.querySelector("b") || {}).textContent.replace(/\D/g, "")) : NaN; };
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
   await click($('[data-step="connect"]'));
 

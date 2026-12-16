@@ -515,7 +515,7 @@ def test_the_agent_api_lists_explore_nodes_with_handed_off_counts():
 
 
 def test_the_receiver_sees_the_sender_by_name_before_any_lookup(monkeypatch):
-    """Demo: Ren's request read '7 changes from p2f-demo-presenter@...'. The sender's
+    """Demo: Ren's request read '7 changes from pv2fab-demo-presenter@...'. The sender's
     own session recorded the name its notebook token carries; the receiver's first
     view uses it, without asking Microsoft Graph."""
 
@@ -543,7 +543,7 @@ def test_a_notebook_token_without_upn_still_records_the_person_name():
     user = identity_from_claims(
         {"name": "Adi Rao", "unique_name": "adi@contoso.com", "oid": "1"}
     )
-    app = identity_from_claims({"app_displayname": "p2f-sp", "appid": "abc"})
+    app = identity_from_claims({"app_displayname": "pv2fab-sp", "appid": "abc"})
     assert user["display_name"] == "Adi Rao" and app["display_name"] is None
 
 
