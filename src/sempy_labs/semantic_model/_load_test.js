@@ -50,7 +50,7 @@ function render({ model, el }) {
                 <div class="lt-columns">
                     <div class="lt-card">
                         <div class="lt-row"><strong>${icons.code}Workload</strong>
-                            <button class="lt-link" data-btn="preview">Preview queries</button>
+                            <button class="lt-link lt-run-all" data-btn="run_all"></button>
                         </div>
                         <div class="lt-segments" role="group" aria-label="Query source">
                             <button data-mode="dax">Write DAX</button>
@@ -79,7 +79,7 @@ function render({ model, el }) {
                             <p>${pathHint}</p>
                         </div>
                         <p data-source="auto" hidden>Use the only JSON or JSONL file in notebook Resources, excluding the selected users file. Preview to verify the match.</p>
-                        <div class="lt-preview" hidden></div>
+                        <div class="lt-run-results" role="status" hidden></div>
                     </div>
                     <div class="lt-card lt-profile">
                         <div class="lt-row"><strong>${icons.sliders}Load profile</strong>
@@ -204,6 +204,12 @@ function render({ model, el }) {
     sllsSetupFullscreen(root, full, "load-fullscreen", icons.fullscreen, icons.fullscreen_exit);
 
     let source = "dax", upload = {}, pending = false, timer, restore = null, stopping = false;
+    // Queries run once outside a load test: the latest run's status, polled while active.
+    // `ranQueries` holds the DAX each editor ran, so edited queries drop their stale status.
+    let queryRun = null, queryTimer, ranQueries = new Map();
+    const RUN_ALL_TITLE = "Run each query in the workload once, one at a time, as the first identity, "
+        + "to check that it succeeds and see its row count and duration";
+    const QUERY_STATUS = { queued: "Queued", running: "Running…", succeeded: "Succeeded", failed: "Failed", cancelled: "Cancelled" };
     // Captured queries for the chosen model, collected on request.
     const monitoring = sllsCreateWorkspaceMonitoring({
         onLoad: loadMonitoring,
@@ -334,8 +340,11 @@ function render({ model, el }) {
             workspaceName: pickers.workspace.label, datasetName: pickers.dataset.label,
         };
         picking(false);
-        // Queries captured for another model don't apply.
-        if (chosen.dataset !== previous) monitoring.reset();
+        // Queries captured for or run against another model don't apply.
+        if (chosen.dataset !== previous) {
+            monitoring.reset();
+            if (!queryRun?.active) queryRun = null;
+        }
         refresh();
     }
     change.onclick = () => picking(true);
@@ -388,6 +397,7 @@ function render({ model, el }) {
     function paint(editor) {
         editor.overlay.innerHTML = colorize(editor.value, editor.spans) + "\n";
         editor.closest(".lt-query").querySelector('[data-action="format"]').disabled = !editor.value.trim();
+        showRun(editor);
         grow(editor);
     }
     let editorKey = 0, highlightSeq = 0, highlightTimer;
@@ -419,7 +429,8 @@ function render({ model, el }) {
     function addQuery(text) {
         const row = document.createElement("div");
         row.className = "lt-query";
-        row.innerHTML = `<div class="lt-query-head"><b></b>
+        row.innerHTML = `<div class="lt-query-head"><b></b><span class="lt-query-status" role="status"></span>
+                <button type="button" class="lt-icon-btn lt-run" data-action="run"></button>
                 <button type="button" class="lt-icon-btn lt-daxformat" data-action="format"
                     title="Format the DAX query using DAX Formatter by SQLBI" aria-label="Format DAX with DAX Formatter">${icons.daxformatter}</button>
                 <button type="button" class="lt-icon-btn" data-action="remove" title="Remove query" aria-label="Remove query">${icons.trash}</button>
@@ -432,6 +443,11 @@ function render({ model, el }) {
             format.classList.add("lt-loading");
             send("format", { queries: [editor.value], index: editors().indexOf(editor) });
         };
+        row.querySelector('[data-action="run"]').onclick = () => {
+            if (queryBusy(editor)) return send("query_cancel", { key: runKey(editor) });
+            if (!editor.value.trim()) return notice("Enter DAX to run.");
+            runQueries([editor]);
+        };
         editor.overlay = row.querySelector("pre");
         editor.dataset.key = String(++editorKey);
         editor.value = text;
@@ -441,6 +457,7 @@ function render({ model, el }) {
         };
         editor.onscroll = () => { editor.overlay.scrollTop = editor.scrollTop; };
         row.querySelector('[data-action="remove"]').onclick = () => {
+            if (queryBusy(editor)) send("query_cancel", { key: runKey(editor) });
             row.remove();
             refresh();
         };
@@ -448,6 +465,104 @@ function render({ model, el }) {
         paint(editor);
         if (text) highlight(editor);
         return editor;
+    }
+    function runKey(editor) {
+        return `e${editor.dataset.key}`;
+    }
+    function runItem(key) {
+        return queryRun?.items.find(item => item.key === key);
+    }
+    function queryBusy(editor) {
+        const item = queryRun?.active && runItem(runKey(editor));
+        return !!item && (item.status === "queued" || item.status === "running");
+    }
+    function elapsed(ms) {
+        return ms < 1000 ? `${Math.round(ms).toLocaleString()} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
+    }
+    function outcome(item) {
+        const parts = [QUERY_STATUS[item.status] || item.status];
+        if (item.status === "succeeded") parts.push(`${item.rows.toLocaleString()} ${item.rows === 1 ? "row" : "rows"}`);
+        if (item.durationMs != null) parts.push(elapsed(item.durationMs));
+        return parts.join(" · ");
+    }
+    // Runs the given DAX editors, or the whole workload of the current source.
+    function runQueries(targets) {
+        if (!chosen) {
+            picking(true);
+            return notice("Select a workspace and semantic model.");
+        }
+        const data = config();
+        if (targets) {
+            data.items = targets.filter(e => e.value.trim()).map(e => ({
+                key: runKey(e), label: e.closest(".lt-query").querySelector("b").textContent, query: e.value,
+            }));
+            if (!data.items.length) return notice("Enter DAX to run.");
+        } else if (source === "upload" && !data.content) return notice("Choose a query file to upload.");
+        else if (source === "monitoring" && !data.monitoring.length) return notice("Select at least one query from workspace monitoring.");
+        ranQueries = new Map((data.items || []).map(item => [item.key, item.query]));
+        send("query_run", data);
+    }
+    function showRun(editor) {
+        const row = editor.closest(".lt-query"), btn = row.querySelector('[data-action="run"]');
+        const busy = queryBusy(editor), item = runItem(runKey(editor));
+        btn.innerHTML = busy ? icons.stop : icons.play;
+        btn.title = busy ? "Cancel this query" : "Run this query once";
+        btn.setAttribute("aria-label", btn.title);
+        btn.classList.toggle("lt-cancel", busy);
+        // One run at a time: other queries wait until it finishes or is cancelled.
+        btn.disabled = !busy && (!!queryRun?.active || !editor.value.trim());
+        const status = row.querySelector(".lt-query-status");
+        const current = item && (busy || ranQueries.get(item.key) === editor.value);
+        status.className = `lt-query-status lt-st-${current ? item.status : "none"}`;
+        status.textContent = current ? outcome(item) : "";
+        status.title = current && item.error ? item.error : "";
+    }
+    function renderRun() {
+        editors().forEach(showRun);
+        const running = !!queryRun?.active, all = button("run_all");
+        all.innerHTML = running ? `${icons.stop}<span>Cancel</span>` : `${icons.play}<span>Run all</span>`;
+        all.title = running ? "Cancel the running and queued queries" : RUN_ALL_TITLE;
+        all.setAttribute("aria-label", all.title);
+        all.classList.toggle("lt-cancel", running);
+        const panel = $(".lt-run-results"), items = queryRun?.items || [];
+        panel.hidden = !items.length;
+        panel.replaceChildren();
+        if (!items.length) return;
+        const counts = {};
+        for (const item of items) counts[item.status] = (counts[item.status] || 0) + 1;
+        const head = document.createElement("div");
+        head.className = "lt-run-head";
+        const title = document.createElement("strong");
+        title.textContent = running ? "Running queries…" : "Query results";
+        const tally = document.createElement("span");
+        tally.textContent = ["succeeded", "failed", "cancelled", "running", "queued"]
+            .filter(key => counts[key]).map(key => `${counts[key]} ${QUERY_STATUS[key].replace("…", "").toLowerCase()}`).join(" · ");
+        head.append(title, tally);
+        const list = document.createElement("ul");
+        for (const item of items) {
+            const entry = document.createElement("li");
+            entry.className = `lt-st-${item.status}`;
+            const label = document.createElement("b");
+            label.textContent = item.label;
+            const state = document.createElement("span");
+            state.textContent = outcome(item);
+            entry.append(label, state);
+            if (item.error) {
+                const error = document.createElement("p");
+                error.textContent = item.error;
+                entry.appendChild(error);
+            }
+            list.appendChild(entry);
+        }
+        panel.append(head, list);
+    }
+    function receiveRun(r) {
+        clearTimeout(queryTimer);
+        if (r.error) return notice(r.error);
+        if (r.warning) notice(r.warning);
+        queryRun = r.queryRun;
+        renderRun();
+        if (queryRun.active) queryTimer = setTimeout(() => send("query_poll"), 400);
     }
     addQuery('EVALUATE ROW("ping", 1)');
 
@@ -563,7 +678,6 @@ function render({ model, el }) {
         refresh();
     };
     function refresh() {
-        $(".lt-preview").hidden = true;
         $(".lt-probe").replaceChildren();
         subtitle();
         button("pick").disabled = !pickers.dataset.value;
@@ -580,6 +694,7 @@ function render({ model, el }) {
             row.querySelector('[data-action="remove"]').hidden = rows.length === 1;
             grow(row.querySelector("textarea"));
         });
+        renderRun();
         const identity = field("identity");
         const count = identities().length;
         $(".lt-identity").textContent = identity.value === "inline" ? `${count} ${count === 1 ? "identity" : "identities"}`
@@ -695,7 +810,7 @@ function render({ model, el }) {
     }
     function request(action) {
         const data = config();
-        if (action !== "preview" && !chosen) {
+        if (!chosen) {
             picking(true);
             return notice("Select a workspace and semantic model.");
         }
@@ -710,18 +825,22 @@ function render({ model, el }) {
         }
         if (action !== "probe" && source === "upload" && !data.content) return notice("Choose a query file to upload.");
         if (action !== "probe" && source === "monitoring" && !data.monitoring.length) return notice("Select at least one query from workspace monitoring.");
-        if (action !== "preview" && data.identity === "inline" && !identities().length) return notice("Enter at least one identity, or run as the notebook user.");
-        if (action !== "preview" && data.identity === "file" && !data.users_content && !data.users_file) return notice("Upload a users file or enter its path.");
+        if (data.identity === "inline" && !identities().length) return notice("Enter at least one identity, or run as the notebook user.");
+        if (data.identity === "file" && !data.users_content && !data.users_file) return notice("Upload a users file or enter its path.");
         if (action === "start" && data.user_ramp_time_sec > data.duration_seconds) return notice("Ramp-up cannot be longer than the test.");
         if (action === "start" && source === "dax" && data.queries.some(q => !q.trim())) return notice("Enter DAX in each query or remove blank queries.");
-        if (action !== "preview" && !form.checkValidity()) {
+        if (!form.checkValidity()) {
             form.querySelector("input:invalid")?.closest("details")?.setAttribute("open", "");
             form.reportValidity();
             return;
         }
         send(action, data);
     }
-    for (const action of ["preview", "probe", "start"]) button(action).onclick = () => request(action);
+    for (const action of ["probe", "start"]) button(action).onclick = () => request(action);
+    button("run_all").onclick = () => {
+        if (queryRun?.active) return send("query_cancel");
+        runQueries(source === "dax" ? editors() : null);
+    };
     button("edit").onclick = () => {
         $(".lt-monitor").hidden = true;
         form.hidden = false;
@@ -735,13 +854,21 @@ function render({ model, el }) {
         if (!pending) send("stop");
     };
     function send(action, data = {}) {
+        // Query runs are polled in the background and leave the form usable.
+        if (action.startsWith("query_")) {
+            if (action === "query_run") notice();
+            model.set("pending_action", { action, data });
+            model.set("run", model.get("run") + 1);
+            model.save_changes();
+            return;
+        }
         pending = true;
         if (action !== "poll" && action !== "download") notice();
         $("fieldset").disabled = true;
         button("reload").classList.toggle("sl-spinning", action === "list");
         $(".lt-busy").textContent = ({
             start: "Preparing the workload and checking the first identity…",
-            probe: "Checking identity…", preview: "Reading queries…", list: "Loading models…", format: "Formatting DAX…",
+            probe: "Checking identity…", list: "Loading models…", format: "Formatting DAX…",
             lakehouses: "Loading lakehouses…", lakehouse_info: "Loading schemas…", roles: "Loading roles…", stop: "Stopping…", download: "Downloading…",
             monitoring: "Reading workspace monitoring…"
         })[action] || "";
@@ -905,6 +1032,7 @@ function render({ model, el }) {
     }
     function receive() {
         const r = model.get("reply");
+        if (r.action?.startsWith("query_")) return receiveRun(r);
         pending = false;
         $("fieldset").disabled = r.running;
         $(".lt-busy").textContent = "";
@@ -942,16 +1070,6 @@ function render({ model, el }) {
         } else if (r.action === "lakehouse_info") {
             showSchemas(r);
             refresh();
-        } else if (r.action === "preview") {
-            const preview = $(".lt-preview");
-            preview.hidden = false;
-            preview.replaceChildren();
-            block(preview, `${r.count} queries · ${r.visuals} visual bindings · ${r.source}`, r.sample, true, r.tokens);
-            if (r.warning) {
-                const warning = document.createElement("p");
-                warning.textContent = r.warning;
-                preview.appendChild(warning);
-            }
         } else if (r.action === "format") {
             const targets = r.index == null ? editors() : [editors()[r.index]];
             targets.forEach((editor, i) => {
@@ -1000,9 +1118,10 @@ function render({ model, el }) {
         change.disabled = true;
         $(".lt-monitor").hidden = false;
         send("poll");
-    }
+    } else if (model.get("reply")?.queryRun?.active) send("query_poll");
     return () => {
         clearTimeout(timer);
+        clearTimeout(queryTimer);
         model.off("change:reply", receive);
         model.off("change:highlights", receiveHighlights);
         model.off("change:dark_mode", applyTheme);

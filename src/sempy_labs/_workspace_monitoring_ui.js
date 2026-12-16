@@ -4,6 +4,7 @@ function sllsCreateWorkspaceMonitoring(options = {}) {
     const ICON = {
         search: `__SLLS_ICON_SEARCH__`, activity: `__SLLS_ICON_ACTIVITY__`,
         info: `__SLLS_ICON_INFO__`, link: `__SLLS_ICON_EXTERNAL_LINK__`,
+        ok: `__SLLS_ICON_CHECK_CIRCLE__`, failed: `__SLLS_ICON_ERROR_CIRCLE__`,
     };
     const DOCS = "https://learn.microsoft.com/fabric/fundamentals/enable-workspace-monitoring";
     const RANGES = [["15m", "Last 15 minutes"], ["1h", "Last hour"], ["4h", "Last 4 hours"], ["12h", "Last 12 hours"],
@@ -22,7 +23,7 @@ function sllsCreateWorkspaceMonitoring(options = {}) {
         </div>
         <div class="slls-wm-tools" hidden>
             <label class="slls-wm-search">${ICON.search}<input type="search" data-wm="search"
-                placeholder="Search queries, users or reports" aria-label="Search monitoring queries"></label>
+                placeholder="Search queries, users, reports or status" aria-label="Search monitoring queries"></label>
             <span class="slls-wm-count" role="status"></span>
             <span class="slls-wm-actions"></span>
         </div>
@@ -75,7 +76,9 @@ function sllsCreateWorkspaceMonitoring(options = {}) {
     function columns() {
         const grouped = result?.grouped;
         return [
-            { key: "query", label: "Query", width: 380 },
+            { key: "query", label: "Query", width: 360 },
+            { key: "failures", label: "Status", status: true, width: 112,
+                title: grouped ? "Whether any run of the query failed" : "Whether the query succeeded" },
             ...(grouped ? [{ key: "executions", label: "Runs", num: true, width: 64, title: "Runs in the selected range" }] : []),
             { key: "durationMs", label: grouped ? "Max (ms)" : "Duration (ms)", num: true, width: grouped ? 86 : 108 },
             ...(grouped ? [{ key: "avgMs", label: "Avg (ms)", num: true, width: 86 }] : []),
@@ -86,6 +89,15 @@ function sllsCreateWorkspaceMonitoring(options = {}) {
         ];
     }
     const value = (row, key) => key === "report" ? row.report || row.reportId : row[key];
+    function status(row) {
+        const failed = row.failures || 0;
+        if (!failed) return { failed: false, label: "Succeeded", title: "" };
+        if (!result.grouped) return { failed: true, label: "Failed", title: "" };
+        return {
+            failed: true, label: `${failed.toLocaleString()} failed`,
+            title: row.executions ? `${failed.toLocaleString()} of ${Math.round(row.executions).toLocaleString()} runs failed` : "",
+        };
+    }
     function display(row, column) {
         const v = value(row, column.key);
         if (v == null || v === "") return "";
@@ -101,14 +113,15 @@ function sllsCreateWorkspaceMonitoring(options = {}) {
         const term = part("search").value.trim().toLowerCase();
         let indexes = rows.map((_, i) => i);
         if (term) indexes = indexes.filter(i => ["query", "user", "report", "reportId"]
-            .some(key => String(rows[i][key] || "").toLowerCase().includes(term)));
+            .some(key => String(rows[i][key] || "").toLowerCase().includes(term))
+            || status(rows[i]).label.toLowerCase().includes(term));
         if (sort) {
             const column = columns().find(c => c.key === sort.key);
             if (!column) return indexes;
             const key = i => {
                 const v = value(rows[i], sort.key);
                 if (column.time) return Date.parse(v) || -Infinity;
-                return column.num ? (v ?? -Infinity) : String(v || "").toLowerCase();
+                return column.num || column.status ? (v ?? -Infinity) : String(v || "").toLowerCase();
             };
             indexes.sort((a, b) => {
                 const x = key(a), y = key(b);
@@ -197,7 +210,7 @@ function sllsCreateWorkspaceMonitoring(options = {}) {
                 th.dataset.columnWidth = String(column.width);
                 if (column.title) th.title = column.title;
                 if (column.num) th.className = "slls-wm-num";
-                const first = column.num || column.time ? -1 : 1;
+                const first = column.num || column.time || column.status ? -1 : 1;
                 th.setAttribute("aria-sort", sort?.key !== column.key ? "none" : sort.dir > 0 ? "ascending" : "descending");
                 th.onclick = e => {
                     if (e.target.closest(".slls-column-resizer")) return;
@@ -224,6 +237,15 @@ function sllsCreateWorkspaceMonitoring(options = {}) {
                         pre.className = "slls-wm-query";
                         pre.innerHTML = colorize(row.query, row.tokens);
                         td.appendChild(pre);
+                        continue;
+                    }
+                    if (column.status) {
+                        const info = status(row), pill = document.createElement("span");
+                        pill.className = `slls-wm-status ${info.failed ? "slls-wm-failed" : "slls-wm-ok"}`;
+                        pill.innerHTML = info.failed ? ICON.failed : ICON.ok;
+                        pill.append(info.label);
+                        if (info.title) pill.title = info.title;
+                        td.appendChild(pill);
                         continue;
                     }
                     td.textContent = display(row, column);

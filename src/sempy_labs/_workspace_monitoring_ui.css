@@ -159,6 +159,25 @@
 .slls-wm .slls-wm-tk-comment { color: var(--ui-syntax-comment); font-style: italic; }
 .slls-wm .slls-wm-tk-operator { color: var(--ui-syntax-operator); }
 .slls-wm .slls-wm-tk-punctuation { color: var(--ui-syntax-punctuation); }
+.slls-wm .slls-wm-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px 2px 6px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.slls-wm .slls-wm-status svg { width: 13px; height: 13px; flex: none; }
+.slls-wm .slls-wm-ok { color: var(--ui-text-secondary); }
+.slls-wm .slls-wm-ok svg { color: var(--ui-chart-2); }
+.slls-wm .slls-wm-failed {
+    color: var(--ui-danger-text);
+    background: var(--ui-danger-bg);
+    border-color: var(--ui-danger-border);
+}
 .slls-wm .slls-wm-empty {
     display: grid;
     justify-items: center;

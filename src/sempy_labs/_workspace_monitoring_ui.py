@@ -37,7 +37,7 @@ MONITORING_RANGES = ("15m", "1h", "4h", "12h", "1d", "3d", "7d", "30d")
 MAX_MONITORING_ROWS = 200
 # Only the start of each query is colored; the rest is shown as plain text.
 _COLOR_CHARS = 1500
-_ICONS = ("search", "activity", "info", "external_link")
+_ICONS = ("search", "activity", "info", "external_link", "check_circle", "error_circle")
 
 
 def monitoring_queries_kql(
@@ -56,7 +56,8 @@ def monitoring_queries_kql(
         The maximum number of rows, slowest first.
     grouped : bool, default=True
         If True, repeated runs of the same query are folded into one row with
-        their run count, average duration and the details of the slowest run.
+        their run count, failed-run count, average duration and the details
+        of the slowest run.
 
     Returns
     -------
@@ -82,18 +83,20 @@ def monitoring_queries_kql(
         "\n| extend ctx = parse_json(dynamic_to_json(ApplicationContext))\n"
         "| extend ReportId = tostring(ctx.Sources[0].ReportId), "
         "VisualId = tostring(ctx.Sources[0].VisualId)\n"
+        # QueryEnd's Status is "Succeeded" or "Failed"; error codes are negative.
+        '| extend Failed = Status =~ "Failed" or coalesce(StatusCode, 0) < 0\n'
     )
     if grouped:
         kql += (
-            "| summarize Executions = count(), AvgDurationMs = avg(DurationMs), "
-            "Timestamp = max(Timestamp), "
+            "| summarize Executions = count(), Failures = countif(Failed), "
+            "AvgDurationMs = avg(DurationMs), Timestamp = max(Timestamp), "
             "arg_max(DurationMs, CpuTimeMs, ExecutingUser, ReportId, VisualId) "
             "by Query\n"
         )
     else:
         kql += (
             "| project Timestamp, DurationMs, CpuTimeMs, ExecutingUser, "
-            "ReportId, VisualId, Query\n"
+            "ReportId, VisualId, Query, Failures = toint(Failed)\n"
         )
     return kql + f"| top {int(top)} by DurationMs desc"
 
@@ -139,7 +142,8 @@ def read_monitoring_queries(
         ``{"enabled", "grouped", "range", "rows"}`` for the frontend picker.
         ``enabled`` is False when workspace monitoring is not turned on for
         the workspace. Each row holds the query text and its syntax spans,
-        timestamp, duration, CPU time, user, report and visual.
+        timestamp, duration, CPU time, user, report, visual and ``failures``
+        (failed runs; 0 or 1 when not grouped).
     """
     from sempy_labs._kusto import query_workspace_monitoring
     from sempy_labs.semantic_model._dax_perf import (
@@ -187,6 +191,8 @@ def read_monitoring_queries(
                 "avgMs": _number(record.get("AvgDurationMs")),
                 "cpuMs": _number(record.get("CpuTimeMs")),
                 "executions": _number(record.get("Executions")),
+                # Failed runs: a count when grouped, otherwise 0 or 1.
+                "failures": int(_number(record.get("Failures")) or 0),
                 "user": _text(record.get("ExecutingUser")),
                 "reportId": report_id,
                 "report": reports.get(report_id.lower(), ""),

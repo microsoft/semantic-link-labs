@@ -762,3 +762,102 @@ def test_widget_reads_workspace_monitoring_for_the_model(widget, monkeypatch):
     )
     assert calls == [("ws", "Sales", "3d", 20, False)]
     assert reply["dataset"] == "ds" and reply["monitoring"]["enabled"]
+
+
+class QuerySession:
+    """ADOMD stand-in whose Cancel only affects the running command."""
+
+    def __init__(self):
+        self.stop, self.running, self.closed = (
+            threading.Event(),
+            threading.Event(),
+            False,
+        )
+
+    def execute(self, query, activity_id, skip_results):
+        if query == "slow":
+            self.running.set()
+            if self.stop.wait(5):
+                self.stop.clear()
+                raise RuntimeError("The operation was cancelled.")
+        if query == "bad":
+            raise RuntimeError("Syntax error at token 'X'")
+        return 2
+
+    def cancel(self):
+        self.stop.set()
+
+    def close(self):
+        self.closed = True
+
+
+def _wait(predicate, timeout=5):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def test_query_run_reports_each_query_and_cancels_running_and_queued():
+    session = QuerySession()
+    items = [
+        {"key": k, "label": k.title(), "query": q}
+        for k, q in (
+            ("ok", "EVALUATE {1}"),
+            ("bad", "bad"),
+            ("slow", "slow"),
+            ("later", "EVALUATE {2}"),
+        )
+    ]
+    run = lt._QueryRun(config(), items, connect=lambda _: session)
+    assert session.running.wait(5)
+    run.cancel("later")
+    run.cancel("slow")
+    _wait(lambda: not run.active)
+    status = {item["key"]: item for item in run.status()["items"]}
+    assert status["ok"]["status"] == "succeeded" and status["ok"]["rows"] == 2
+    assert (
+        status["bad"]["status"] == "failed" and "Syntax error" in status["bad"]["error"]
+    )
+    assert status["slow"]["status"] == "cancelled" and "error" not in status["slow"]
+    assert status["later"]["status"] == "cancelled"
+    assert session.closed and not run.status()["active"]
+
+
+def test_query_run_fails_every_query_when_it_cannot_connect():
+    calls = []
+
+    def connect(connection_string):
+        calls.append(connection_string)
+        raise RuntimeError("Access denied")
+
+    items = [
+        {"key": str(i), "label": str(i), "query": "EVALUATE {1}"} for i in range(3)
+    ]
+    run = lt._QueryRun(config(), items, connect=connect)
+    _wait(lambda: not run.active)
+    assert len(calls) == 1 and "a@contoso.com" in calls[0]
+    assert {(i["status"], i["error"]) for i in run.status()["items"]} == {
+        ("failed", "Access denied")
+    }
+
+
+def test_widget_runs_queries_in_the_background(widget, setup, monkeypatch):
+    session = QuerySession()
+    monkeypatch.setattr(
+        lt, "_QueryRun", partial(lt._QueryRun, connect=lambda _: session)
+    )
+    send = widget
+    reply = send(
+        "query_run",
+        {**setup, "items": [{"key": "e1", "label": "Query 1", "query": "slow"}]},
+    )
+    assert reply["queryRun"]["active"] and reply["queryRun"]["items"][0]["key"] == "e1"
+    assert session.running.wait(5)
+    assert "Wait for the running queries" in send("start", setup)["error"]
+    assert send("query_cancel", {"key": "e1"})["queryRun"]["items"][0]["key"] == "e1"
+    _wait(lambda: not send("query_poll")["queryRun"]["active"])
+    assert send("query_poll")["queryRun"]["items"][0]["status"] == "cancelled"
+    # Without editor items the workload's own queries run.
+    reply = send("query_run", setup)
+    assert [item["key"] for item in reply["queryRun"]["items"]] == ["q1", "q2"]

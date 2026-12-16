@@ -9,7 +9,9 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+from time import perf_counter
 from typing import Any, Optional
+import uuid
 from uuid import UUID
 
 from sempy._utils._log import log
@@ -22,10 +24,16 @@ from sempy_labs._helper_functions import (
 )
 from sempy_labs.semantic_model import _load_test_workload as workload
 from sempy_labs.semantic_model._load_test_engine import (
+    APPLICATION,
+    AdomdSession,
     LoadTest,
     LoadTestConfig,
     RunResult,
+    _message,
+    build_connection_string,
     probe_identity,
+    redact,
+    token_factory,
 )
 
 # The engine is a port of FabricDaxLoadTest; credited in the widget footer.
@@ -40,6 +48,7 @@ _LOAD_OPTIONS = (
 )
 # Graceful drain before in-flight commands are cancelled.
 _STOP_GRACE_SECONDS = 30
+_MAX_QUERY_ERROR = 2000
 
 
 def _read_onelake(path: str) -> str:
@@ -346,6 +355,130 @@ class _Run:
         return report
 
 
+class _QueryRun:
+    """
+    Runs DAX queries once, one at a time, on a worker thread. The kernel stays
+    free, so widget polls read the progress and cancellations reach the
+    running command.
+    """
+
+    def __init__(self, cfg: LoadTestConfig, items: list[dict], connect: Any = None):
+        self.items = [
+            {"key": str(item["key"]), "label": str(item["label"]), "status": "queued"}
+            for item in items
+        ]
+        self._queries = [str(item["query"]) for item in items]
+        self._lock = threading.Lock()
+        self._cancelled: set = set()
+        self._running: Optional[str] = None
+        self._session: Any = None
+        if connect is None:
+            # The token provider must be read on the notebook thread.
+            refresh = token_factory()
+
+            def connect(connection_string: str) -> AdomdSession:
+                return AdomdSession(connection_string, refresh)
+
+        self._connect = connect
+        self._connection_string = build_connection_string(
+            cfg.endpoint, cfg.target_dataset, cfg.users[0], f"{APPLICATION}/query"
+        )
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    @property
+    def active(self) -> bool:
+        return self._thread.is_alive()
+
+    def _skipped(self, key: str) -> bool:
+        return "*" in self._cancelled or key in self._cancelled
+
+    def _run(self) -> None:
+        try:
+            for item, query in zip(self.items, self._queries):
+                with self._lock:
+                    if self._skipped(item["key"]):
+                        item["status"] = "cancelled"
+                        continue
+                    item["status"], self._running = "running", item["key"]
+                started = perf_counter()
+                try:
+                    if self._session is None:
+                        self._session = self._connect(self._connection_string)
+                    update = {
+                        "status": "succeeded",
+                        "rows": self._session.execute(query, uuid.uuid4(), False),
+                    }
+                except Exception as exc:
+                    update = (
+                        {"status": "cancelled"}
+                        if self._skipped(item["key"])
+                        else {
+                            "status": "failed",
+                            "error": redact(_message(exc))[:_MAX_QUERY_ERROR],
+                        }
+                    )
+                with self._lock:
+                    item.update(
+                        update, durationMs=round((perf_counter() - started) * 1000, 1)
+                    )
+                    self._running = None
+                if self._session is None:
+                    # Without a connection the remaining queries can't run.
+                    with self._lock:
+                        for rest in self.items:
+                            if rest["status"] == "queued":
+                                rest.update(update)
+                    break
+        finally:
+            if self._session is not None:
+                self._session.close()
+
+    def cancel(self, key: Optional[str] = None) -> None:
+        """Cancels one query (or all of them when ``key`` is None)."""
+        with self._lock:
+            self._cancelled.add(key or "*")
+            for item in self.items:
+                if item["status"] == "queued" and key in (None, item["key"]):
+                    item["status"] = "cancelled"
+            running = self._running
+        if running is not None and key in (None, running) and self._session:
+            self._session.cancel()
+
+    def status(self) -> dict:
+        with self._lock:
+            return {"active": self.active, "items": [dict(i) for i in self.items]}
+
+
+def _query_config(data: dict) -> LoadTestConfig:
+    """The target and identity for running queries outside a load test."""
+    if data["replica"] not in ("", "readonly"):
+        raise ValueError("Invalid replica.")
+    workspace, ws_id = resolve_workspace_name_and_id(data["workspace"])
+    dataset, _ = resolve_dataset_name_and_id(data["dataset"], ws_id)
+    return LoadTestConfig(
+        load_test_name="",
+        target_workspace=workspace,
+        target_dataset=dataset,
+        target_replica=data["replica"],
+        users=_users(data)[:1],
+    )
+
+
+def _query_items(data: dict) -> list[dict]:
+    """The queries to run: the given editor queries or the workload's queries."""
+    if data.get("items"):
+        items = [item for item in data["items"] if str(item["query"]).strip()]
+        if not items:
+            raise ValueError("Enter DAX to run.")
+        return items
+    queries, _, _ = _scenario(data)
+    return [
+        {"key": f"q{i}", "label": f"Query {i}", "query": query}
+        for i, query in enumerate(queries, 1)
+    ]
+
+
 def _config(data: dict) -> LoadTestConfig:
     options = _settings(data)
     workspace, ws_id = resolve_workspace_name_and_id(data["workspace"])
@@ -538,7 +671,8 @@ def load_test(
     with ``sempy_labs.service_principal_authentication``); nothing else needs
     to be installed. Choose a model, enter DAX, select queries captured by
     workspace monitoring, or import a Performance Analyzer JSON or trace
-    JSONL file, and review the load before starting.
+    JSONL file, run each query once to check it (and cancel it if needed),
+    and review the load before starting.
     Effective identities, roles and CustomData, read-only replicas, engine
     tracing and Delta run history are supported. Keep the output open until
     the run finishes. Results stay on the driver unless a log folder or
@@ -580,6 +714,7 @@ def load_test(
     )
     js, css = _assets()
     active: Optional[_Run] = None
+    queries: Optional[_QueryRun] = None
 
     class _LoadTest(anywidget.AnyWidget):
         _esm = js
@@ -596,6 +731,8 @@ def load_test(
         def close(self) -> None:
             if active is not None:
                 active.close()
+            if queries is not None:
+                queries.cancel()
             super().close()
 
     widget = _LoadTest(
@@ -610,7 +747,7 @@ def load_test(
     artifacts: dict[str, Path] = {}
 
     def dispatch(action: str, data: dict) -> dict:
-        nonlocal active
+        nonlocal active, queries
         if active is not None:
             if action == "stop":
                 active.stop()
@@ -676,21 +813,27 @@ def load_test(
                 "tokens": [_dax_spans(q) for q in queries],
                 "index": data.get("index"),
             }
-        if action not in ("preview", "probe", "start"):
-            raise ValueError("No active load test.")
-        if action == "preview":
+        if action == "query_run":
+            if queries is not None and queries.active:
+                raise ValueError("Wait for the running queries or cancel them.")
             warnings = io.StringIO()
             with redirect_stderr(warnings):
-                queries, visuals, source = _scenario(data)
-            sample = queries[0][:3000]
+                items = _query_items(data)
+            queries = _QueryRun(_query_config(data), items)
             return {
-                "source": source,
-                "count": len(queries),
-                "visuals": sum(v is not None for v in visuals),
-                "sample": sample,
-                "tokens": _dax_spans(sample),
+                "queryRun": queries.status(),
                 "warning": warnings.getvalue().strip(),
             }
+        if action in ("query_poll", "query_cancel"):
+            if queries is None:
+                return {"queryRun": {"active": False, "items": []}}
+            if action == "query_cancel":
+                queries.cancel(data.get("key"))
+            return {"queryRun": queries.status()}
+        if action not in ("probe", "start"):
+            raise ValueError("No active load test.")
+        if action == "start" and queries is not None and queries.active:
+            raise ValueError("Wait for the running queries or cancel them.")
         active, response = _start(data, action == "probe")
         return response
 
