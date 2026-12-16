@@ -1646,6 +1646,25 @@ class MigrationSession:
     saved_plan_facts_unread: List[str] = []
 
     @_timed("plan.load_saved")
+    def _planned_from_another_view(
+        self, state: contract.MigrationState, latest: Dict[str, Any]
+    ) -> bool:
+        """Whether ``latest`` was planned by someone other than this actor while this
+        actor owns the migration. What a plan contains depends on what its planner
+        could read; a person handed work keeps using the owner's revision (checked
+        again for them, see :meth:`_recheck_for_actor`)."""
+
+        by = str(latest.get("created_by") or "")
+        me = self._actor_name()
+        if not by or not me or by.casefold() == str(me).casefold():
+            return False
+        from sempy_labs.migration._purview_to_fabric._proposals import is_owner
+
+        try:
+            return is_owner(state, self._actor_identity())
+        except Exception:  # noqa: BLE001 - unknown actor: use the saved plan
+            return False
+
     def saved_plan(self, hold: bool = False) -> Optional[Dict[str, Any]]:
         """The latest saved plan, read back without planning, when it still describes
         the current inventory and no decision or task changed since; else None.
@@ -1689,6 +1708,11 @@ class MigrationSession:
             return rejected("new_inventory")
         if not plan_storage.is_stored(latest):
             return rejected("not_stored")
+        if self._planned_from_another_view(state, latest):
+            # Built from another person's reads (a receiver's run re-plans with what
+            # they can read: other domains, other connections). The owner's view is
+            # planned from the owner's reads, so counts agree with what they saw.
+            return rejected("planned_by_another_identity")
         held = self._held_plan
         if (
             held is not None

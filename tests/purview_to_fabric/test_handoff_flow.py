@@ -1053,6 +1053,75 @@ def test_handed_changes_show_who_has_them_and_have_their_own_filter():
         assert all(r.get("handed") == "Ren Tanaka" for r in rows), rows
 
 
+def test_owner_opening_after_the_receivers_run_sees_their_own_view():
+    """v11 demo on d1667f7c: after Ren ran 2 handed changes, a fresh Adi session
+    showed "1 decision to make · 81% decided · 3 applied" (Plan had shown 0 open and
+    Run 6 applied, Ren applied 2 more). Ren's run had saved the plan it re-planned
+    with Ren's reads (Ren cannot read Fabric domains or list Adi's connections) as
+    the latest revision; Adi's session showed it. The owner plans from their own
+    reads: what is open and applied agrees with what they saw, plus Ren's run."""
+
+    from tests.purview_to_fabric.happy_path import SALES_SHORTCUTS, adi_cannot_write
+    from tests.purview_to_fabric.happy_path import controller
+
+    adi, aw, fabric = adi_cannot_write()
+    for name in ("list_domains", "list_connections"):
+        read = getattr(fabric, name)
+
+        def refused(*args, _read=read, **kwargs):
+            if fabric._actor == REN:
+                raise fakes.fabric_error("denied", 403)
+            return _read(*args, **kwargs)
+
+        setattr(fabric, name, refused)
+    adi.session.approve([r["op_id"] for r in adi.rows if r.get("status") == "ready"])
+    for _ in range(10):
+        adi.handle({"action": "execute"})
+        if not aw.execution.get("running"):
+            break
+    adi.handle({"action": "plan"})
+    before = {k: v for k, v in aw.home["queues"].items() if v}
+    picked = [f"shortcut|data_map:asset:{g}" for g in SALES_SHORTCUTS[:2]]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": "Ren (ren@contoso.com)",
+            "selection": {"op_ids": picked},
+            "label": "2 selected changes",
+        }
+    )
+    assert aw.status["kind"] == "success", aw.status
+
+    ren, rw, _ = controller(
+        store=adi.session.store, fabric=fabric, actor=REN, plan=False
+    )
+    ren.handle({"action": "plan", "saved": True})
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    assert rw.execution["run"]["applied"] == 2, rw.execution
+
+    adi2, aw2, _ = controller(
+        store=adi.session.store, fabric=fabric, actor=ADI, plan=False
+    )
+    adi2.handle({"action": "plan", "saved": True})
+    applied = sum(
+        1 for t in adi2.session.state.records("tasks") if t.get("status") == "applied"
+    )
+    assert aw2.home["applied"] == applied, (aw2.home["applied"], applied)
+    after = {k: v for k, v in aw2.home["queues"].items() if v}
+    # Only Ren's 2 changes moved (to done); nothing reopened.
+    assert after.get("needs", 0) <= before.get("needs", 0), (before, after)
+    assert after.get("done", 0) == before.get("done", 0) + 2, (before, after)
+    assert adi2.session.latest_plan()["created_by"] == ADI
+
+
 def test_receiver_row_explains_a_prerequisite_outside_the_request():
     """A handed change whose prerequisite is neither applied nor in the request is
     not counted as ready (it would end blocked, "not run"): its row says why."""

@@ -5099,7 +5099,14 @@ function render({ model, el }) {
         // Run follows the admin's order of work: approve, run, manual tasks, results (UX v3).
         const hf = (model.get("tasks") || {}).handoff || {};
         const blockedGroups = hf.blocked || [];
-        const blockedN = blockedGroups.reduce((n, g) => n + (g.count || 0), 0);
+        const blockedN = blockedGroups.reduce((n, g) => n + Math.max(0, (g.count || 0) - (g.handed || 0)), 0);
+        // Already handed to someone who can write: named, not asked for again.
+        const handedTo = {};
+        blockedGroups.forEach((g) => Object.entries(g.handed_to || {}).forEach(([who, n]) => { handedTo[who] = (handedTo[who] || 0) + n; }));
+        const handedN = Object.values(handedTo).reduce((a, b) => a + b, 0);
+        const handedWho = Object.keys(handedTo);
+        const handedLine = handedN ? `${num(handedN)} handed to ${handedWho.length === 1 ? handedWho[0] : `${num(handedWho.length)} people`}` : "";
+        const blockedWs = blockedGroups.filter((g) => (g.count || 0) > (g.handed || 0)).length;
         const manualPage = view("manual"), outPage = view("outcomes");
         const tasksTodo = manualPage.todo != null ? manualPage.todo : manualPage.total || 0;
         const tasksAll = (manualPage.todo || 0) + (manualPage.done || 0) || manualPage.total || 0;
@@ -5123,7 +5130,7 @@ function render({ model, el }) {
             const ruleList = (group.rules || []).slice(0, 3).map((r) => `<li><span>${esc(r.title)}</span><b>${esc(num(r.count))}</b></li>`).join("");
             return `<section class="p2f-srccard${count ? "" : " zero"}" data-testid="run-source-${key}"><header><button class="slls-p2f-link" data-plan-source="${key}" title="Open these changes in Plan">${esc(title)}</button><b class="p2f-srcn">${esc(num(count))}</b></header><p class="slls-p2f-muted">${esc(SRC_HINT[key])}</p>${ruleList ? `<ul class="p2f-srcrules">${ruleList}</ul>` : ""}${settledLine(key)}<div class="p2f-srcact"><button class="slls-p2f-btn" data-approve-source="${key}" ${count && !running ? busyAttr() : "disabled"}>${I.check}<span>Approve ${esc(num(count))}</span><span class="p2f-sr"> ${esc(title.toLowerCase())}</span></button></div></section>`;
         }).join("")}</div>`;
-        const writersCard = blockedN ? `<div class="p2f-writers" data-testid="run-need-writer">${I.users}<div class="tx"><b>${esc(num(blockedN))} change${blockedN === 1 ? "" : "s"} in ${esc(num(blockedGroups.length))} workspace${blockedGroups.length === 1 ? "" : "s"} need someone with write</b><span class="slls-p2f-muted">They are not in what you approve. Hand them to someone who can write there; they approve and run them under their own identity.</span></div>${typeof handoffWritersBtn === "function" ? handoffWritersBtn() : `<button class="slls-p2f-btn" data-run-writers>Who can write there</button>`}</div>` : "";
+        const writersCard = blockedN ? `<div class="p2f-writers" data-testid="run-need-writer">${I.users}<div class="tx"><b>${esc(num(blockedN))} change${blockedN === 1 ? "" : "s"} in ${esc(num(blockedWs))} workspace${blockedWs === 1 ? "" : "s"} need someone with write</b><span class="slls-p2f-muted">They are not in what you approve. Hand them to someone who can write there; they approve and run them under their own identity.${handedLine ? ` ${esc(handedLine)}.` : ""}</span></div>${typeof handoffWritersBtn === "function" ? handoffWritersBtn() : `<button class="slls-p2f-btn" data-run-writers>Who can write there</button>`}</div>` : "";
         const approveBar = `<div class="slls-p2f-card p2f-apcard" data-testid="run-approve"><div class="p2f-apnum"><b>${esc(num(toApprove))}</b><span>change${toApprove === 1 ? " is" : "s are"} ready to approve${approved ? ` \u00b7 ${esc(num(approved))} approved` : ""}</span></div>
             <div class="p2f-apacts"><button class="slls-p2f-btn primary" data-approve data-testid="approve-ready" ${toApprove && !running ? busyAttr() : "disabled"}>${I.check}<span>Approve all ${esc(num(toApprove))}</span></button><button class="slls-p2f-btn" data-run-choose ${ready ? "" : "disabled"}>Choose individual changes</button><button class="slls-p2f-btn" data-hand-ready data-testid="run-hand-ready" ${toApprove && !running ? "" : "disabled"}>${I.play}<span>Hand off\u2026</span></button>${approved ? `<button class="slls-p2f-btn" data-run-tab="run" data-testid="run-next">Next: run ${esc(num(approved))} approved \u2192</button>` : ""}</div>
             ${qLeft ? `<p class="p2f-fine"><button class="slls-p2f-link" data-plan-questions data-testid="run-open-questions">${esc(num(qLeft))} decision${qLeft === 1 ? "" : "s"} still open</button> (their ${esc(num(qLeftChanges))} change${qLeftChanges === 1 ? "" : "s"} aren't included) \u2192 Plan</p>` : ""}${byKind}
@@ -5143,7 +5150,7 @@ function render({ model, el }) {
         const needConn = st.needs_connection || 0;
         const checks = [
             ["Permissions", deniedN || blockedN ? "needs" : pf.checks ? "done" : "manual",
-                deniedN ? `${num(deniedN)} permission check${deniedN === 1 ? "" : "s"} need access` : blockedN ? `${num(blockedN)} change${blockedN === 1 ? "" : "s"} need someone with write` : pf.checks ? "You can write where your approved changes land" : "Not checked yet",
+                deniedN ? `${num(deniedN)} permission check${deniedN === 1 ? "" : "s"} need access` : blockedN ? `${num(blockedN)} change${blockedN === 1 ? "" : "s"} need someone with write${handedLine ? ` \u00b7 ${handedLine}` : ""}` : handedLine ? `${pf.checks ? "You can write where your approved changes land" : "Not checked yet"} \u00b7 ${handedLine}` : pf.checks ? "You can write where your approved changes land" : "Not checked yet",
                 deniedN ? `<button class="slls-p2f-link" data-home-go="connect">Review permissions</button>` : blockedN ? `<button class="slls-p2f-link" data-run-tab="approve">Hand them off</button>` : ""],
             ["Connections", needConn ? "needs" : "done", needConn ? `${num(needConn)} change${needConn === 1 ? "" : "s"} still wait for a Fabric connection` : "Every approved change has its connection",
                 needConn ? `<button class="slls-p2f-link" data-plan-questions>Choose connections in Plan</button>` : ""],
@@ -9483,9 +9490,15 @@ class MigrationController(
                     "decide": 0,
                     "waits": 0,
                     "open": {},
+                    "handed": 0,
+                    "handed_to": {},
                 },
             )
             g["count"] += 1
+            if row.get("handed"):
+                # Handed off already: counted apart so Run doesn't ask for it again.
+                g["handed"] += 1
+                g["handed_to"][row["handed"]] = g["handed_to"].get(row["handed"], 0) + 1
             g["kinds"][row["kind"]] = g["kinds"].get(row["kind"], 0) + 1
             need = rb.get("need")
             g["ready" if need == "run" else need] += 1
