@@ -12290,7 +12290,8 @@ class MigrationController(
                 self.device_sign_in({"form": form})
                 return
             elif notebook_identity_known_to_fail(
-                getattr(self.session, "token_provider", None)
+                getattr(self.session, "token_provider", None),
+                include_cached_failure=auto,
             ):
                 if not auto:
                     form = dict(form, auth_mode="device_code")

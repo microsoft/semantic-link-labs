@@ -608,8 +608,7 @@ def test_busy_clears_after_nested_and_failing_actions_and_is_resent():
 
 
 def test_connect_again_after_a_default_mode_failure_answers_at_once(monkeypatch):
-    """Seen in Fabric: right after the default-mode failure, Connect stayed disabled
-    because the next Connect asked the notebook identity again and waited."""
+    """Outside Fabric, retrying uses the cached failure without starting sign-in."""
 
     import sys
     import threading
@@ -618,6 +617,7 @@ def test_connect_again_after_a_default_mode_failure_answers_at_once(monkeypatch)
 
     from sempy_labs.migration._purview_to_fabric import _auth
 
+    monkeypatch.setattr(_auth, "_in_fabric_notebook", lambda: False)
     monkeypatch.setattr(_auth, "_NOTEBOOK_FAILURE", {})
     release, calls = threading.Event(), []
 
@@ -639,7 +639,15 @@ def test_connect_again_after_a_default_mode_failure_answers_at_once(monkeypatch)
         )
         return session
 
-    controller = _widget.MigrationController(widget, factory, lambda: [], lambda ws: [])
+    device_attempts = []
+
+    def device(tenant, prompt):
+        device_attempts.append(tenant)
+        raise AssertionError("Unexpected device sign-in outside Fabric")
+
+    controller = _widget.MigrationController(
+        widget, factory, lambda: [], lambda ws: [], device_code_provider=device
+    )
     form = {"purview_account": fakes.ACCOUNT, "lakehouse_id": "lh"}
     try:
         controller.handle({"action": "connect", "form": form})
@@ -651,6 +659,7 @@ def test_connect_again_after_a_default_mode_failure_answers_at_once(monkeypatch)
         release.set()
     assert widget.connection["blocked"] and widget.busy is False
     assert sent == [False, False] and len(calls) == 1
+    assert device_attempts == []
 
 
 def test_inventory_reports_live_progress_and_says_when_it_resumes():

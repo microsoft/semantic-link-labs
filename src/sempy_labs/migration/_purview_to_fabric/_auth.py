@@ -282,17 +282,21 @@ def _in_fabric_notebook() -> bool:
         return False
 
 
-def notebook_identity_known_to_fail(provider: Any) -> bool:
+def notebook_identity_known_to_fail(
+    provider: Any, *, include_cached_failure: bool = True
+) -> bool:
     """True when ``provider`` is the notebook identity and it cannot get Purview tokens.
 
     Verified live: Fabric notebooks do not issue Purview tokens for the notebook
-    identity, so inside Fabric (or after it failed in this process) asking it only
-    waits and fails.
+    identity. Automatic reopen also checks for a cached failure so it can skip
+    the unavailable credential without starting a sign-in.
     """
 
     if not getattr(provider, "notebook_identity", False):
         return False
-    return _NOTEBOOK_FAILURE.get("error") is not None or _in_fabric_notebook()
+    return (
+        include_cached_failure and _NOTEBOOK_FAILURE.get("error") is not None
+    ) or _in_fabric_notebook()
 
 
 def purview_sign_in_needed_provider() -> CachedTokenProvider:
