@@ -1,5 +1,7 @@
 """The interactive tool: public entry point, UI source checks and the controller."""
 
+import base64
+import gzip
 import json
 from inspect import signature
 from types import SimpleNamespace
@@ -7,6 +9,18 @@ from types import SimpleNamespace
 from sempy_labs.migration._purview_to_fabric import _widget
 from tests.purview_to_fabric import fakes
 from tests.purview_to_fabric.preview import build_preview
+
+
+def test_initial_widget_state_fits_fabric_request_limit():
+    widget = _widget._widget_class()()
+    try:
+        state = widget.get_state()
+        assert len(_widget._WIDGET_JS.encode()) > 524288
+        assert len(json.dumps(state).encode()) < 524288
+        encoded = state["_esm"].split('atob("', 1)[1].split('"', 1)[0]
+        assert gzip.decompress(base64.b64decode(encoded)).decode() == _widget._WIDGET_JS
+    finally:
+        widget.close()
 
 
 def test_public_entry_point_is_exported_from_migration():

@@ -1026,6 +1026,26 @@ _LEASE_SCHEMA = (
     "acquired_at DOUBLE, expires_at DOUBLE"
 )
 
+# Reserve room for the Spark request envelope, Arrow metadata and encoding.
+_SPARK_BATCH_BYTES = 320 * 1024
+
+
+def _spark_row_batches(rows: List[Dict[str, Any]]):
+    batch = []
+    size = 0
+    for row in rows:
+        row_size = len(json.dumps(row, ensure_ascii=False).encode("utf-8")) + 64
+        if row_size > _SPARK_BATCH_BYTES:
+            raise ValueError(
+                "A single migration state record is too large to send to Fabric Spark."
+            )
+        if batch and size + row_size > _SPARK_BATCH_BYTES:
+            yield batch
+            batch, size = [], 0
+        batch.append(row)
+        size += row_size
+    yield batch
+
 
 def _lease_error(exc: BaseException) -> LeaseUnavailableError:
     return LeaseUnavailableError(
@@ -1425,7 +1445,10 @@ class LakehouseStateStore(StateStore):
         return self._table_path(table_name(collection))
 
     def _table_path(self, table: str) -> str:
-        from sempy_labs._helper_functions import create_abfss_path
+        from sempy_labs._helper_functions import (
+            _get_fabric_context_setting,
+            create_abfss_path,
+        )
         from sempy_labs.lakehouse._schemas import is_schema_enabled
 
         if self._schema is None:
@@ -1437,10 +1460,23 @@ class LakehouseStateStore(StateStore):
                 )
                 else ""
             )
-        if self._direct:
+        if not hasattr(self, "_onelake_endpoint"):
+            try:
+                self._onelake_endpoint = _get_fabric_context_setting(
+                    "trident.onelake.endpoint"
+                )
+            except (ImportError, RuntimeError):
+                self._onelake_endpoint = None
+        endpoint = self._onelake_endpoint
+        if endpoint or self._direct:
+            host = (
+                (endpoint or "onelake.dfs.fabric.microsoft.com")
+                .removeprefix("https://")
+                .rstrip("/")
+            )
             schema = f"{self._schema}/" if self._schema else ""
             return (
-                f"abfss://{self.workspace_id}@onelake.dfs.fabric.microsoft.com/"
+                f"abfss://{self.workspace_id}@{host}/"
                 f"{self.lakehouse_id}/Tables/{schema}{table}"
             )
         return create_abfss_path(
@@ -1449,6 +1485,21 @@ class LakehouseStateStore(StateStore):
             delta_table_name=table,
             schema=self._schema or None,
         )
+
+    def prepare_tables(self, progress: Callable[[int, int], None]) -> None:
+        """Create missing state tables before the first migration is saved."""
+        from sempy_labs._helper_functions import _pure_python_notebook
+
+        with_leases = not (self._direct or _pure_python_notebook())
+        total = len(COLLECTIONS) + int(with_leases)
+        for i, collection in enumerate(COLLECTIONS):
+            progress(i, total)
+            if not self._exists(self._path(collection)):
+                self._append(collection, [])
+        if with_leases:
+            progress(total - 1, total)
+            self._spark()
+        progress(total, total)
 
     def _read_table(
         self,
@@ -2002,11 +2053,11 @@ class LakehouseStateStore(StateStore):
         from sempy_labs._helper_functions import _pure_python_notebook
 
         columns = _row_schema(collection)
-        frame = pd.DataFrame(rows, columns=list(columns))
         path = self._path(collection)
         if self._direct or _pure_python_notebook():
             import pyarrow as pa
 
+            frame = pd.DataFrame(rows, columns=list(columns))
             write_deltalake = self._delta_writer()
             types = {"long": pa.int64(), "boolean": pa.bool_()}
             schema = pa.schema(
@@ -2040,13 +2091,19 @@ class LakehouseStateStore(StateStore):
         )
         spark = _create_spark_session()
         _arrow_on(spark)
-        writer = (
-            spark.createDataFrame(frame, schema).write.mode("append").format("delta")
-        )
-        if self._prepare_spark_table(spark, path):
-            writer = writer.option("delta.checkpointInterval", str(CHECKPOINT_INTERVAL))
-        writer.save(path)
-        self._after_spark_append(spark, collection, path, rows)
+        for batch in list(_spark_row_batches(rows)):
+            frame = pd.DataFrame(batch, columns=list(columns))
+            writer = (
+                spark.createDataFrame(frame, schema)
+                .write.mode("append")
+                .format("delta")
+            )
+            if self._prepare_spark_table(spark, path):
+                writer = writer.option(
+                    "delta.checkpointInterval", str(CHECKPOINT_INTERVAL)
+                )
+            writer.save(path)
+            self._after_spark_append(spark, collection, path, batch)
 
     def _after_spark_append(self, spark: Any, collection: str, path: str, rows) -> None:
         version = checkpointed = None

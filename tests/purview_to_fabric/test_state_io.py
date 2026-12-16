@@ -18,9 +18,57 @@ from sempy_labs.migration._purview_to_fabric._proposals import (
     apply_direct,
     propose,
 )
-from sempy_labs.migration._purview_to_fabric._state import MemoryStateStore
+from sempy_labs.migration._purview_to_fabric._state import (
+    LakehouseStateStore,
+    MemoryStateStore,
+    _spark_row_batches,
+)
 from tests.purview_to_fabric import fakes
 from tests.purview_to_fabric.test_plan_storage import _LocalLakehouse, _first
+
+
+def test_spark_state_payload_just_over_request_limit():
+    rows = [{"record_json": "\u00e9" * 32769} for _ in range(8)]
+    assert sum(len(row["record_json"].encode()) for row in rows) > 524288
+    batches = list(_spark_row_batches(rows))
+    assert len(batches) > 1
+    assert [row for batch in batches for row in batch] == rows
+    assert all(
+        sum(len(row["record_json"].encode()) for row in batch) < 524288
+        for batch in batches
+    )
+
+
+@pytest.mark.parametrize("schema", ["", "dbo"])
+def test_state_paths_use_the_runtime_onelake_endpoint(monkeypatch, schema):
+    monkeypatch.setattr(
+        "sempy_labs._helper_functions._get_fabric_context_setting",
+        lambda key: "https://onelake.dfs.daily.fabric.microsoft.com/",
+    )
+    store = LakehouseStateStore.__new__(LakehouseStateStore)
+    store._schema = schema
+    store.workspace_id = "workspace"
+    store.lakehouse_id = "lakehouse"
+    suffix = f"{schema}/" if schema else ""
+    assert store._path("migration") == (
+        "abfss://workspace@onelake.dfs.daily.fabric.microsoft.com/"
+        f"lakehouse/Tables/{suffix}purview_migration_migration"
+    )
+
+
+def test_prepare_tables_only_creates_missing_tables_and_reports_progress(monkeypatch):
+    store = LakehouseStateStore.__new__(LakehouseStateStore)
+    store.onelake_token = lambda: "unused"
+    monkeypatch.setattr(store, "_path", lambda collection: collection)
+    monkeypatch.setattr(store, "_exists", lambda collection: collection == "migration")
+    tables, steps = [], []
+    monkeypatch.setattr(
+        store, "_append", lambda collection, rows: tables.append(collection)
+    )
+    store.prepare_tables(lambda done, total: steps.append((done, total)))
+    assert tables == [c for c in contract.COLLECTIONS if c != "migration"]
+    total = len(contract.COLLECTIONS)
+    assert steps == [(i, total) for i in range(total + 1)]
 
 
 def _session(store):

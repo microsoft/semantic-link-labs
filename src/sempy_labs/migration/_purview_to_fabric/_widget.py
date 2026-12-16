@@ -3,7 +3,9 @@
 
 from sempy_labs.migration._purview_to_fabric import _timings as timings
 from sempy_labs.migration._purview_to_fabric._timings import timed as _timed
+import base64
 import contextlib
+import gzip
 import json
 import re
 import time
@@ -1992,6 +1994,7 @@ function render({ model, el }) {
                     <label class="slls-p2f-field"><span>Purview account</span><input class="slls-p2f-input" data-form="purview_account" placeholder="e.g. contoso-purview" autocomplete="off" spellcheck="false"></label>
                     <div class="slls-p2f-field"><span>Migration workspace</span><div class="slls-p2f-row" data-ws></div></div>
                     <div class="slls-p2f-field"><span>Migration-state lakehouse</span><div class="slls-p2f-row" data-lh></div></div>
+                    <button type="button" class="slls-p2f-btn" data-create-state-lakehouse hidden>Create PV2FabMigration</button>
                     <div class="slls-p2f-field"><span>Purview authentication</span>
                         <div class="slls-p2f-segment p2f-auth" data-auth role="group" aria-label="Purview sign-in method">
                             <button type="button" data-auth-mode="default">Notebook credential</button>
@@ -2027,7 +2030,7 @@ function render({ model, el }) {
     });
     const lhPicker = namedSelect({
         placeholder: "Select a lakehouse", searchPlaceholder: "Search lakehouses", ariaLabel: "Migration-state lakehouse", emptyLabel: "No lakehouses in this workspace",
-        onChange: (value) => { s.form.lakehouse_id = value; s.form.lakehouse_name = lhPicker.label; },
+        onChange: (value) => { s.form.lakehouse_id = value; s.form.lakehouse_name = lhPicker.label; drawPickers(); },
     });
     $("[data-ws]").appendChild(wsPicker.el);
     $("[data-lh]").appendChild(lhPicker.el);
@@ -2037,6 +2040,10 @@ function render({ model, el }) {
         lhPicker.setOptions(toOptions((model.get("lakehouses") || {})[s.form.workspace_id]), s.form.lakehouse_id || "");
         const busy = !!model.get("busy");
         wsPicker.setDisabled(busy); lhPicker.setDisabled(busy);
+        const create = $("[data-create-state-lakehouse]");
+        const defaults = model.get("form") || {};
+        create.style.display = defaults.setup_workspace_id && !s.form.lakehouse_id && s.form.workspace_id === defaults.setup_workspace_id ? "" : "none";
+        create.disabled = busy;
     };
     const drawAuth = () => {
         const mode = s.form.auth_mode || "default";
@@ -2046,6 +2053,7 @@ function render({ model, el }) {
     };
     connectPane.querySelectorAll("[data-auth-mode]").forEach((b) => b.addEventListener("click", () => { s.form.auth_mode = b.dataset.authMode; drawAuth(); }));
     $("[data-connect]").addEventListener("click", () => dispatch("connect", { form: Object.assign({}, s.form) }));
+    $("[data-create-state-lakehouse]").addEventListener("click", () => dispatch("create_state_lakehouse", { form: Object.assign({}, s.form) }));
 
     // ---------------------------------------------------------------- Sections
     // Divs, not <dl>: notebook hosts restyle dt/dd (seen in Fabric: labels and values drifted apart).
@@ -2105,12 +2113,13 @@ function render({ model, el }) {
         connectPane.classList.toggle("p2f-conn-collapsed", collapsed);
         const actor = (c.actor || {}).name || c.purview_identity || "";
         const summary = collapsed ? `<div class="p2f-connect-health" data-testid="connect-summary"><div class="p2f-health-title">${I.check}<div><h3>Connected and ready</h3><p>Purview is read only. Fabric changes still need your approval.</p></div><button class="slls-p2f-btn" data-conn-change data-testid="connect-change">Change connection\u2026</button></div><div class="p2f-health-facts">${[["Signed in as", actor], ["Purview account", c.purview_account], ["Migration workspace", c.workspace_name], ["State lakehouse", (String(c.state_store || "").match(/lakehouse '([^']+)'/) || [])[1] || s.form.lakehouse_name || "Saved migration state"]].map(([k,v]) => `<div><span>${esc(k)}</span><b>${esc(v || "Not recorded")}</b></div>`).join("")}</div>${exp ? `<div class="p2f-exps">${exp}</div>` : ""}</div>` : "";
-        const tech = `<details class="p2f-more" data-testid="connect-tech"><summary>Technical details</summary>${facts([["Tenant hash", c.tenant_id, true], ["Migration ID", c.migration_id, true], ["Migration state", c.state_store]])}</details>`;
+        const tenant = c.notebook_tenant || {};
+        const tech = `<details class="p2f-more" data-testid="connect-tech"><summary>Technical details</summary>${facts([["Tenant", tenant.name || "Name unavailable"], ["Tenant ID", tenant.id, true], ["Migration ID", c.migration_id, true], ["Migration state", c.state_store]])}</details>`;
         const fconns = model.get("connections") || [];
         const made = ((model.get("history") || {}).connections || []).filter((x) => !x.deleted_at).length;
         const fabricConns = connected() ? `<div class="p2f-connect-fabric" data-testid="connect-fabric-connections"><div class="p2f-health-title">${I.link}<div><h3>Fabric connections</h3><p>${fconns.length ? `${esc(num(fconns.length))} listed for you` : "Listed when a change needs one"}${made ? ` · ${esc(num(made))} created here` : ""}. Shortcuts and mirrors read sources through them; source credentials from Purview are never reused.</p></div><div class="p2f-cc-acts"><button type="button" class="slls-p2f-btn" data-load-connections data-testid="connect-refresh-connections">${I.refresh}<span>Refresh</span></button><button type="button" class="slls-p2f-btn" data-cc-open data-cc-label="" data-testid="connect-create-connection">${I.link}<span>Create connection\u2026</span></button></div></div><p class="p2f-fine">Anything this tool can't create (on-premises gateways, other types) can be created in Fabric under Settings > Manage connections and gateways, then reused here. <a href="https://learn.microsoft.com/en-us/fabric/data-factory/data-source-management" target="_blank" rel="noopener">Learn how</a></p></div>` : "";
         box.innerHTML = collapsed ? summary + fabricConns + tech : card(I.shield, "Connection", choice + blocked + facts([
-            ["Tenant", c.tenant_id ? "Verified (same as the migration)" : ""], ["Purview account", c.purview_account], ["Signed in as", c.purview_identity],
+            ["Tenant", tenant.name || tenant.id], ["Purview account", c.purview_account], ["Signed in as", c.purview_identity],
             ["Sign-in method", c.purview_auth], ["Workspace", c.workspace_name], ["Actor", (c.actor || {}).name],
         ]) + (exp ? `<div class="p2f-exps">${exp}</div>` : "") + fabricConns + tech, healthy && !collapsed ? `<button class="slls-p2f-btn" data-conn-change data-testid="connect-change">Done</button>` : "");
     }
@@ -11979,6 +11988,7 @@ class MigrationController(
             "preflight": self.preflight,
             "inventory": self.inventory,
             "load_lakehouses": self.load_lakehouses,
+            "create_state_lakehouse": self.create_state_lakehouse,
             "reload_workspaces": self.reload_workspaces,
             "plan": self.plan,
             "home_summary": self.home_summary,
@@ -12133,6 +12143,59 @@ class MigrationController(
         finally:
             self.widget.picker_loading = False
 
+    def create_state_lakehouse(self, data: Dict[str, Any]) -> None:
+        form = dict(self.widget.form)
+        workspace_id = form.get("setup_workspace_id")
+        requested = data.get("form") or {}
+        if not workspace_id or requested.get("workspace_id") != workspace_id:
+            self._status(
+                "Choose the notebook workspace to create a lakehouse.", "error"
+            )
+            return
+        name = "PV2FabMigration"
+        self.widget.progress = {"phase": f"Preparing {name}"}
+        try:
+            choices = self.list_lakehouses(workspace_id)
+            existing = next(
+                (r for r in choices if r["name"].casefold() == name.casefold()), None
+            )
+            if existing is None:
+                created = SemanticLinkFabricAdapter().create_lakehouse(
+                    workspace_id, name
+                )
+                existing = {
+                    "id": created["id"],
+                    "name": created.get("displayName") or name,
+                }
+                choices = [*choices, existing]
+        except Exception:
+            self._status(
+                "Could not create the state lakehouse. Ask the workspace admin for "
+                "permission to create items, or choose an existing lakehouse.",
+                "error",
+            )
+            return
+        finally:
+            self.widget.progress = {}
+        self.widget.lakehouses = dict(self.widget.lakehouses, **{workspace_id: choices})
+        self.widget.form = dict(
+            form,
+            **{
+                k: requested[k]
+                for k in form.keys() & requested.keys()
+                if k
+                not in (
+                    "workspace_id",
+                    "setup_workspace_id",
+                    "lakehouse_id",
+                    "lakehouse_name",
+                )
+            },
+            lakehouse_id=existing["id"],
+            lakehouse_name=existing["name"],
+        )
+        self._status("State lakehouse selected. Connect to continue.", "success")
+
     def connect(self, data: Dict[str, Any]) -> None:
         form = dict(self.widget.form)
         form.update(data.get("form") or {})
@@ -12187,7 +12250,19 @@ class MigrationController(
                     "blocked": True,
                     "opening": True,
                 }
-        connection = self.session.connect()
+
+        def setup_progress(done: int, total: int) -> None:
+            self.widget.progress = {
+                "phase": "Preparing migration tables",
+                "done": done,
+                "of": total,
+                "unit": "tables",
+            }
+
+        try:
+            connection = self.session.connect(setup_progress=setup_progress)
+        finally:
+            self.widget.progress = {}
         if not_tried and not connection.get("blocked"):
             remembered = self._remembered_auth()
             if remembered and remembered["auth_mode"] == "key_vault":
@@ -12203,8 +12278,12 @@ class MigrationController(
                 connection,
                 session_timeout_minutes=timeout() if callable(timeout) else None,
             )
+        tenant = getattr(self.session.fabric, "notebook_tenant", None)
+        if callable(tenant):
+            connection = dict(connection, notebook_tenant=tenant())
         self.widget.connection = connection
         if connection.get("blocked"):
+            self.widget.preflight = {"checks": self._setup_checks(connection)}
             if connection.get("purview_sign_in_needed"):
                 self._status(
                     "Choose how to sign in to Purview: a service principal from Key "
@@ -12348,7 +12427,51 @@ class MigrationController(
     def preflight(self, data: Dict[str, Any]) -> None:
         if self.session is None:
             return
-        self.widget.preflight = self.session.preflight()
+        connection = self.widget.connection
+        checks = self._setup_checks(connection)
+        result = {} if connection.get("blocked") else self.session.preflight()
+        self.widget.preflight = dict(result, checks=checks + result.get("checks", []))
+
+    @staticmethod
+    def _setup_checks(connection: Dict[str, Any]) -> List[Dict[str, str]]:
+        reachable = any(
+            e.get("state") == "present"
+            for e in (connection.get("experiences") or {}).values()
+        )
+        return [
+            {
+                "operation": label,
+                "result": "authorized" if ready else "denied",
+                "detail": success if ready else fix,
+                "requires": fix,
+            }
+            for label, ready, success, fix in (
+                (
+                    "Fabric environment",
+                    connection.get("tenant_id"),
+                    "Fabric recognized your sign-in.",
+                    "Open this notebook in Fabric and sign in again.",
+                ),
+                (
+                    "State workspace access",
+                    connection.get("workspace_id"),
+                    "You can open the selected state workspace.",
+                    "Choose a workspace you can open, or ask its admin for access.",
+                ),
+                (
+                    "State lakehouse write",
+                    connection.get("migration_id") and not connection.get("read_only"),
+                    "Migration state can be saved here.",
+                    "If you cannot save, ask for write access or choose another lakehouse.",
+                ),
+                (
+                    "Purview account reachable",
+                    reachable,
+                    "Purview responded to your sign-in.",
+                    "Check the account name and sign in with a credential that can read Purview.",
+                ),
+            )
+        ]
 
     def inventory(self, data: Dict[str, Any]) -> None:
         if self.session is None:
@@ -13535,6 +13658,37 @@ def _quiet_stale_comms() -> None:
             logger.addFilter(_StaleCommFilter())
 
 
+def _widget_wire_module() -> str:
+    # Fabric sends the initial widget state in one request. The uncompressed
+    # ESM alone exceeds the 512 KiB limit; keep the stylesheet in AnyWidget.
+    payload = base64.b64encode(gzip.compress(_WIDGET_JS.encode(), mtime=0)).decode()
+    return f"""
+const widgetBytes = Uint8Array.from(atob("{payload}"), c => c.charCodeAt(0));
+let widgetModule;
+async function loadWidget() {{
+    const stream = new Blob([widgetBytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    const source = await new Response(stream).text();
+    const url = URL.createObjectURL(new Blob([source], {{ type: "text/javascript" }}));
+    try {{
+        return (await import(url)).default;
+    }} finally {{
+        URL.revokeObjectURL(url);
+    }}
+}}
+export default {{
+    async render(context) {{
+        try {{
+            const widget = await (widgetModule ??= loadWidget());
+            return widget.render(context);
+        }} catch (error) {{
+            context.el.textContent = "PV2Fab could not open. Reload the notebook output and try again.";
+            throw error;
+        }}
+    }},
+}};
+"""
+
+
 def _widget_class():
     """The anywidget class, created on first use (anywidget is imported lazily)."""
 
@@ -13544,7 +13698,7 @@ def _widget_class():
         import traitlets
 
         class _PurviewToFabricWidget(anywidget.AnyWidget):
-            _esm = _WIDGET_JS
+            _esm = _widget_wire_module()
             _css = _WIDGET_CSS
 
             dark_mode = traitlets.Bool(False).tag(sync=True)
@@ -13855,6 +14009,9 @@ def purview_to_fabric(
         "workspace_name": workspace_name,
         "lakehouse_id": lakehouse_id,
         "lakehouse_name": lakehouse_name,
+        "setup_workspace_id": (
+            workspace_id if workspace is None and not lakehouse_id else ""
+        ),
         "migration_id": migration_id or "",
         "auth_mode": purview_auth or "default",
         "view_mode": mode or "",

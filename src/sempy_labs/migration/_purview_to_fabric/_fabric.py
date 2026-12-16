@@ -1106,6 +1106,39 @@ class FabricAdapter:
 class SemanticLinkFabricAdapter(FabricAdapter):
     """Fabric adapter built on Semantic Link Labs functions."""
 
+    def notebook_tenant(self) -> Dict[str, str]:
+        """Display-only Entra metadata from the notebook user's identity."""
+        try:
+            import notebookutils
+
+            claims = jwt_claims(notebookutils.credentials.getToken("pbi"))
+        except Exception as exc:
+            _auth_logger.debug(
+                "Cannot read the notebook tenant: %s", type(exc).__name__
+            )
+            return {}
+        tenant = claims.get("tid")
+        if not tenant:
+            return {}
+        result = {"id": tenant}
+        try:
+            import requests
+
+            token = notebookutils.credentials.getToken("https://graph.microsoft.com")
+            response = requests.get(
+                f"https://graph.microsoft.com/v1.0/organization/{tenant}",
+                params={"$select": "displayName"},
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=4,
+            )
+            response.raise_for_status()
+            name = response.json().get("displayName")
+            if name:
+                result["name"] = name
+        except Exception as exc:
+            _auth_logger.debug("Cannot resolve the tenant name: %s", type(exc).__name__)
+        return result
+
     def tenant_id(self) -> Optional[str]:
         from sempy_labs._helper_functions import get_tenant_id
 

@@ -11,6 +11,7 @@ from sempy_labs.migration._purview_to_fabric._timings import timed as _timed
 import concurrent.futures
 import contextlib
 import json
+import logging
 import re
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
@@ -379,7 +380,9 @@ class MigrationSession:
         return self.store.load(latest["migration_id"])
 
     @_timed("connect")
-    def connect(self) -> Dict[str, Any]:
+    def connect(
+        self, setup_progress: Optional[Callable[[int, int], None]] = None
+    ) -> Dict[str, Any]:
         """Establish an explicitly identified source, destination and state scope.
 
         Returns the connection summary (tenant, source account, workspace,
@@ -514,7 +517,20 @@ class MigrationSession:
                     owner=actor,
                 ),
             )
-            self.store.save(state)
+            try:
+                prepare = getattr(self.store, "prepare_tables", None)
+                if callable(prepare):
+                    prepare(setup_progress or (lambda done, total: None))
+                self.store.save(state)
+            except Exception as exc:
+                logging.getLogger(__name__).debug(
+                    "Could not initialize migration tables: %s", type(exc).__name__
+                )
+                problems.append(
+                    "The migration tables could not be created. Check that you can "
+                    "write to this lakehouse, or choose another lakehouse and reconnect."
+                )
+                self.blocked_reason = " ".join(problems)
         elif self._rekey_tenant_ids(state):
             # Older state kept tenant IDs in clear (the migration record, principals,
             # authors): it still matches (above), and its records are saved again with
