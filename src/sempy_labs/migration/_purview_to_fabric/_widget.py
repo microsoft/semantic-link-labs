@@ -1326,7 +1326,9 @@ _WIDGET_CSS += """
 .slls-pv2fab .pol-tools { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .slls-pv2fab .pol-current { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; margin-bottom:16px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-bg-secondary); font-size:13px; }
 .slls-pv2fab .pol-current b { font-size:14px; }
-.slls-pv2fab .pol-current-acts { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.slls-pv2fab .pol-current > div:first-child { flex:1 1 280px; min-width:0; overflow-wrap:anywhere; }
+.slls-pv2fab .pol-current-acts { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:flex-end; flex:0 1 auto; min-width:0; max-width:100%; }
+.slls-pv2fab .pol-current-acts .pol-tools { min-width:0; max-width:100%; }
 .slls-pv2fab .pol-reasons { margin:0 0 16px; font-size:13px; }
 .slls-pv2fab .pol-reasons > .slls-pv2fab-muted { font-weight:600; color:var(--ui-text); margin-bottom:4px; }
 .slls-pv2fab .pol-left-card .pol-reasons { margin:0; }
@@ -1380,7 +1382,7 @@ _WIDGET_CSS += """
 .slls-pv2fab .pol-impact.dirty { border-color:var(--ui-accent); }
 .slls-pv2fab .pol-impact.dirty .pol-impact-bar { display:block; }
 .slls-pv2fab .pol-impact-bar .ui-stack { width:100%; display:block; border-radius:4px; overflow:hidden; }
-.slls-pv2fab .pol-impact-acts { display:flex; gap:8px; align-items:center; }
+.slls-pv2fab .pol-impact-acts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; min-width:0; max-width:100%; }
 .slls-pv2fab .pol-impact:not(.dirty) .pol-impact-acts .slls-pv2fab-btn { display:none; }
 .slls-pv2fab .pol-unsaved { font-size:12px; font-weight:600; color:var(--ui-c-needs-fg); background:var(--ui-c-needs-bg); padding:2px 8px; border-radius:999px; }
 .slls-pv2fab .pol-delta { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; font-size:13px; }
@@ -3282,10 +3284,10 @@ function render({ model, el }) {
         return s.polDraft;
     }
     function polSimulate() {
-        s.polDirty = true; s.polSimSeq = (s.polSimSeq || 0) + 1; s.polSimulating = true;
+        s.polDirty = true; s.polSimSeq = (s.polSimSeq || 0) + 1; s.polSimulating = true; s.polSimReq = null;
         clearTimeout(s.polSimT);
         const seq = s.polSimSeq;
-        s.polSimT = setTimeout(() => bgDispatch("policy_simulate", { draft: polDraft(), sim_seq: seq }), 300);
+        s.polSimT = setTimeout(() => { bgDispatch("policy_simulate", { draft: polDraft(), sim_seq: seq }); if (seq === s.polSimSeq) s.polSimReq = s.seq; }, 300);
         drawDecide();
     }
     function polDiscard() { clearTimeout(s.polSimT); s.polDraft = null; s.polDirty = false; s.polSimulating = false; }
@@ -7664,6 +7666,11 @@ function render({ model, el }) {
     });
     model.on("change:decide", () => { s.pendingScope = null; });
     model.on("change:done", () => { s.pending = null; drawStatus(); });
+    // A simulation that finished without answering (it failed or was stopped; the
+    // status says why) no longer shows "Simulating".
+    model.on("change:done", () => {
+        if (s.polSimulating && s.polSimReq && Number((model.get("done") || {}).seq || 0) >= s.polSimReq) { s.polSimulating = false; s.polSimReq = null; scheduleDraw("policy"); }
+    });
     model.on("change:done", () => setTimeout(prefetchWorklist, 0));
     model.on("change:form", () => {
         s.form = Object.assign({}, s.form, model.get("form") || {});

@@ -349,3 +349,11 @@ def test_one_confirm_records_once_and_focus_mode_counts_what_is_open():
         "wl_confirm_once.js",
         PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
     )
+
+
+def test_a_failed_policy_simulation_does_not_keep_simulating():
+    _run(
+        "policy_sim_fails.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py")
+        + ":policy_simulation_fails",
+    )

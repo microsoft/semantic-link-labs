@@ -978,3 +978,16 @@ def ren_asked_to_decide_and_run(ren_reads_denied: bool = False):
     return controller(
         store=adi.session.store, fabric=fabric, actor="ren@contoso.com", plan=False
     )
+
+
+def policy_simulation_fails():
+    """Microsoft default adopted, but simulating a draft fails (an unexpected error)."""
+
+    ctl, widget, fabric = controller()
+    ctl.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("The simulation could not read the plan.")
+
+    ctl.session.simulate_policy = fail
+    return ctl, widget, fabric
