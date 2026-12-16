@@ -40,6 +40,7 @@ const live = require("./live.js");
   out(/lh_sales/.test(text('[data-testid="picker-recommended"]')) && !!$("[data-pick-userec]"), "the recommendation comes first, with Use recommended");
   out(/Sales.*Sales.*lh_sales/.test(text('[data-testid="picker-footer"]')), "the footer says where it lands: " + text('[data-testid="picker-footer"] .ui-crumb'));
   const wsOpts = $$('[data-testid="picker-col-workspace"] [data-pick-ws]');
+  out(wsOpts.length > 0 && wsOpts.every((o) => o.title === o.querySelector(".nm").textContent), "workspace options show the full name in a tooltip");
   const ro = wsOpts.find((o) => /View only/.test(o.textContent));
   out(!!ro && ro.getAttribute("aria-disabled") !== "true" && /someone with write will need to run it/.test(ro.textContent), "a view-only workspace can be chosen, and says who runs it");
   out(wsOpts.indexOf(ro) === wsOpts.length - 1, "it is listed after the workspaces you can write to");
