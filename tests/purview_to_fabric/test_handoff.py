@@ -783,3 +783,17 @@ def test_who_can_write_survives_an_unnamed_person_and_a_failed_read(monkeypatch)
     monkeypatch.setattr(fabric, "list_workspace_principals", real)
     monkeypatch.setattr(type(adi), "_WRITERS_RETRY_SECONDS", 0.0)
     assert adi._writers(fakes.WS_SALES) == ["Ren \u00b7 ren@contoso.com"]
+
+
+def test_a_review_poll_keeps_what_an_open_hand_off_form_suggests():
+    # Seen as a stuck "loading" hand-off form: a review poll republished the hand-off
+    # state while the form waited for its suggestion, dropping it.
+    adi, aw, _ = happy_path.adi_cannot_write()
+    op = next(o for o in adi.session.plan()["operations"] if o.get("run_blocked"))
+    key = '{"op_id": "x"}'
+    adi.handle({"action": "handoff_suggest", "key": key, "op_id": op["op_id"]})
+    suggest = aw.tasks["handoff"]["suggest"]
+    assert suggest["key"] == key and suggest["groups"]
+    adi._review_token = object()
+    adi.handle({"action": "poll_reviews"})
+    assert aw.tasks["handoff"]["suggest"] == suggest

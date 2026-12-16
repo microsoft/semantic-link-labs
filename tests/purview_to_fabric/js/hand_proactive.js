@@ -29,7 +29,7 @@ const live = require("./live.js");
   out(!!$('[data-testid="x-selbar"] [data-testid="x-hand"]'), "the selection bar offers Hand off to run");
   await click($('[data-testid="x-hand"]'));
   for (let i = 0; i < 40 && !$('[data-testid="hand-groups"] [data-testid="hand-ws"]'); i++) await settle();
-  out(!!form() && $$('[data-testid="hand-ws"]').length >= 1, "it opens the hand off form, suggested per workspace: " + (($('[data-testid="hand-groups"]') || {}).textContent || "").trim().slice(0, 120));
+  out(!!form() && $$('[data-testid="hand-ws"]').length >= 1, "it opens the hand off form, suggested per workspace: " + ((form() || {}).textContent || "no form").replace(/\s+/g, " ").trim().slice(0, 160));
   // The Who picker: type-ahead, writers first with badges, keyboard, Microsoft Entra fallback.
   const who = () => form().querySelector('[data-ask-field="person"]');
   const opts = () => [...form().querySelectorAll('[role="listbox"] [role="option"]')];

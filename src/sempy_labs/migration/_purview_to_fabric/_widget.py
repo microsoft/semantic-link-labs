@@ -9896,7 +9896,13 @@ class MigrationController(
 
     def _publish_handoff(self) -> None:
         tasks = dict(getattr(self.widget, "tasks", None) or {})
-        tasks["handoff"] = self._handoff()
+        handoff = self._handoff()
+        # An open hand-off form keeps what it suggests (a review poll republishes this
+        # while the form waits; without it the form would stay loading).
+        suggest = (tasks.get("handoff") or {}).get("suggest")
+        if suggest is not None and "suggest" not in handoff:
+            handoff = dict(handoff, suggest=suggest)
+        tasks["handoff"] = handoff
         self.widget.tasks = tasks
 
     def ask_approve(self, data: Dict[str, Any]) -> None:
