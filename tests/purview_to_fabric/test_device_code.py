@@ -433,9 +433,9 @@ def test_the_way_to_connect_is_shown_before_the_migration_state_opens(monkeypatc
         session = real(form)
         connect = session.connect
 
-        def connecting():
+        def connecting(**kwargs):
             seen.append(dict(widget.connection))  # what the browser shows meanwhile
-            return connect()
+            return connect(**kwargs)
 
         session.connect = connecting
         return session
