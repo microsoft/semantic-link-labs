@@ -721,3 +721,44 @@ def test_unsupported_trace_column_is_parsed_from_the_service_error():
         is None
     )
     assert engine._unsupported_trace_column("Access denied", wanted) is None
+
+
+def test_monitoring_selection_becomes_the_workload(setup):
+    setup.update(
+        source="monitoring",
+        monitoring=[
+            {"query": "EVALUATE {1}", "visualId": "v1"},
+            {"query": "EVALUATE {2}", "visualId": ""},
+        ],
+    )
+    queries, visuals, source = lt._scenario(setup)
+    assert queries == ["EVALUATE {1}", "EVALUATE {2}"]
+    assert visuals == [{"visualId": "v1", "visualTitle": "", "visualType": ""}, None]
+    assert source == "workspace monitoring"
+    setup["monitoring"] = []
+    with pytest.raises(ValueError, match="Select at least one query"):
+        lt._scenario(setup)
+
+
+def test_widget_reads_workspace_monitoring_for_the_model(widget, monkeypatch):
+    calls = []
+
+    def read(*args):
+        calls.append(args)
+        return {"enabled": True, "rows": []}
+
+    monkeypatch.setattr(lt.monitoring_ui, "read_monitoring_queries", read)
+    send = widget
+    reply = send(
+        "monitoring",
+        {
+            "workspace": "ws",
+            "dataset": "ds",
+            "dataset_name": "Sales",
+            "range": "3d",
+            "top": 20,
+            "grouped": False,
+        },
+    )
+    assert calls == [("ws", "Sales", "3d", 20, False)]
+    assert reply["dataset"] == "ds" and reply["monitoring"]["enabled"]

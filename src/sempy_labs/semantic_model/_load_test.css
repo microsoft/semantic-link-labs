@@ -39,6 +39,7 @@
 .slls-load .lt-sub { gap: 5px; }
 .slls-load .lt-sub > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slls-load .lt-columns { grid-template-columns: 1.15fr 1fr; }
+.slls-load .lt-columns.lt-wide { grid-template-columns: minmax(0, 1fr); }
 .slls-load .lt-row, .slls-load .lt-footer {
     display: flex;
     align-items: center;

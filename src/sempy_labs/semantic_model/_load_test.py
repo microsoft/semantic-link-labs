@@ -15,6 +15,7 @@ from uuid import UUID
 from sempy._utils._log import log
 
 from sempy_labs import _ui_components as ui
+from sempy_labs import _workspace_monitoring_ui as monitoring_ui
 from sempy_labs._helper_functions import (
     resolve_dataset_name_and_id,
     resolve_workspace_name_and_id,
@@ -92,6 +93,22 @@ def _scenario(data: dict) -> tuple[list, list, str]:
     if mode == "dax":
         queries = [q.strip() for q in data["queries"] if q.strip()]
         visuals, source = [None] * len(queries), "DAX editor"
+    elif mode == "monitoring":
+        selected = [
+            item for item in data.get("monitoring") or [] if str(item["query"]).strip()
+        ]
+        if not selected:
+            raise ValueError("Select at least one query from workspace monitoring.")
+        queries = [str(item["query"]).strip() for item in selected]
+        visuals = [
+            (
+                {"visualId": str(item["visualId"]), "visualTitle": "", "visualType": ""}
+                if item.get("visualId")
+                else None
+            )
+            for item in selected
+        ]
+        source = "workspace monitoring"
     elif mode == "upload":
         source = data["filename"]
         parser = (
@@ -392,6 +409,20 @@ def _model_roles(data: dict) -> dict:
     return {"roles": sorted(roles["Role"].astype(str).unique(), key=str.lower)}
 
 
+def _monitoring(data: dict) -> dict:
+    """The DAX queries workspace monitoring captured for the chosen model."""
+    return {
+        "dataset": data["dataset"],
+        "monitoring": monitoring_ui.read_monitoring_queries(
+            data["workspace"],
+            str(data["dataset_name"]),
+            str(data.get("range") or "1d"),
+            data.get("top") or 50,
+            bool(data.get("grouped", True)),
+        ),
+    }
+
+
 def _dax_spans(text: str) -> list:
     """Splits DAX into ``{text, kind}`` spans for syntax coloring."""
     from sempy_labs.semantic_model._dax_perf import _classify_dax_spans
@@ -442,6 +473,7 @@ def _assets() -> tuple[str, str]:
         + ui.scoped_button_press_css(root)
         + ui.fullscreen_css(root, "load-fullscreen")
         + Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
+        + monitoring_ui.scoped_workspace_monitoring_css(root)
     )
     header = ui.render_header_html(
         "DAX Load Test",
@@ -479,6 +511,8 @@ def _assets() -> tuple[str, str]:
         ui.SEARCH_SELECT_JS
         + ui.MULTI_SELECT_JS
         + ui.CHART_JS
+        + ui.TABLE_COLUMN_RESIZE_JS
+        + monitoring_ui.WORKSPACE_MONITORING_JS
         + ui.fullscreen_setup_js()
         + Path(__file__)
         .with_suffix(".js")
@@ -502,8 +536,9 @@ def load_test(
     Simulates concurrent report users against a semantic model's XMLA
     endpoint with the notebook user's permissions (or a Service Principal set
     with ``sempy_labs.service_principal_authentication``); nothing else needs
-    to be installed. Choose a model, enter DAX or import a Performance
-    Analyzer JSON or trace JSONL file, and review the load before starting.
+    to be installed. Choose a model, enter DAX, select queries captured by
+    workspace monitoring, or import a Performance Analyzer JSON or trace
+    JSONL file, and review the load before starting.
     Effective identities, roles and CustomData, read-only replicas, engine
     tracing and Delta run history are supported. Keep the output open until
     the run finishes. Results stay on the driver unless a log folder or
@@ -626,6 +661,8 @@ def load_test(
             return {"lakehouses": ui.list_picker_lakehouses(data["destination"])}
         if action == "roles":
             return {"dataset": data["dataset"], **_model_roles(data)}
+        if action == "monitoring":
+            return _monitoring(data)
         if action == "lakehouse_info":
             from sempy_labs.semantic_model._load_test_persist import (
                 lakehouse_schemas,

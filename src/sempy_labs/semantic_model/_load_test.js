@@ -54,6 +54,7 @@ function render({ model, el }) {
                         </div>
                         <div class="lt-segments" role="group" aria-label="Query source">
                             <button data-mode="dax">Write DAX</button>
+                            <button data-mode="monitoring">Workspace monitoring</button>
                             <button data-mode="upload">Upload</button>
                             <button data-mode="file">File path</button>
                             <button data-mode="auto">Auto-detect</button>
@@ -61,6 +62,10 @@ function render({ model, el }) {
                         <div data-source="dax">
                             <div class="lt-queries"></div>
                             <button class="lt-link" data-btn="add">${icons.plus}Add query</button>
+                        </div>
+                        <div data-source="monitoring" hidden>
+                            <div class="lt-wm"></div>
+                            <p>Each virtual user runs the selected queries in order, slowest first.</p>
                         </div>
                         <div data-source="upload" hidden>
                             <label class="lt-drop">${icons.upload}Choose a JSON or JSONL file
@@ -76,7 +81,7 @@ function render({ model, el }) {
                         <p data-source="auto" hidden>Use the only JSON or JSONL file in notebook Resources, excluding the selected users file. Preview to verify the match.</p>
                         <div class="lt-preview" hidden></div>
                     </div>
-                    <div class="lt-card">
+                    <div class="lt-card lt-profile">
                         <div class="lt-row"><strong>${icons.sliders}Load profile</strong>
                             <select name="preset" aria-label="Load preset">
                                 <option value="default">Standard</option><option value="smoke">Quick check</option>
@@ -199,6 +204,30 @@ function render({ model, el }) {
     sllsSetupFullscreen(root, full, "load-fullscreen", icons.fullscreen, icons.fullscreen_exit);
 
     let source = "dax", upload = {}, pending = false, timer, restore = null, stopping = false;
+    // Captured queries for the chosen model, collected on request.
+    const monitoring = sllsCreateWorkspaceMonitoring({
+        onLoad: loadMonitoring,
+        actions: [{
+            label: "Edit in DAX editor", icon: icons.code,
+            title: "Copy the selected queries into the DAX editor to change them",
+            onClick: rows => {
+                $(".lt-queries").replaceChildren();
+                rows.forEach(row => addQuery(row.query));
+                source = "dax";
+                refresh();
+            },
+        }],
+    });
+    $(".lt-wm").appendChild(monitoring.el);
+    function loadMonitoring(params = monitoring.params()) {
+        if (!chosen) {
+            picking(true);
+            return notice("Select a workspace and semantic model.");
+        }
+        if (pending) return;
+        monitoring.setLoading(true);
+        send("monitoring", { workspace: chosen.workspace, dataset: chosen.dataset, dataset_name: chosen.datasetName, ...params });
+    }
     let usersUpload = {}, modelRoles = { dataset: null, roles: null, error: "" };
     const options = items => items.map(({ id, name }) => ({ value: id, label: name }));
     const pickers = {};
@@ -299,11 +328,14 @@ function render({ model, el }) {
         if (open) notice();
     }
     function choose() {
+        const previous = chosen?.dataset;
         chosen = {
             workspace: pickers.workspace.value, dataset: pickers.dataset.value,
             workspaceName: pickers.workspace.label, datasetName: pickers.dataset.label,
         };
         picking(false);
+        // Queries captured for another model don't apply.
+        if (chosen.dataset !== previous) monitoring.reset();
         refresh();
     }
     change.onclick = () => picking(true);
@@ -527,7 +559,7 @@ function render({ model, el }) {
         const preset = field("preset").value;
         if (preset === "custom") return;
         const values = preset === "smoke" ? [1, 10, 0, 1000, 1, 0] : [25, 60, 15, 10000, 1, 0];
-        $(".lt-columns").querySelectorAll("input[type=number]").forEach((input, i) => input.value = values[i]);
+        $(".lt-profile").querySelectorAll("input[type=number]").forEach((input, i) => input.value = values[i]);
         refresh();
     };
     function refresh() {
@@ -537,6 +569,8 @@ function render({ model, el }) {
         button("pick").disabled = !pickers.dataset.value;
         root.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === source)));
         root.querySelectorAll("[data-source]").forEach(p => p.hidden = p.dataset.source !== source);
+        // The monitoring table needs the full width of the form.
+        $(".lt-columns").classList.toggle("lt-wide", source === "monitoring");
         $(".lt-file").textContent = upload.filename || "";
         const rows = $(".lt-queries").children;
         Array.from(rows).forEach((row, i) => {
@@ -574,7 +608,7 @@ function render({ model, el }) {
             + "Uses live capacity. Only test models you’re authorized to load test.";
     }
     form.oninput = e => {
-        if (e.target.type === "number" && e.target.closest(".lt-columns")) field("preset").value = "custom";
+        if (e.target.type === "number" && e.target.closest(".lt-profile")) field("preset").value = "custom";
         refresh();
     };
     form.onsubmit = e => e.preventDefault();
@@ -598,6 +632,7 @@ function render({ model, el }) {
         data.users_json = data.identity === "inline" ? JSON.stringify(identities()) : "";
         if (data.identity === "file") Object.assign(data, usersUpload);
         if (data.identity === "current") data.user_number = 1;
+        if (source === "monitoring") data.monitoring = monitoring.selected().map(({ query, visualId }) => ({ query, visualId }));
         return data;
     }
     function download(name, data) {
@@ -609,8 +644,14 @@ function render({ model, el }) {
     }
     button("save").onclick = () => {
         const data = config();
-        if (source !== "upload") { delete data.content; delete data.filename; }
-        if (source !== "dax") data.queries = [""];
+        if (data.source === "monitoring") {
+            // Monitoring history moves on, so save the selected queries themselves.
+            if (!data.monitoring.length) return notice("Select at least one query from workspace monitoring.");
+            Object.assign(data, { source: "dax", queries: data.monitoring.map(item => item.query) });
+            delete data.monitoring;
+        }
+        if (data.source !== "upload") { delete data.content; delete data.filename; }
+        if (data.source !== "dax") data.queries = [""];
         download(`${data.name}.json`, { format: "slls-load-1", data });
     };
     button("open").onclick = () => field("config").click();
@@ -668,6 +709,7 @@ function render({ model, el }) {
             if (data.schema && /[\\/.:\s]/.test(data.schema)) return fail("Schema names can't contain spaces, slashes, periods or colons.");
         }
         if (action !== "probe" && source === "upload" && !data.content) return notice("Choose a query file to upload.");
+        if (action !== "probe" && source === "monitoring" && !data.monitoring.length) return notice("Select at least one query from workspace monitoring.");
         if (action !== "preview" && data.identity === "inline" && !identities().length) return notice("Enter at least one identity, or run as the notebook user.");
         if (action !== "preview" && data.identity === "file" && !data.users_content && !data.users_file) return notice("Upload a users file or enter its path.");
         if (action === "start" && data.user_ramp_time_sec > data.duration_seconds) return notice("Ramp-up cannot be longer than the test.");
@@ -700,7 +742,8 @@ function render({ model, el }) {
         $(".lt-busy").textContent = ({
             start: "Preparing the workload and checking the first identity…",
             probe: "Checking identity…", preview: "Reading queries…", list: "Loading models…", format: "Formatting DAX…",
-            lakehouses: "Loading lakehouses…", lakehouse_info: "Loading schemas…", roles: "Loading roles…", stop: "Stopping…", download: "Downloading…"
+            lakehouses: "Loading lakehouses…", lakehouse_info: "Loading schemas…", roles: "Loading roles…", stop: "Stopping…", download: "Downloading…",
+            monitoring: "Reading workspace monitoring…"
         })[action] || "";
         model.set("pending_action", { action, data });
         model.set("run", model.get("run") + 1);
@@ -866,6 +909,7 @@ function render({ model, el }) {
         $("fieldset").disabled = r.running;
         $(".lt-busy").textContent = "";
         button("reload").classList.remove("sl-spinning");
+        monitoring.setLoading(false);
         root.querySelectorAll(".lt-icon-btn.lt-loading").forEach(b => b.classList.remove("lt-loading"));
         const saved = restore;
         restore = null;
@@ -893,6 +937,8 @@ function render({ model, el }) {
             else refresh();
         } else if (r.action === "roles") {
             if (r.dataset === chosen?.dataset) applyRoles(r);
+        } else if (r.action === "monitoring") {
+            if (r.dataset === chosen?.dataset) monitoring.setResult(r.monitoring);
         } else if (r.action === "lakehouse_info") {
             showSchemas(r);
             refresh();

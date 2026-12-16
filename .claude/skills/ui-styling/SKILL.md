@@ -56,6 +56,24 @@ Semantic Link Labs has exactly two supported patterns for interactive UI tools. 
 | `SWITCH_CSS` | On/off **toggle switch** for a native `<input type="checkbox" role="switch" class="slls-switch">`. Use switches, not checkboxes, for on/off settings. |
 | `CHART_CSS`, `CHART_JS` | Native SVG **time-series chart** (`sllsTimeChart(container, { title, subtitle, x, bucket, format, series })`) with legend, gridlines and hover tooltip. Series types: `line`, `area`, `band` (min–max), stacked `bar`; colors are token names (`accent`, `danger`, `chart-1` … `chart-5`), so charts follow light/dark mode without re-rendering. Use it instead of matplotlib images for any chart shown inside a widget. Reference: `semantic_model._load_test`. |
 
+### Reusable component modules
+
+Larger reusable components live in their own module next to it. The
+**Workspace Monitoring query picker** (`sempy_labs._workspace_monitoring_ui`,
+with sibling `.js`/`.css` files) lists the DAX queries workspace monitoring
+captured for a model — a sortable, searchable, resizable table with row
+selection, mirroring the Tools app's workspace monitoring pane. Kernel side,
+call `read_monitoring_queries(workspace, dataset_name, time_range, top, grouped)`
+and return its payload; frontend, embed `WORKSPACE_MONITORING_JS` (after
+`TABLE_COLUMN_RESIZE_JS`) and `scoped_workspace_monitoring_css(root)` (after the
+tool's own CSS), then
+`sllsCreateWorkspaceMonitoring({ onLoad, onChange, actions })` and append its
+`el`. Queries are collected only when the user selects **Collect queries**
+(never on opening the tool or changing the range/top). The host owns the round
+trip: `onLoad({ range, top, grouped })` sends the
+request, `setLoading(flag)` / `setResult(payload)` show the outcome, and
+`selected()` returns the chosen rows. Reference: `semantic_model._load_test`.
+
 ### When to extend `_ui_components`
 
 Add a new export to `_ui_components.py` whenever the same visual element appears (or *should* appear) in more than one tool. Typical candidates: a new icon, a shared button style, a status-pill style, a confirmation-dialog component, a toast/notification helper. Do **not** copy-paste CSS or SVGs between widgets — promote them to `_ui_components` instead.
