@@ -2350,17 +2350,18 @@ function render({ model, el }) {
         s.homeAsked = key;
         setTimeout(() => bgDispatch("home_summary"), 0);
     }
-    function startupMessage(key, text, error) {
+    function startupMessage(key, text, error, loadingId) {
         const timeout = key === "home" ? HOME_SUMMARY_TIMEOUT_MS : KERNEL_SILENT_MS;
         s.startupWait = s.startupWait || {};
         if (s.startupWait[key] == null) {
             s.startupWait[key] = Date.now();
-            setTimeout(() => { if (root.isConnected) draw(); }, timeout);
+            const timer = setTimeout(() => { if (root.isConnected) draw(); }, timeout);
+            if (key === "plan") s.planWaitTimer = timer;
         }
         if (error || Date.now() - s.startupWait[key] >= timeout) {
             return `<div role="alert" class="slls-pv2fab-note bad">${esc(error || "The notebook has not answered yet. Check the kernel connection or try again.")} <button type="button" class="slls-pv2fab-link" data-startup-retry="${key}" ${busyAttr()}>Try again</button></div>`;
         }
-        return `<div role="status"><p class="slls-pv2fab-hint">${esc(text)}</p>${K.skeleton(2)}</div>`;
+        return `<div role="status"${loadingId ? ` data-testid="${loadingId}" aria-busy="true"` : ""}><p class="slls-pv2fab-hint">${esc(text)}</p>${K.skeleton(2)}</div>`;
     }
     // Overview defers the Worklist on a large plan (a faster cold start); it is built
     // once in the background as soon as nothing else runs, so Plan opens ready.
@@ -2377,9 +2378,17 @@ function render({ model, el }) {
             box.innerHTML = reading ? `<div class="slls-pv2fab-empty" data-testid="plan-discovering">Discovery is still running. The plan appears here when it finishes.</div>` : `<div class="slls-pv2fab-empty">Run an inventory first.</div>`;
             return true;
         }
+        const p = plan();
+        if (!p.plan_id && p.problem) {
+            const questions = p.saved_questions || [];
+            const saved = title === "Open decisions" && questions.length ? `<h3>Open decisions in the saved plan</h3><p class="slls-pv2fab-hint">Read only until you refresh. These decisions may have changed since the plan was saved.</p><ul>${questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>${p.saved_questions_total > questions.length ? `<p>${esc(num(p.saved_questions_total - questions.length))} more changes with open decisions</p>` : ""}` : "";
+            box.innerHTML = pageHead(title, detail) + `<div role="alert" class="slls-pv2fab-note ${p.review_required ? "warn" : "bad"}" data-testid="plan-preparation-problem">${esc(p.problem)} <button type="button" class="slls-pv2fab-link" data-plan ${busyAttr()}>${p.review_required ? "Refresh plan" : "Try again"}</button></div>` + saved;
+            return true;
+        }
         requestSavedPlan();
-        if (!plan().plan_id && (model.get("busy") || s.pending || s.savedScheduled || unfinished().some((a) => a.action === "plan"))) {
-            box.innerHTML = pageHead(title, detail) + `<div data-testid="plan-loading" aria-busy="true">${card(I.book, title === "Open decisions" ? "Preparing your open decisions\u2026" : title === "Run" ? "Checking changes ready to approve\u2026" : title === "Policy" ? "Counting changes for each rule\u2026" : "Finding where each change lands\u2026", K.skeleton(4))}</div>`;
+        if (!p.plan_id && (s.savedScheduled || unfinished().some((a) => a.action === "plan"))) {
+            const text = title === "Open decisions" ? "Preparing your open decisions\u2026" : title === "Run" ? "Checking changes ready to approve\u2026" : title === "Policy" ? "Counting changes for each rule\u2026" : "Finding where each change lands\u2026";
+            box.innerHTML = pageHead(title, detail) + card(I.book, "Prepare the changes", startupMessage("plan", text, null, "plan-loading"));
             return true;
         }
         if (!plan().plan_id) {
@@ -4516,9 +4525,9 @@ function render({ model, el }) {
     function worklistHtml(dv) {
         const { rows, at, row } = wlCurrent();
         const w = wlData();
-        if (w.loading) return `<div class="slls-pv2fab-card" data-testid="wl-loading" role="status" aria-live="polite"><h3>Loading open decisions\u2026</h3><p class="slls-pv2fab-muted">Reading your saved plan. This can take a moment for a large estate.</p>${K.skeleton ? K.skeleton(3) : ""}</div>`;
-        if (w.problem) {
-            return `<div class="slls-pv2fab-card" data-testid="questions-degraded" role="alert"><h3>Open decisions need attention</h3><p>${esc(w.problem)}</p><button class="slls-pv2fab-btn" data-dtab-go="all">Review changes</button><button class="slls-pv2fab-btn" data-plan ${busyAttr()}>Try again</button></div>`;
+        if (w.loading && !plan().problem) return `<div class="slls-pv2fab-card" data-testid="wl-loading" role="status" aria-live="polite"><h3>Loading open decisions\u2026</h3><p class="slls-pv2fab-muted">Reading your saved plan. This can take a moment for a large estate.</p>${K.skeleton ? K.skeleton(3) : ""}</div>`;
+        if (w.problem || (plan().problem && !row)) {
+            return `<div class="slls-pv2fab-card" data-testid="questions-degraded" role="alert"><h3>Open decisions need attention</h3><p>${esc(plan().problem || w.problem)}</p><button class="slls-pv2fab-btn" data-dtab-go="all">Review changes</button><button class="slls-pv2fab-btn" data-plan ${busyAttr()}>Try again</button></div>`;
         }
         if (!row) {
             return `<div class="slls-pv2fab-card" data-testid="wl-empty">${K.empty("check", "All changes are decided", `${num(stats().ready || 0)} ready`)}<button class="slls-pv2fab-btn primary" data-step="run">${esc(num(stats().ready || 0))} ready → Run</button> <button class="slls-pv2fab-link" data-dtab-go="all" data-testid="wl-explore">Explore the full plan \u2192</button></div>`;
@@ -6521,7 +6530,7 @@ function render({ model, el }) {
         if (event.target.closest("[data-notice-dismiss]")) { drawStatus(); return; }
         if (event.target.closest("[data-inventory]")) { dispatch("inventory"); return; }
         if (event.target.closest("[data-preflight-run]")) { dispatch("preflight"); return; }
-        if (event.target.closest("[data-plan]")) { dispatch("plan"); return; }
+        if (event.target.closest("[data-plan]")) { delete (s.startupWait || {}).plan; dispatch("plan"); return; }
         const manualStep = event.target.closest("[data-run-manual-step]");
         if (manualStep && !manualStep.disabled) {
             const op = viewRows("manual").find((o) => o.op_id === manualStep.dataset.runManualStep);
@@ -6637,7 +6646,7 @@ function render({ model, el }) {
         if (startupRetry) {
             const key = startupRetry.dataset.startupRetry;
             delete s.startupWait[key];
-            if (key === "receiver") dispatch("plan", { saved: true });
+            if (key === "receiver" || key === "plan") dispatch("plan", { saved: true });
             else dispatch("home_summary");
             return;
         }
@@ -7667,7 +7676,14 @@ function render({ model, el }) {
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
     model.on("change:decide", () => { s.pendingScope = null; });
-    model.on("change:done", () => { s.pending = null; drawStatus(); });
+    model.on("change:done", () => {
+        s.pending = null;
+        if ((model.get("done") || {}).action === "plan") {
+            clearTimeout(s.planWaitTimer);
+            scheduleDraw("done");
+        }
+        drawStatus();
+    });
     // A simulation that finished without answering (it failed or was stopped; the
     // status says why) no longer shows "Simulating".
     model.on("change:done", () => {
@@ -11919,6 +11935,7 @@ class MigrationController(
                         asks=dict(home.get("asks") or {}, error=message),
                     )
                 if action == "plan":
+                    self.widget.plan = dict(self.widget.plan or {}, problem=message)
                     tasks = self.widget.tasks or {}
                     handoff = tasks.get("handoff") or {}
                     if handoff.get("loading"):
@@ -13166,6 +13183,23 @@ class MigrationController(
             except MigrationBlockedError as exc:
                 if receiver_startup:
                     raise
+                # The saved rows are already cached by the approval guard. Show
+                # them as a read-only summary, not as the current actionable plan.
+                questions = []
+                total = 0
+                for op in session.saved_operations():
+                    task = session.state.get("tasks", op["op_id"]) or {}
+                    if task.get("status") == contract.APPLIED or not open_decisions(op):
+                        continue
+                    total += 1
+                    if len(questions) < 20:
+                        questions.append(op.get("title") or "Untitled change")
+                self.widget.plan = {
+                    "problem": str(exc),
+                    "review_required": True,
+                    "saved_questions": questions,
+                    "saved_questions_total": total,
+                }
                 self.widget.home = {
                     "partial": True,
                     "plan_state": "review",

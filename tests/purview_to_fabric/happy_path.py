@@ -991,3 +991,65 @@ def policy_simulation_fails():
 
     ctl.session.simulate_policy = fail
     return ctl, widget, fabric
+
+
+def owner_reopens_with_an_agent_review_and_approved_work():
+    """The owner returns after Ren ran two shortcuts and Copilot requested review."""
+    from sempy_labs.migration._purview_to_fabric._agent import PurviewToFabricSession
+    from sempy_labs.migration._purview_to_fabric import _contract as contract
+
+    ren, rw, fabric = ren_asked_to_decide_and_run()
+    ren.handle({"action": "plan", "saved": True})
+    connection = next(
+        k
+        for k, c in fabric.connections.items()
+        if c["displayName"] == "contosofin finance lake"
+    )
+    ren._publish_plan(
+        ren.session.decide_many(
+            [
+                (f"shortcut|data_map:asset:{g}", "connection", connection)
+                for g in FINANCE_SHORTCUTS
+            ]
+        )
+    )
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert asked["ready"] == 2, rw.status
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    assert rw.execution["run"]["applied"] == 2, rw.execution
+
+    plan = ren.session.held_plan() or ren.session.plan()
+    ready = next(
+        op
+        for op in plan["operations"]
+        if op["status"] == "ready"
+        and (ren.session.state.get("tasks", op["op_id"]) or {}).get("status")
+        != contract.APPLIED
+    )
+    ren.session.approve([ready["op_id"]], plan=plan)
+    store = ren.session.store
+    agent = PurviewToFabricSession(ren.session, agent="GitHub Copilot")
+    proposal = agent.propose(
+        [{"intent": "wave", "op_id": ready["op_id"], "value": "Marketing"}],
+        rationale="Review Marketing before the rest of the migration.",
+    )
+    agent.request_review(
+        "Please review the Marketing proposal.", proposal["proposal_id"]
+    )
+    return controller(store=store, fabric=fabric, actor="adi@contoso.com", plan=False)
+
+
+def plan_preparation_fails():
+    ctl, widget, fabric = controller(plan=False)
+
+    def fail(**_kwargs):
+        raise RuntimeError("The saved plan could not be opened.")
+
+    ctl.session.plan_from_saved = fail
+    return ctl, widget, fabric

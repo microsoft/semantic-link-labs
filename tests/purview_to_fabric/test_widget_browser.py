@@ -357,3 +357,20 @@ def test_a_failed_policy_simulation_does_not_keep_simulating():
         PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py")
         + ":policy_simulation_fails",
     )
+
+
+def test_plan_shows_saved_decisions_when_pending_approvals_prevent_a_refresh():
+    _run(
+        "plan_preparation_problem.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py")
+        + ":owner_reopens_with_an_agent_review_and_approved_work",
+    )
+
+
+def test_plan_shows_a_retry_after_preparation_fails():
+    _run(
+        "plan_preparation_problem.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py")
+        + ":plan_preparation_fails",
+        PV2FAB_PLAN_READ_FAIL="1",
+    )
