@@ -2659,6 +2659,135 @@ def scoped_button_press_css(root_selector: str) -> str:
     return _scope_css(root_selector, BUTTON_PRESS_CSS)
 
 
+# ---------------------------------------------------------------------------
+# "About this tool" info dialog
+# ---------------------------------------------------------------------------
+# A header info button opens a dialog summarizing the tool's capabilities as a
+# grid of feature cards (the DAX Perf Optimizer's design). Inject
+# ``scoped_info_dialog_css(root)`` into the widget stylesheet and
+# ``INFO_DIALOG_JS`` into its ESM module, then call
+# ``sllsSetupInfoDialog(root, button, { title, icon, intro, features })`` with a
+# ``sl-theme-btn`` placed just left of the full-screen button.
+INFO_DIALOG_CSS: str = """\
+.sl-info-overlay {
+    position: absolute; inset: 0; z-index: 80; display: flex;
+    align-items: flex-start; justify-content: center; padding: 20px;
+    border-radius: 12px; background: rgba(0, 0, 0, 0.45);
+}
+.sl-info-overlay[hidden] { display: none; }
+.sl-info-dialog {
+    width: min(100%, 680px); max-height: min(82vh, 720px); overflow: auto; padding: 20px;
+    border: 1px solid var(--ui-border); border-radius: 12px;
+    background: var(--ui-bg-solid); box-shadow: var(--ui-shadow-lg); outline: none;
+}
+.sl-info-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.sl-info-logo {
+    display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+    width: 32px; height: 32px; color: var(--ui-accent);
+}
+.sl-info-logo svg { width: 28px; height: 28px; }
+.sl-info-title { margin: 0; color: var(--ui-text); font-size: 17px; font-weight: 650; }
+.sl-info-close {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; margin-left: auto; padding: 0; border: 0; border-radius: 6px;
+    background: transparent; color: var(--ui-text-secondary); cursor: pointer;
+}
+.sl-info-close:hover { background: var(--ui-bg-hover); color: var(--ui-text); }
+.sl-info-close svg { width: 16px; height: 16px; }
+.sl-info-intro { margin: 0 0 16px; color: var(--ui-text-secondary); font-size: 13px; line-height: 1.5; }
+.sl-info-features {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px;
+    margin: 0; padding: 0; list-style: none;
+}
+.sl-info-feature {
+    display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px;
+    border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-bg-secondary);
+    color: var(--ui-text-secondary); font-size: 12px; line-height: 1.45;
+}
+.sl-info-feature-icon {
+    display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+    width: 24px; height: 24px; color: var(--ui-accent);
+}
+.sl-info-feature-icon svg { width: 18px; height: 18px; }
+.sl-info-feature-copy { min-width: 0; }
+.sl-info-feature strong { display: block; margin-bottom: 2px; color: var(--ui-text); font-size: 13px; font-weight: 600; }
+"""
+
+
+def scoped_info_dialog_css(root_selector: str) -> str:
+    """Return :data:`INFO_DIALOG_CSS` with every rule prefixed by ``root_selector``.
+
+    The widget root must be positioned (e.g. ``position: relative``) so the
+    dialog's overlay covers it.
+
+    Parameters
+    ----------
+    root_selector : str
+        A CSS selector for the widget's root container.
+
+    Returns
+    -------
+    str
+        The scoped CSS as a single string.
+    """
+    return _scope_css(root_selector, INFO_DIALOG_CSS)
+
+
+INFO_DIALOG_JS: str = r"""
+function sllsSetupInfoDialog(root, button, info) {
+    const overlay = document.createElement("div");
+    overlay.className = "sl-info-overlay";
+    overlay.hidden = true;
+    const dialog = document.createElement("section");
+    dialog.className = "sl-info-dialog";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-label", info.title);
+    dialog.tabIndex = -1;
+    dialog.innerHTML = `<div class="sl-info-head"><span class="sl-info-logo"></span><h2 class="sl-info-title"></h2>
+        <button class="sl-info-close" type="button" aria-label="Close">__SLLS_INFO_CLOSE__</button></div>
+        <p class="sl-info-intro"></p><ul class="sl-info-features"></ul>`;
+    dialog.querySelector(".sl-info-logo").innerHTML = info.icon || "";
+    dialog.querySelector(".sl-info-title").textContent = info.title;
+    dialog.querySelector(".sl-info-intro").textContent = info.intro || "";
+    for (const feature of info.features || []) {
+        const item = document.createElement("li");
+        item.className = "sl-info-feature";
+        item.innerHTML = `<span class="sl-info-feature-icon">${feature.icon || ""}</span><div class="sl-info-feature-copy"><strong></strong><span></span></div>`;
+        item.querySelector("strong").textContent = feature.title;
+        item.querySelector(".sl-info-feature-copy span").textContent = feature.text;
+        dialog.querySelector(".sl-info-features").appendChild(item);
+    }
+    overlay.appendChild(dialog);
+    root.appendChild(overlay);
+    button.title = button.title || "About this tool";
+    button.setAttribute("aria-label", button.getAttribute("aria-label") || button.title);
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-expanded", "false");
+    function open() {
+        overlay.hidden = false;
+        button.setAttribute("aria-expanded", "true");
+        dialog.focus();
+    }
+    function close() {
+        overlay.hidden = true;
+        button.setAttribute("aria-expanded", "false");
+        button.focus();
+    }
+    button.addEventListener("click", open);
+    dialog.querySelector(".sl-info-close").addEventListener("click", close);
+    overlay.addEventListener("click", event => { if (event.target === overlay) close(); });
+    overlay.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            event.stopPropagation();
+            close();
+        }
+    });
+    return { open, close };
+}
+""".replace("__SLLS_INFO_CLOSE__", ICONS["close"])
+
+
 def _escape_html(value: str) -> str:
     return (
         str(value)

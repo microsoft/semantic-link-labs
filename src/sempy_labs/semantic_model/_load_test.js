@@ -220,6 +220,36 @@ function render({ model, el }) {
     model.on("change:dark_mode", applyTheme);
     applyTheme();
     sllsSetupFullscreen(root, full, "load-fullscreen", icons.fullscreen, icons.fullscreen_exit);
+    // "About this tool", just left of the full-screen button.
+    const about = document.createElement("button");
+    about.type = "button";
+    about.className = "sl-theme-btn";
+    about.innerHTML = icons.info;
+    about.title = "About the DAX Load Test";
+    full.before(about);
+    sllsSetupInfoDialog(root, about, {
+        title: "DAX Load Test", icon: icons.activity,
+        intro: "Simulate many report users querying a semantic model at the same time, to see how the model and its capacity "
+            + "hold up under load. Runs in the notebook with nothing else to install; the load engine is based on FabricDaxLoadTest.",
+        features: [
+            { icon: icons.code, title: "Write or import queries",
+                text: "Write DAX with syntax coloring and DAX Formatter, or import a Performance Analyzer export, a JSON list of queries or a Profiler trace." },
+            { icon: icons.activity, title: "Workspace monitoring",
+                text: "Pick from the model's slowest recent queries recorded by workspace monitoring, with their run counts and failures." },
+            { icon: icons.camera, title: "Report capture",
+                text: "Capture the DAX queries a report's visuals send by viewing every page of the selected reports out of sight." },
+            { icon: icons.play, title: "Run queries first",
+                text: "Run one query or all of them once to check they succeed and see row counts and durations, and cancel at any time." },
+            { icon: icons.sliders, title: "Realistic load",
+                text: "Set virtual users, ramp-up, pauses, parallel queries per user, the read-only replica and what happens when a query fails." },
+            { icon: icons.shield_check, title: "Identities and row-level security",
+                text: "Run as the notebook user or as effective identities with roles and custom data, and check which user and roles each identity runs with." },
+            { icon: icons.cpu, title: "Live metrics and engine trace",
+                text: "Watch queries per second, latency percentiles and driver CPU as the test runs, and chart engine CPU and capacity throttling." },
+            { icon: icons.history, title: "Results and history",
+                text: "Download logs and summaries, save run history to lakehouse Delta tables, reopen earlier runs and save setups to run again." },
+        ],
+    });
 
     let source = "dax", upload = {}, pending = false, timer, restore = null, stopping = false;
     // Queries run once outside a load test: the latest run's status, polled while active.

@@ -617,6 +617,7 @@ def _assets() -> tuple[str, str]:
         + ui.scoped_header_css(root)
         + ui.scoped_attribution_css(root)
         + ui.scoped_button_press_css(root)
+        + ui.scoped_info_dialog_css(root)
         + ui.fullscreen_css(root, "load-fullscreen")
         + Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
         + picker_ui.scoped_query_picker_css(root)
@@ -665,6 +666,8 @@ def _assets() -> tuple[str, str]:
         "flame",
         "cpu",
         "server",
+        "info",
+        "camera",
         "workspace",
         "semantic_model",
         "daxformatter",
@@ -681,6 +684,7 @@ def _assets() -> tuple[str, str]:
         + monitoring_ui.WORKSPACE_MONITORING_JS
         + capture_ui.REPORT_CAPTURE_JS
         + ui.fullscreen_setup_js()
+        + ui.INFO_DIALOG_JS
         + Path(__file__)
         .with_suffix(".js")
         .read_text(encoding="utf-8")
