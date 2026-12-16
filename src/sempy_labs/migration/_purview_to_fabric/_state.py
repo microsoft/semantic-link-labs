@@ -1305,6 +1305,10 @@ class LakehouseStateStore(StateStore):
 
         from sempy_labs._helper_functions import _pure_python_notebook
 
+        if not self._direct and not self._exists(path):
+            # A fresh lakehouse has no migration table. Don't start Spark or open
+            # Delta just to check the version, and let existence-check errors surface.
+            return -1
         try:
             if self._direct or _pure_python_notebook():
                 try:

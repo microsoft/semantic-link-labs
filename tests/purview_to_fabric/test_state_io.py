@@ -268,6 +268,40 @@ def test_plan_records_are_committed_after_their_operations(tmp_path):
     assert sum(1 for e in events[:first_end] if e[0] == "start") >= 3
 
 
+@pytest.mark.parametrize("denied", [False, True])
+def test_list_migrations_checks_table_existence_before_starting_spark(
+    monkeypatch, denied
+):
+    import sempy_labs._helper_functions as helpers
+
+    probes = []
+
+    def exists(path):
+        probes.append(path)
+        if denied:
+            raise PermissionError("missing lakehouse access")
+        return False
+
+    utils = types.ModuleType("notebookutils")
+    utils.fs = SimpleNamespace(exists=exists)
+    monkeypatch.setitem(sys.modules, "notebookutils", utils)
+    monkeypatch.setattr(helpers, "_pure_python_notebook", lambda: False)
+    monkeypatch.setattr(
+        helpers,
+        "_create_spark_session",
+        lambda: pytest.fail("The existence check should not start Spark"),
+    )
+    store = object.__new__(LakehouseStateStore)
+    monkeypatch.setattr(store, "_table_path", lambda name: f"Tables/dbo/{name}")
+
+    if denied:
+        with pytest.raises(PermissionError, match="missing lakehouse access"):
+            store.list_migrations()
+    else:
+        assert store.list_migrations() == []
+    assert probes == ["Tables/dbo/purview_migration_migration"]
+
+
 def test_spark_table_versions_fall_back_to_listing_the_delta_log(monkeypatch):
     import sempy_labs._helper_functions as helpers
     from sempy_labs.migration._purview_to_fabric._state import LakehouseStateStore
@@ -288,7 +322,9 @@ def test_spark_table_versions_fall_back_to_listing_the_delta_log(monkeypatch):
         "00000000000000000011.json",
     ]
     utils = types.ModuleType("notebookutils")
-    utils.fs = SimpleNamespace(ls=lambda p: [SimpleNamespace(name=n) for n in names])
+    utils.fs = SimpleNamespace(
+        exists=lambda p: True, ls=lambda p: [SimpleNamespace(name=n) for n in names]
+    )
     monkeypatch.setitem(sys.modules, "notebookutils", utils)
     store = object.__new__(LakehouseStateStore)
     assert store._version("abfss://ws@onelake/lh/Tables/t") == 11
