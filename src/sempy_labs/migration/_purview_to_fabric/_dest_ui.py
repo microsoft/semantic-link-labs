@@ -168,6 +168,20 @@ class DestinationsMixin(GlanceMixin):
             value = destinations.entry(decisions, gid) if decisions else None
             g["entry"] = destinations.summarize(value) if value else None
             g["value"] = value
+            record = (
+                decisions.record(destinations.subject(gid), destinations.ASPECT)
+                if value
+                else None
+            ) or {}
+            provenance = record.get("provenance") or {}
+            g["decided_by_you"] = bool(
+                record
+                and not (
+                    record.get("virtual")
+                    or provenance.get("policy")
+                    or provenance.get("rule")
+                )
+            )
             accounts = sorted(g["accounts"].values(), key=lambda a: -a["items"])
             for a in accounts:
                 own = destinations.entry(decisions, a["gid"]) if decisions else None
@@ -1040,6 +1054,7 @@ class DestinationsMixin(GlanceMixin):
                     "entry",
                     "status",
                     "accounts",
+                    "decided_by_you",
                 )
             }
             row["accounts_total"] = len(g["accounts"])
