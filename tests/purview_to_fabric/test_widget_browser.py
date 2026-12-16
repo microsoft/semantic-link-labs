@@ -65,6 +65,13 @@ def test_approved_decision_flow_policy_links_preview_and_shared_inspector():
     )
 
 
+def test_explore_inspector_preselects_the_destination_and_records_overrides():
+    _run(
+        "inspector_destination.js",
+        P2F_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":inspector_destination",
+    )
+
+
 def test_people_and_access_policy_drafts_and_saves_without_granting():
     _run(
         "policy_people.js",

@@ -740,6 +740,13 @@ class LandingPlanner:
         lakehouse_id = self.p.decisions.get(op["op_id"], "lakehouse")
         if not lakehouse_id:
             gid, entry = self._group_entry(op)
+            ws = (entry or {}).get("workspace") or {}
+            if op.get("destination_source") == "operation" and (
+                ws.get("new")
+                or str(ws.get("id") or self.workspace_id).casefold()
+                != str(workspace_id).casefold()
+            ):
+                return None
             lh = (entry or {}).get("lakehouse") or {}
             if lh.get("id"):
                 lakehouse_id = lh["id"]

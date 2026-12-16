@@ -2847,7 +2847,7 @@ function render({ model, el }) {
         const id = esc(op.op_id);
         const text = { workspace: "Workspace", lakehouse: "Lakehouse", connection: "Fabric connection" };
         const conn = inputs.find((i) => i.aspect === "connection");
-        const rows = inputs.map((i) => `<div class="p2f-ipick"><span class="l">${esc(text[i.aspect])}</span><div class="p2f-ipick-mount" data-insp-pick="${esc(i.aspect)}" data-op="${id}" data-value="${esc(i.value || "")}"></div></div>`).join("") +
+        const rows = inputs.map((i) => `<div class="p2f-ipick"><span class="l">${esc(text[i.aspect])}</span><div class="p2f-ipick-mount" data-insp-pick="${esc(i.aspect)}" data-op="${id}"></div></div>`).join("") +
             (conn ? ccOffer(`data-cc-open data-cc-label="${esc(op.source_label || op.title || "")}" data-cc-scope="${esc(JSON.stringify({ op_id: op.op_id }))}"`, !(model.get("connections") || []).length) : "");
         const raw = inputs.map((i) => `<div class="slls-p2f-row slls-p2f-inline"><input class="slls-p2f-input slls-p2f-mono" placeholder="${esc(i.label)}" title="${esc(i.label)}" aria-label="${esc(i.label)}" data-input="${id}" data-aspect="${esc(i.aspect)}" value="${esc(i.value)}"><button class="slls-p2f-btn" data-input-save="${id}" data-aspect="${esc(i.aspect)}" ${busyAttr()}>Save</button></div>`).join("");
         return `${rows}<details class="p2f-itech"><summary>Technical details</summary><p class="p2f-fine">The IDs behind the names above. Paste an ID only if the item is not listed.</p>${raw}</details>`;
@@ -2870,16 +2870,19 @@ function render({ model, el }) {
     function mountInspPickers(scope) {
         (scope || root).querySelectorAll("[data-insp-pick]").forEach((m) => {
             if (m.firstChild) return;
-            const aspect = m.dataset.inspPick, opId = m.dataset.op, cur = m.dataset.value || "";
+            const aspect = m.dataset.inspPick, opId = m.dataset.op;
             const d = model.get("detail") || {};
             const op = d.operation || {};
-            const wsInput = (op.inputs || []).find((i) => i.aspect === "workspace");
+            const inputs = op.inputs || [];
+            const current = inputs.find((i) => i.aspect === aspect) || {};
+            const wsInput = inputs.find((i) => i.aspect === "workspace");
             const wsId = (wsInput && wsInput.value) || "";
+            const cur = current.value || (current.name ? "__planned__" : "");
             const label0 = { workspace: "workspace", lakehouse: "lakehouse", connection: "connection" }[aspect];
             const picker = namedSelect({
                 placeholder: `Choose a ${label0}`, searchPlaceholder: `Search ${label0}s`, ariaLabel: `${label0[0].toUpperCase()}${label0.slice(1)} for this change`,
                 emptyLabel: aspect === "lakehouse" && !wsId ? "Choose the workspace first" : `No ${label0}s listed for you`,
-                onChange: (value) => { if (value && value !== cur) dispatch("decide", { subject: opId, aspect, value }); },
+                onChange: ({ value }) => { if (value && value !== cur) dispatch("decide", { subject: opId, aspect, value }); },
             });
             let items = [];
             if (aspect === "workspace") {
@@ -2889,11 +2892,13 @@ function render({ model, el }) {
                 items = ((model.get("lakehouses") || {})[wsId] || []).map((x) => ({ value: x.id, label: x.name }));
                 if (wsId && !(model.get("lakehouses") || {})[wsId] && !(s.lhAsked || {})[wsId]) { s.lhAsked = Object.assign({}, s.lhAsked, { [wsId]: true }); setTimeout(() => bgDispatch("load_lakehouses", { workspace_id: wsId }), 0); }
             } else {
-                items = (model.get("connections") || []).map((c) => ({ value: c.id, label: `${c.name || c.id}${c.type ? ` (${c.type})` : ""}` }));
+                items = (model.get("connections") || []).map((c) => ({ value: c.id, label: `${c.name || "Unnamed connection"}${c.type ? ` (${c.type})` : ""}` }));
                 if (!items.length && !s.connLoaded) { s.connLoaded = "loading"; setTimeout(() => bgDispatch("load_connections", { auto: true }), 0); }
             }
-            if (cur && !items.some((x) => x.value === cur)) items.unshift({ value: cur, label: `${cur.slice(0, 8)}\u2026 (not listed)` });
-            picker.setOptions(items, cur);
+            items = items.map((x) => ({ ...x, label: x.label && !isGuid(x.label) ? x.label : `Unnamed ${label0}` }));
+            const selected = items.find((x) => String(x.value).toLowerCase() === String(cur).toLowerCase());
+            if (cur && !selected) items.unshift({ value: cur, label: current.name && !isGuid(current.name) ? current.name : `Current ${label0} (not listed)` });
+            picker.setOptions(items, selected ? selected.value : cur);
             picker.setDisabled(!!model.get("busy"));
             m.appendChild(picker.el);
         });
@@ -11602,6 +11607,53 @@ class MigrationController(
         detail = explain_operation(self.session, self._ctx, self._with_comments(row))
         detail["decisions"] = detail["decisions"][-30:]
         detail["comments"] = detail["comments"][-20:]
+        operation = detail["operation"]
+        dest = operation.get("destination") or {}
+        entry = next(
+            (
+                value
+                for gid in (
+                    row.get("destination_account"),
+                    row.get("destination_group"),
+                )
+                if gid and (value := destinations.entry(self._ctx.decisions, gid))
+            ),
+            {},
+        )
+        inputs = []
+        for field in operation.get("inputs") or []:
+            aspect = field["aspect"]
+            if aspect not in ("workspace", "lakehouse"):
+                inputs.append(field)
+                continue
+            ref = dest.get(f"{aspect}_id", field.get("value"))
+            named = entry.get(aspect) or {}
+            if isinstance(ref, dict) and isinstance(ref.get("value"), str):
+                # A saved plan can still carry an old inspector's search option.
+                value, name = ref["value"], ref.get("label")
+            elif isinstance(ref, dict):
+                create = self._ctx.ops.get(ref.get("op")) or {}
+                task = (self._ctx.plan.get("tasks") or {}).get(ref.get("op")) or {}
+                value = (task.get("result") or {}).get("id")
+                name = (create.get("destination") or {}).get("name") or (
+                    named.get("new") or {}
+                ).get("name")
+            else:
+                value = str(ref) if ref else ""
+                name = (
+                    named.get("name")
+                    if value
+                    and str(named.get("id") or "").casefold() == value.casefold()
+                    else None
+                )
+                if not name and aspect == "lakehouse" and value:
+                    match = re.search(
+                        r" in lakehouse '(.+)'$",
+                        operation.get("destination_label") or "",
+                    )
+                    name = match[1] if match else None
+            inputs.append(dict(field, value=str(value) if value else "", name=name))
+        operation["inputs"] = inputs
         # The panel never shows these; on a large mirror they are most of the message.
         for key in ("source_hashes", "source_keys", "destination", "core_fingerprint"):
             detail["operation"].pop(key, None)
@@ -12961,7 +13013,14 @@ class MigrationController(
         subject = str(data["subject"])
         before = next((r for r in self.rows if r["op_id"] == subject), None)
         ruled = list((before or {}).get("rules") or [])
-        plan = session.decide(subject, str(data["aspect"]), data.get("value"))
+        aspect, value = str(data["aspect"]), data.get("value")
+        if aspect == "workspace" and before and before["kind"] == "create_shortcut":
+            # The prior lakehouse choice belongs to the previous workspace.
+            plan = session.decide_many(
+                [(subject, aspect, value), (subject, "lakehouse", None)]
+            )
+        else:
+            plan = session.decide(subject, aspect, value)
         self._publish_plan(plan)
         if subject.startswith("undo|"):
             self._publish_undo()

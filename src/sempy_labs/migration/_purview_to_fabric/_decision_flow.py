@@ -40,6 +40,7 @@ def publish_decision(
     own = []
     ruled = []
     lookups = []
+    inherited = None
     if decisions is not None:
         subject = op.get("base_op_id") or op["op_id"]
         aspects = {
@@ -54,8 +55,15 @@ def publish_decision(
             *(i.get("aspect") for i in op.get("inputs") or []),
         } - {None}
         lookups = [(subject, aspect) for aspect in sorted(aspects)]
-        if op.get("destination_group"):
-            lookups.append((f"destmap:{op['destination_group']}", "destination_map"))
+        for group in (op.get("destination_account"), op.get("destination_group")):
+            if group:
+                key = (f"destmap:{group}", "destination_map")
+                inherited = decisions.record(*key)
+                if ((inherited or {}).get("destination") or {}).get(
+                    "value"
+                ) is not None:
+                    lookups.append(key)
+                    break
         for key, aspect in lookups:
             record = decisions.record(key, aspect)
             if not record or (record.get("destination") or {}).get("value") is None:
@@ -69,7 +77,10 @@ def publish_decision(
                 ruled.append(record)
             else:
                 own.append(record)
-    if op.get("status") == "needs_decision" and queues.questions(op):
+    dest_edits = [r for r in own if r.get("choice") in ("workspace", "lakehouse")]
+    if dest_edits:
+        source = "you"
+    elif op.get("status") == "needs_decision" and queues.questions(op):
         source = "nobody"
     elif own:
         source = "you"
@@ -104,6 +115,16 @@ def publish_decision(
             ),
             {},
         )
+        if not overridden and dest_edits and inherited:
+            inherited_by = inherited.get("provenance") or {}
+            rule = inherited_by.get("policy") or {}
+            target = (inherited.get("destination") or {}).get("value") or {}
+            if rule.get("rule") and any(
+                str((target.get(r["choice"]) or {}).get("id") or "").casefold()
+                != str(decisions.get(r["source_key"], r["choice"])).casefold()
+                for r in dest_edits
+            ):
+                overridden = rule
         review = next(
             (
                 (r.get("destination") or {}).get("value")

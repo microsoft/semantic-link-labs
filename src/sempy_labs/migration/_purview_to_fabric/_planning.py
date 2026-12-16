@@ -179,7 +179,16 @@ class Decisions:
         record = self.record(subject, aspect)
         if record is None:
             return default
-        return (record.get("destination") or {}).get("value")
+        value = (record.get("destination") or {}).get("value")
+        # Older inspector pickers saved the whole search option instead of its ID.
+        if (
+            aspect in ("workspace", "lakehouse", "connection")
+            and isinstance(value, dict)
+            and set(value) == {"value", "label"}
+            and isinstance(value["value"], str)
+        ):
+            return value["value"]
+        return value
 
     def has(self, subject: str, aspect: str) -> bool:
         return self.record(subject, aspect) is not None

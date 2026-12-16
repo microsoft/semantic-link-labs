@@ -637,6 +637,21 @@ def restarted_with_policy():
     return needs_sign_in(profile="microsoft-default")
 
 
+def inspector_destination():
+    ctl, widget, fabric = controller()
+    ctl.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+    # Older saved rows can carry the full workspace option and an empty input.
+    op_id = "shortcut|data_map:asset:h-orders"
+    workspace_option = {"value": uid("Sales"), "label": "Sales"}
+    ctl._publish_plan(ctl.session.decide(op_id, "workspace", workspace_option))
+    op = ctl._ctx.ops[op_id]
+    op["destination"] = dict(op["destination"], workspace_id=workspace_option)
+    next(i for i in op["inputs"] if i["aspect"] == "workspace")["value"] = ""
+    widget.workspaces = []
+    widget.lakehouses = {}
+    return ctl, widget, fabric
+
+
 def needs_sign_in(profile=None):
     """The saved migration opened again after a kernel restart: the notebook identity
     cannot read Purview, so a sign-in is needed (device code faked). With ``profile``
