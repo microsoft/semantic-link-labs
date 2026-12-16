@@ -2058,7 +2058,9 @@ function render({ model, el }) {
         $("[data-device-hint]").style.display = mode === "key_vault" ? "none" : "";
     };
     connectPane.querySelectorAll("[data-auth-mode]").forEach((b) => b.addEventListener("click", () => { s.form.auth_mode = b.dataset.authMode; drawAuth(); }));
-    $("[data-connect]").addEventListener("click", () => dispatch("connect", { form: Object.assign({}, s.form) }));
+    // Connecting lands on the connection review (preflight), not the overview, which is
+    // still empty until its summary is read.
+    $("[data-connect]").addEventListener("click", () => { s.connectView = "connect"; dispatch("connect", { form: Object.assign({}, s.form) }); });
     $("[data-create-state-lakehouse]").addEventListener("click", () => dispatch("create_state_lakehouse", { form: Object.assign({}, s.form) }));
 
     // ---------------------------------------------------------------- Sections
@@ -12316,13 +12318,13 @@ class MigrationController(
                 self.widget.form = form
         if not connection.get("blocked"):
             timeout = getattr(self.session.fabric, "notebook_session_timeout", None)
-            connection = dict(
-                connection,
-                session_timeout_minutes=timeout() if callable(timeout) else None,
-            )
+            with timings.phase("connect.session_timeout"):
+                minutes = timeout() if callable(timeout) else None
+            connection = dict(connection, session_timeout_minutes=minutes)
         tenant = getattr(self.session.fabric, "notebook_tenant", None)
         if callable(tenant):
-            connection = dict(connection, notebook_tenant=tenant())
+            with timings.phase("connect.notebook_tenant"):
+                connection = dict(connection, notebook_tenant=tenant())
         self.widget.connection = connection
         if connection.get("blocked"):
             self.widget.preflight = {"checks": self._setup_checks(connection)}
@@ -12342,10 +12344,21 @@ class MigrationController(
         ).get("available"):
             # Purview is readable now: an earlier failed sign-in no longer applies.
             self.widget.device_code = {}
-        if (connection.get("source_access") or {}).get("available") is not False:
-            self._remember_auth(form)
-        self.preflight({})
-        self._publish()
+        # The remembered sign-in and the preflight result are one save (each save is a
+        # Delta commit); a migration created by this Connect is not read again for it.
+        try:
+            with self.session.one_save("The connection record"):
+                if (connection.get("source_access") or {}).get(
+                    "available"
+                ) is not False:
+                    self._remember_auth(form)
+                self.preflight({})
+        except MigrationBlockedError:
+            pass  # the session records why; saved work stays readable
+        finally:
+            self.session._new_migration_id = None
+        with timings.phase("connect.publish"):
+            self._publish()
         if connection.get("purview_sign_in_needed"):
             self._status(
                 f"Opened the saved migration of '{connection['purview_account']}'. To read "

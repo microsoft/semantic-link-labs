@@ -502,6 +502,7 @@ class MigrationSession:
                     f"({contract.identity_key(fabric_tenant)})."
                 )
 
+        created = False
         if problems:
             self.blocked_reason = " ".join(problems)
         elif state is None:
@@ -521,8 +522,7 @@ class MigrationSession:
                 prepare = getattr(self.store, "prepare_tables", None)
                 if callable(prepare):
                     prepare(setup_progress or (lambda done, total: None))
-                with timings.phase("state.first_save"):
-                    self.store.save(state)
+                created = True
             except Exception as exc:
                 logging.getLogger(__name__).debug(
                     "Could not initialize migration tables: %s", type(exc).__name__
@@ -550,7 +550,29 @@ class MigrationSession:
 
         experiences: Dict[str, Any] = {}
         if not problems and self.source_available:
-            experiences = self.source.detect()
+            with timings.phase("connect.purview_detect"):
+                experiences = self.source.detect()
+        if created and not problems:
+            # A new migration is saved once, with the record of this connection
+            # (attributed to this actor: the full connection is built below).
+            self.connection = dict(self.connection or {}, actor=actor)
+            self._event("connected", self._connected_event(experiences, actor))
+            try:
+                with timings.phase("state.first_save"):
+                    self.store.save(state)
+            except Exception as exc:
+                logging.getLogger(__name__).debug(
+                    "Could not save the new migration: %s", type(exc).__name__
+                )
+                problems.append(
+                    "The migration tables could not be created. Check that you can "
+                    "write to this lakehouse, or choose another lakehouse and reconnect."
+                )
+                self.blocked_reason = " ".join(problems)
+                self.state = None
+        self._new_migration_id = (
+            state.migration["migration_id"] if created and self.state else None
+        )
         migration = (self.state.migration if self.state else None) or {}
         self.connection = {
             "tenant_id": contract.identity_key(fabric_tenant),
@@ -591,24 +613,30 @@ class MigrationSession:
             "message": self.blocked_reason,
         }
         if self.state is not None:
-            self._event(
-                "connected",
-                {
-                    "purview_account": self.purview_account,
-                    "experiences": {k: v.get("state") for k, v in experiences.items()},
-                    # So other people's sessions show this person by name.
-                    **(
-                        {"display_name": actor["display_name"]}
-                        if actor.get("display_name")
-                        else {}
-                    ),
-                },
-            )
-            if not self._try_save("The connection record"):
+            if not created:
+                self._event("connected", self._connected_event(experiences, actor))
+                saved = self._try_save("The connection record")
+            else:
+                saved = True
+            if not saved:
                 self.connection["read_only"] = self.persistence_error
             else:
                 self._bind_assignee_names(self.state)
         return self.connection
+
+    def _connected_event(
+        self, experiences: Dict[str, Any], actor: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        return {
+            "purview_account": self.purview_account,
+            "experiences": {k: v.get("state") for k, v in experiences.items()},
+            # So other people's sessions show this person by name.
+            **(
+                {"display_name": actor["display_name"]}
+                if actor.get("display_name")
+                else {}
+            ),
+        }
 
     SCRUB_LEASE = "state|scrub_tenant_ids"
 
@@ -3716,6 +3744,10 @@ class MigrationSession:
         """
 
         migration_id = state.migration["migration_id"]
+        if migration_id == getattr(self, "_new_migration_id", None):
+            # Created by this Connect a moment ago: nobody else has recorded anything
+            # yet, and reading every collection again costs seconds per table.
+            return
         try:
             recent = self.store.load_collections(migration_id, list(self._ADOPTED))
             known = {s["snapshot_id"] for s in state.records("snapshots")}

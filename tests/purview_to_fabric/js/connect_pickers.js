@@ -9,8 +9,6 @@ const live = require("./live.js");
   const results = [];
   const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
   [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
-  const connectStep = $('[data-step="connect"]');
-  if (connectStep) await click(connectStep);
   const picker = (mount) => $(`${mount} .slls-ss-btn`);
   const optionsOf = (mount) => $$(`${mount} .slls-ss-opt`);
   const last = (action) => [...sent].reverse().find((a) => a.action === action);
@@ -39,6 +37,8 @@ const live = require("./live.js");
   const received = t.traits.form || {};
   out(received.lakehouse_id === form.lakehouse_id && typeof received.lakehouse_id === "string", "Python received the lakehouse ID string");
   out(!/There's no item|\{'value'/.test(JSON.stringify(t.traits.status || {})), "no 'no item' error from an option object: " + JSON.stringify((t.traits.status || {}).message || ""));
+  const active = $("[data-pane].active");
+  out(!!active && active.dataset.view === "connect" && ($("[data-connect-box]").textContent || "").trim().length > 0, "after Connect the pane shows the connection review without a click: " + ((active || {}).dataset || {}).view);
   const tech = $('[data-testid="connect-tech"]');
   out(!!tech && !/Name unavailable/.test(tech.textContent) && /Tenant ID/.test(tech.textContent), "without a tenant name, Technical details shows the tenant ID and no placeholder name: " + ((tech || {}).textContent || "").slice(0, 120));
 

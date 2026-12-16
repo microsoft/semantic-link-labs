@@ -1168,3 +1168,55 @@ def test_a_large_plan_shown_on_run_builds_the_worklist_when_decide_opens(
     assert widget.decide["stale"]
     ctl.handle({"action": "view", "view": "groups"})
     assert not widget.decide.get("stale") and widget.decide["worklist"]
+
+
+def test_a_first_connect_saves_twice_and_reads_nothing_back():
+    # Seen live: about 200 s between "tables ready" and "Connected" on a first launch;
+    # each save is a Delta commit and each read a Delta scan in Fabric.
+    from tests.purview_to_fabric import happy_path
+
+    ctl, widget, _ = happy_path.fresh_notebook()
+    workspace = happy_path.fakes.WORKSPACE_ID
+    lakehouse = widget.lakehouses[workspace][0]
+    calls = []
+    original = ctl.session_factory
+
+    def factory(form):
+        session = original(form)
+        store = session.store
+        for name in ("save", "load", "load_collections"):
+            real = getattr(store, name)
+
+            def counted(*args, _real=real, _name=name, **kwargs):
+                calls.append(_name)
+                return _real(*args, **kwargs)
+
+            setattr(store, name, counted)
+        return session
+
+    ctl.session_factory = factory
+    ctl.handle(
+        {
+            "action": "connect",
+            "seq": 1,
+            "form": {
+                "workspace_id": workspace,
+                "lakehouse_id": lakehouse["id"],
+                "lakehouse_name": lakehouse["name"],
+            },
+        }
+    )
+    assert widget.status["kind"] == "success", widget.status
+    assert calls == ["save", "save"]
+    state = ctl.session.store.load(ctl.session.state.migration["migration_id"])
+    assert sorted(e["kind"] for e in state.records("events")) == [
+        "connected",
+        "preflight",
+    ]
+    assert {e["actor"] for e in state.records("events")} == {
+        ctl.session.connection["actor"]["name"]
+    }
+    assert sorted(d["choice"] for d in state.records("decisions")) == [
+        "auth",
+        "preflight",
+    ]
