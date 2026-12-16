@@ -17,6 +17,8 @@ from uuid import UUID
 from sempy._utils._log import log
 
 from sempy_labs import _ui_components as ui
+from sempy_labs import _query_picker_ui as picker_ui
+from sempy_labs import _report_capture_ui as capture_ui
 from sempy_labs import _workspace_monitoring_ui as monitoring_ui
 from sempy_labs._helper_functions import (
     resolve_dataset_name_and_id,
@@ -102,12 +104,15 @@ def _scenario(data: dict) -> tuple[list, list, str]:
     if mode == "dax":
         queries = [q.strip() for q in data["queries"] if q.strip()]
         visuals, source = [None] * len(queries), "DAX editor"
-    elif mode == "monitoring":
-        selected = [
-            item for item in data.get("monitoring") or [] if str(item["query"]).strip()
-        ]
+    elif mode in ("monitoring", "report"):
+        picked = data.get("monitoring" if mode == "monitoring" else "report_queries")
+        selected = [item for item in picked or [] if str(item["query"]).strip()]
         if not selected:
-            raise ValueError("Select at least one query from workspace monitoring.")
+            raise ValueError(
+                "Select at least one query from workspace monitoring."
+                if mode == "monitoring"
+                else "Capture queries from a report and select at least one."
+            )
         queries = [str(item["query"]).strip() for item in selected]
         visuals = [
             (
@@ -117,7 +122,7 @@ def _scenario(data: dict) -> tuple[list, list, str]:
             )
             for item in selected
         ]
-        source = "workspace monitoring"
+        source = "workspace monitoring" if mode == "monitoring" else "report capture"
     elif mode == "upload":
         source = data["filename"]
         parser = (
@@ -450,12 +455,19 @@ class _QueryRun:
             return {"active": self.active, "items": [dict(i) for i in self.items]}
 
 
-def _query_config(data: dict) -> LoadTestConfig:
-    """The target and identity for running queries outside a load test."""
+def _query_config(data: dict, names: dict) -> LoadTestConfig:
+    """
+    The target and identity for running queries outside a load test.
+    ``names`` caches resolved workspace and model names so repeated runs
+    start without REST calls.
+    """
     if data["replica"] not in ("", "readonly"):
         raise ValueError("Invalid replica.")
-    workspace, ws_id = resolve_workspace_name_and_id(data["workspace"])
-    dataset, _ = resolve_dataset_name_and_id(data["dataset"], ws_id)
+    key = (data["workspace"], data["dataset"])
+    if key not in names:
+        workspace, ws_id = resolve_workspace_name_and_id(data["workspace"])
+        names[key] = (workspace, resolve_dataset_name_and_id(data["dataset"], ws_id)[0])
+    workspace, dataset = names[key]
     return LoadTestConfig(
         load_test_name="",
         target_workspace=workspace,
@@ -606,7 +618,9 @@ def _assets() -> tuple[str, str]:
         + ui.scoped_button_press_css(root)
         + ui.fullscreen_css(root, "load-fullscreen")
         + Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
+        + picker_ui.scoped_query_picker_css(root)
         + monitoring_ui.scoped_workspace_monitoring_css(root)
+        + capture_ui.scoped_report_capture_css(root)
     )
     header = ui.render_header_html(
         "DAX Load Test",
@@ -645,7 +659,9 @@ def _assets() -> tuple[str, str]:
         + ui.MULTI_SELECT_JS
         + ui.CHART_JS
         + ui.TABLE_COLUMN_RESIZE_JS
+        + picker_ui.QUERY_PICKER_JS
         + monitoring_ui.WORKSPACE_MONITORING_JS
+        + capture_ui.REPORT_CAPTURE_JS
         + ui.fullscreen_setup_js()
         + Path(__file__)
         .with_suffix(".js")
@@ -670,9 +686,11 @@ def load_test(
     endpoint with the notebook user's permissions (or a Service Principal set
     with ``sempy_labs.service_principal_authentication``); nothing else needs
     to be installed. Choose a model, enter DAX, select queries captured by
-    workspace monitoring, or import a Performance Analyzer JSON or trace
-    JSONL file, run each query once to check it (and cancel it if needed),
-    and review the load before starting.
+    workspace monitoring or captured from the model's reports (each report is
+    opened out of sight and every page viewed, as in the DAX Perf Optimizer),
+    or import a Performance Analyzer JSON or trace JSONL file, run each query
+    once to check it (and cancel it if needed), and review the load before
+    starting.
     Effective identities, roles and CustomData, read-only replicas, engine
     tracing and Delta run history are supported. Keep the output open until
     the run finishes. Results stay on the driver unless a log folder or
@@ -715,6 +733,10 @@ def load_test(
     js, css = _assets()
     active: Optional[_Run] = None
     queries: Optional[_QueryRun] = None
+    names: dict = {}
+    # Report query capture: the listed reports per model and the running capture.
+    capture_reports: dict = {}
+    capture: Optional[capture_ui.ReportQueryCapture] = None
 
     class _LoadTest(anywidget.AnyWidget):
         _esm = js
@@ -733,6 +755,8 @@ def load_test(
                 active.close()
             if queries is not None:
                 queries.cancel()
+            if capture is not None:
+                capture.stop()
             super().close()
 
     widget = _LoadTest(
@@ -747,7 +771,7 @@ def load_test(
     artifacts: dict[str, Path] = {}
 
     def dispatch(action: str, data: dict) -> dict:
-        nonlocal active, queries
+        nonlocal active, queries, capture
         if active is not None:
             if action == "stop":
                 active.stop()
@@ -800,6 +824,29 @@ def load_test(
             return {"dataset": data["dataset"], **_model_roles(data)}
         if action == "monitoring":
             return _monitoring(data)
+        if action == "capture_reports":
+            reports = capture_ui.list_capture_reports(
+                data["dataset"], data["workspace"], data.get("workspace_name") or ""
+            )
+            capture_reports[data["dataset"]] = reports
+            return {"dataset": data["dataset"], "reports": reports}
+        if action == "capture_start":
+            if queries is not None and queries.active:
+                raise ValueError("Wait for the running queries or cancel them.")
+            listed = {r["id"]: r for r in capture_reports.get(data["dataset"], [])}
+            if capture is not None:
+                capture.stop()
+            capture = capture_ui.ReportQueryCapture(data["dataset"], data["workspace"])
+            payload = capture.start([listed[i] for i in data["reports"] if i in listed])
+            return {"dataset": data["dataset"], "payload": payload}
+        if action == "capture_checkpoint":
+            if capture is None:
+                raise ValueError("The report capture is no longer running.")
+            return {"count": capture.checkpoint(data["nonce"], data["report_name"])}
+        if action == "capture_finish":
+            rows = capture.finish() if capture is not None else []
+            capture = None
+            return {"dataset": data.get("dataset"), "rows": rows}
         if action == "lakehouse_info":
             from sempy_labs.semantic_model._load_test_persist import (
                 lakehouse_schemas,
@@ -816,10 +863,12 @@ def load_test(
         if action == "query_run":
             if queries is not None and queries.active:
                 raise ValueError("Wait for the running queries or cancel them.")
+            if capture is not None and capture.active:
+                raise ValueError("Wait for the report capture to finish or stop it.")
             warnings = io.StringIO()
             with redirect_stderr(warnings):
                 items = _query_items(data)
-            queries = _QueryRun(_query_config(data), items)
+            queries = _QueryRun(_query_config(data, names), items)
             return {
                 "queryRun": queries.status(),
                 "warning": warnings.getvalue().strip(),
@@ -834,6 +883,8 @@ def load_test(
             raise ValueError("No active load test.")
         if action == "start" and queries is not None and queries.active:
             raise ValueError("Wait for the running queries or cancel them.")
+        if action == "start" and capture is not None and capture.active:
+            raise ValueError("Wait for the report capture to finish or stop it.")
         active, response = _start(data, action == "probe")
         return response
 

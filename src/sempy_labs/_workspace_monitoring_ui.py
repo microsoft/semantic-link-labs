@@ -21,9 +21,10 @@ Frontend (anywidget ESM)
     also exposes ``setLoading(flag)``, ``reset()``, ``selected()`` (the
     selected rows, slowest first) and ``loaded``.
 
-    The host stylesheet must include ``SWITCH_CSS`` and
-    ``SYNTAX_HIGHLIGHT_VARS`` from :mod:`sempy_labs._ui_components`. Include
-    ``TABLE_COLUMN_RESIZE_JS`` in the module for resizable columns.
+    The table is :mod:`sempy_labs._query_picker_ui`: include its
+    ``QUERY_PICKER_JS`` before this module's JS and its scoped CSS too. The
+    host stylesheet must include ``SWITCH_CSS`` and ``SYNTAX_HIGHLIGHT_VARS``
+    from :mod:`sempy_labs._ui_components`.
 """
 
 from pathlib import Path
@@ -31,13 +32,12 @@ from typing import Any, Optional
 from uuid import UUID
 
 from sempy_labs import _ui_components as ui
+from sempy_labs._query_picker_ui import query_spans
 
 # Fixed KQL timespans, as in the Tools app, so the range can't inject KQL.
 MONITORING_RANGES = ("15m", "1h", "4h", "12h", "1d", "3d", "7d", "30d")
 MAX_MONITORING_ROWS = 200
-# Only the start of each query is colored; the rest is shown as plain text.
-_COLOR_CHARS = 1500
-_ICONS = ("search", "activity", "info", "external_link", "check_circle", "error_circle")
+_ICONS = ("activity", "info")
 
 
 def monitoring_queries_kql(
@@ -146,10 +146,7 @@ def read_monitoring_queries(
         (failed runs; 0 or 1 when not grouped).
     """
     from sempy_labs._kusto import query_workspace_monitoring
-    from sempy_labs.semantic_model._dax_perf import (
-        _classify_dax_spans,
-        _clean_monitoring_query,
-    )
+    from sempy_labs.semantic_model._dax_perf import _clean_monitoring_query
 
     try:
         top = min(MAX_MONITORING_ROWS, max(1, int(top)))
@@ -185,7 +182,7 @@ def read_monitoring_queries(
         rows.append(
             {
                 "query": query,
-                "tokens": _classify_dax_spans(query[:_COLOR_CHARS]),
+                "tokens": query_spans(query),
                 "timestamp": _text(record.get("Timestamp")),
                 "durationMs": _number(record.get("DurationMs")),
                 "avgMs": _number(record.get("AvgDurationMs")),
@@ -204,7 +201,7 @@ def read_monitoring_queries(
 
 def scoped_workspace_monitoring_css(root_selector: str) -> str:
     """
-    Returns the picker's CSS (and column-resize handles) scoped to a widget.
+    Returns the collection controls' CSS scoped to a widget.
 
     Parameters
     ----------
@@ -218,9 +215,7 @@ def scoped_workspace_monitoring_css(root_selector: str) -> str:
         The scoped CSS.
     """
     css = Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
-    return ui._scope_css(root_selector, css) + ui.scoped_table_column_resize_css(
-        root_selector
-    )
+    return ui._scope_css(root_selector, css)
 
 
 def _load_js() -> str:

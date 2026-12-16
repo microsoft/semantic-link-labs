@@ -230,9 +230,10 @@
 .slls-load .lt-st-succeeded { color: var(--ui-text-secondary); }
 .slls-load .lt-query-status.lt-st-succeeded::before, .slls-load li.lt-st-succeeded > span::before { background: var(--ui-chart-2); }
 .slls-load .lt-st-failed { color: var(--ui-danger-text); }
-.slls-load .lt-st-running { color: var(--ui-accent); }
-.slls-load .lt-query-status.lt-st-running::before, .slls-load li.lt-st-running > span::before { animation: lt-pulse 0.9s ease-in-out infinite; }
-.slls-load .lt-st-queued, .slls-load .lt-st-cancelled { color: var(--ui-text-tertiary); }
+.slls-load .lt-st-running, .slls-load .lt-st-starting { color: var(--ui-accent); }
+.slls-load .lt-query-status:is(.lt-st-running, .lt-st-starting, .lt-st-cancelling)::before,
+.slls-load li:is(.lt-st-running, .lt-st-starting, .lt-st-cancelling) > span::before { animation: lt-pulse 0.9s ease-in-out infinite; }
+.slls-load .lt-st-queued, .slls-load .lt-st-cancelled, .slls-load .lt-st-cancelling { color: var(--ui-text-tertiary); }
 .slls-load .lt-run-results {
     margin-top: 12px;
     padding: 10px 12px;

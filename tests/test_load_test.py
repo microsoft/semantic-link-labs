@@ -861,3 +861,87 @@ def test_widget_runs_queries_in_the_background(widget, setup, monkeypatch):
     # Without editor items the workload's own queries run.
     reply = send("query_run", setup)
     assert [item["key"] for item in reply["queryRun"]["items"]] == ["q1", "q2"]
+
+
+def test_repeated_query_runs_resolve_the_model_once(widget, setup, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        lt, "resolve_dataset_name_and_id", lambda *a: calls.append(a) or ("Sales", "ds")
+    )
+    monkeypatch.setattr(
+        lt, "_QueryRun", partial(lt._QueryRun, connect=lambda _: QuerySession())
+    )
+    send = widget
+    for _ in range(2):
+        send(
+            "query_run",
+            {
+                **setup,
+                "items": [{"key": "e1", "label": "Query 1", "query": "EVALUATE {1}"}],
+            },
+        )
+        _wait(lambda: not send("query_poll")["queryRun"]["active"])
+    assert len(calls) == 1
+
+
+def test_report_capture_selection_becomes_the_workload(setup):
+    setup.update(
+        source="report", report_queries=[{"query": "EVALUATE {1}", "visualId": ""}]
+    )
+    queries, visuals, source = lt._scenario(setup)
+    assert (queries, visuals, source) == (["EVALUATE {1}"], [None], "report capture")
+    setup["report_queries"] = []
+    with pytest.raises(ValueError, match="Capture queries from a report"):
+        lt._scenario(setup)
+
+
+def test_widget_captures_report_queries(widget, setup, monkeypatch):
+    started = []
+
+    class Capture:
+        active = True
+
+        def __init__(self, dataset, workspace):
+            self.target = (dataset, workspace)
+
+        def start(self, reports):
+            started.append((self.target, reports))
+            return {"nonce": "n", "token": "t", "reports": reports}
+
+        def checkpoint(self, nonce, report_name):
+            return 2
+
+        def finish(self):
+            self.active = False
+            return [{"query": "EVALUATE {1}"}]
+
+        def stop(self):
+            self.active = False
+
+    monkeypatch.setattr(
+        lt.capture_ui,
+        "list_capture_reports",
+        lambda ds, ws, name: [
+            {"id": "r1", "name": "Sales"},
+            {"id": "r2", "name": "Ops"},
+        ],
+    )
+    monkeypatch.setattr(lt.capture_ui, "ReportQueryCapture", Capture)
+    send = widget
+    assert (
+        len(send("capture_reports", {"workspace": "ws", "dataset": "ds"})["reports"])
+        == 2
+    )
+    reply = send(
+        "capture_start", {"workspace": "ws", "dataset": "ds", "reports": ["r2", "gone"]}
+    )
+    assert started == [(("ds", "ws"), [{"id": "r2", "name": "Ops"}])]
+    assert reply["payload"]["nonce"] == "n"
+    assert "report capture" in send("start", setup)["error"]
+    assert (
+        send("capture_checkpoint", {"nonce": "n", "report_name": "Ops"})["count"] == 2
+    )
+    assert send("capture_finish", {"dataset": "ds"})["rows"] == [
+        {"query": "EVALUATE {1}"}
+    ]
+    assert "error" in send("capture_checkpoint", {"nonce": "n", "report_name": "Ops"})

@@ -58,21 +58,34 @@ Semantic Link Labs has exactly two supported patterns for interactive UI tools. 
 
 ### Reusable component modules
 
-Larger reusable components live in their own module next to it. The
-**Workspace Monitoring query picker** (`sempy_labs._workspace_monitoring_ui`,
-with sibling `.js`/`.css` files) lists the DAX queries workspace monitoring
-captured for a model — a sortable, searchable, resizable table with row
-selection, mirroring the Tools app's workspace monitoring pane. Kernel side,
-call `read_monitoring_queries(workspace, dataset_name, time_range, top, grouped)`
-and return its payload; frontend, embed `WORKSPACE_MONITORING_JS` (after
-`TABLE_COLUMN_RESIZE_JS`) and `scoped_workspace_monitoring_css(root)` (after the
-tool's own CSS), then
-`sllsCreateWorkspaceMonitoring({ onLoad, onChange, actions })` and append its
-`el`. Queries are collected only when the user selects **Collect queries**
-(never on opening the tool or changing the range/top). The host owns the round
-trip: `onLoad({ range, top, grouped })` sends the
-request, `setLoading(flag)` / `setResult(payload)` show the outcome, and
-`selected()` returns the chosen rows. Reference: `semantic_model._load_test`.
+Larger reusable components live in their own module next to it, each with
+sibling `.js`/`.css` files. Embed each module's JS once in the widget's ESM and
+its `scoped_*_css(root)` after the tool's own CSS. The host owns every kernel
+round trip; components only call back. Reference host: `semantic_model._load_test`.
+
+- **Query picker** (`sempy_labs._query_picker_ui`): the selectable query table —
+  sortable, searchable, resizable, select-all, row actions. Optional columns
+  (status, runs, durations, time, user, report) hide when no row has a value.
+  `sllsCreateQueryPicker({ actions, onChange })`, then `setRows(rows, { grouped, select })`,
+  `setHint({ icon, title, text, link })` and `selected()`. Build row tokens with
+  `query_spans(query)`. Embed `QUERY_PICKER_JS` (after `TABLE_COLUMN_RESIZE_JS`)
+  before the components below, which use it.
+- **Workspace Monitoring** (`sempy_labs._workspace_monitoring_ui`): collection
+  controls on top of the picker, mirroring the Tools app's workspace monitoring
+  pane. Kernel: `read_monitoring_queries(workspace, dataset_name, time_range, top, grouped)`.
+  Frontend: `sllsCreateWorkspaceMonitoring({ onLoad, actions })`; queries are
+  collected only when the user selects **Collect queries** (never on opening the
+  tool or changing the range/top). `onLoad({ range, top, grouped })` sends the
+  request; `setLoading(flag)` / `setResult(payload)` show the outcome.
+- **Report query capture** (`sempy_labs._report_capture_ui`): captures the DAX
+  queries a report's visuals send, like the DAX Perf Optimizer — the kernel traces
+  the model while a hidden frame embeds each report and views every page.
+  Kernel: `list_capture_reports(dataset_id, workspace_id)` (reports in any
+  workspace) and `ReportQueryCapture(...).start(reports)` → `checkpoint(nonce, report)`
+  → `finish()`. Frontend: `sllsCreateReportCapture({ onStart, onCheckpoint, onFinish, actions })`
+  (needs `SEARCH_SELECT_JS`/`MULTI_SELECT_JS`); pass `setReports(list)`,
+  `capture(payload)` and `setResult(rows)` / `fail()`. `onCheckpoint` returns a
+  promise that settles when the kernel has collected the report's queries.
 
 ### When to extend `_ui_components`
 

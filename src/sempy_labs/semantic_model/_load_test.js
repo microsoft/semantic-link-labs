@@ -8,8 +8,8 @@ function render({ model, el }) {
     const $ = selector => root.querySelector(selector);
     const field = key => $(`[name="${key}"]`);
     const button = key => $(`[data-btn="${key}"]`);
-    const number = (name, label, value, min = 0) =>
-        `<label>${label}<input type="number" name="${name}" value="${value}" min="${min}" step="1" required></label>`;
+    const number = (name, label, value, min = 0, title = "") =>
+        `<label${title ? ` title="${title}"` : ""}>${label}<input type="number" name="${name}" value="${value}" min="${min}" step="1" required></label>`;
     const pathHint = "Enter a Resources filename, /lakehouse/default/Files/ path or abfss:// URL.";
     root.innerHTML = `__HEADER__
         <div class="lt-notice" role="alert" hidden></div>
@@ -53,11 +53,12 @@ function render({ model, el }) {
                             <button class="lt-link lt-run-all" data-btn="run_all"></button>
                         </div>
                         <div class="lt-segments" role="group" aria-label="Query source">
-                            <button data-mode="dax">Write DAX</button>
-                            <button data-mode="monitoring">Workspace monitoring</button>
-                            <button data-mode="upload">Upload</button>
-                            <button data-mode="file">File path</button>
-                            <button data-mode="auto">Auto-detect</button>
+                            <button data-mode="dax" title="Type or paste DAX queries. Run each one to check it before the test.">Write DAX</button>
+                            <button data-mode="monitoring" title="Pick from the DAX queries workspace monitoring recorded for this model, such as its slowest recent queries. Workspace monitoring must be enabled on the workspace.">Workspace monitoring</button>
+                            <button data-mode="report" title="Capture the DAX queries a report's visuals send: each selected report is opened out of sight and every page is viewed.">Report</button>
+                            <button data-mode="upload" title="Upload a Power BI Performance Analyzer export, a JSON array of DAX queries, or a Profiler trace (JSONL) with QueryEnd events.">Upload</button>
+                            <button data-mode="file" title="Read the queries from a JSON or JSONL file in notebook Resources, the default lakehouse (/lakehouse/default/Files/) or an abfss:// path.">File path</button>
+                            <button data-mode="auto" title="Use the only JSON or JSONL file in notebook Resources, excluding the users file.">Auto-detect</button>
                         </div>
                         <div data-source="dax">
                             <div class="lt-queries"></div>
@@ -66,6 +67,10 @@ function render({ model, el }) {
                         <div data-source="monitoring" hidden>
                             <div class="lt-wm"></div>
                             <p>Each virtual user runs the selected queries in order, slowest first.</p>
+                        </div>
+                        <div data-source="report" hidden>
+                            <div class="lt-rc"></div>
+                            <p>Each virtual user runs the selected queries in the order the reports sent them, like viewing their pages.</p>
                         </div>
                         <div data-source="upload" hidden>
                             <label class="lt-drop">${icons.upload}Choose a JSON or JSONL file
@@ -83,30 +88,32 @@ function render({ model, el }) {
                     </div>
                     <div class="lt-card lt-profile">
                         <div class="lt-row"><strong>${icons.sliders}Load profile</strong>
-                            <select name="preset" aria-label="Load preset">
+                            <select name="preset" aria-label="Load preset" title="Standard: 25 users for 60 seconds, ramping up over 15 seconds. Quick check: 1 user for 10 seconds, to confirm the workload runs. Changing a setting switches to Custom.">
                                 <option value="default">Standard</option><option value="smoke">Quick check</option>
                                 <option value="custom">Custom</option>
                             </select>
                         </div>
                         <div class="lt-grid">
-                            ${number("concurrent_users", "Virtual users", 25, 1)}
-                            ${number("duration_seconds", "Duration (s)", 60, 1)}
-                            ${number("user_ramp_time_sec", "Ramp-up (s)", 15)}
-                            ${number("pause_between_iterations_ms", "Pause per pass (ms)", 10000)}
+                            ${number("concurrent_users", "Virtual users", 25, 1, "How many simulated report users run the queries at the same time. Each user repeats the full list of queries until the test ends.")}
+                            ${number("duration_seconds", "Duration (s)", 60, 1, "How long the test runs, in seconds, including the ramp-up. Queries already running finish before it stops.")}
+                            ${number("user_ramp_time_sec", "Ramp-up (s)", 15, 0, "Seconds over which the virtual users start, evenly spaced. 0 starts every user at once. It can't be longer than the duration.")}
+                            ${number("pause_between_iterations_ms", "Pause per pass (ms)", 10000, 0, "How long each user waits after running the full list of queries before starting it again, like a user reading a report page. 0 repeats the list back to back.")}
                         </div>
                         <div class="lt-ramp" role="img"><div></div></div>
                         <div class="lt-caption"></div>
                         <details>
                             <summary>Advanced settings</summary>
                             <div class="lt-grid">
-                                ${number("concurrent_queries_per_user", "Parallel queries/user", 1, 1)}
-                                ${number("pause_between_queries_ms", "Pause per query (ms)", 0)}
-                                <label>Replica<select name="replica"><option value="">Primary</option><option value="readonly">Read-only</option></select></label>
-                                <label>On query error<select name="policy"><option value="continue">Continue</option><option value="abort">Abort test</option></select></label>
+                                ${number("concurrent_queries_per_user", "Parallel queries/user", 1, 1, "Connections each user runs queries on at the same time. 1 runs the queries one after another; up to 6 simulates a report page loading several visuals at once.")}
+                                ${number("pause_between_queries_ms", "Pause per query (ms)", 0, 0, "How long a connection waits after a successful query before running the next one.")}
+                                <label title="Primary runs the queries on the model's read-write replica. Read-only sends them to the read-only replicas, when query scale-out is enabled for the model.">Replica<select name="replica"><option value="">Primary</option><option value="readonly">Read-only</option></select></label>
+                                <label title="Continue records failed queries and keeps going. Abort test stops the whole test at the first failed query.">On query error<select name="policy"><option value="continue">Continue</option><option value="abort">Abort test</option></select></label>
                             </div>
-                            <label class="lt-toggle"><span>Capture XMLA trace for CPU and throttling</span>
+                            <label class="lt-toggle" title="Trace the model over XMLA during the test to chart the engine's CPU use and capacity throttling. Needs permission to trace the model.">
+                                <span>Capture XMLA trace for CPU and throttling</span>
                                 <input type="checkbox" role="switch" class="slls-switch" name="tracing" checked></label>
-                            <label class="lt-toggle"><span>Skip result parsing</span>
+                            <label class="lt-toggle" title="Run each query without reading its result rows. Reduces the notebook's own work under heavy load, but row counts aren't recorded.">
+                                <span>Skip result parsing</span>
                                 <input type="checkbox" role="switch" class="slls-switch" name="skip_results"></label>
                             <p>Each user repeats the full list. Set parallel queries to 1 for serial execution, or up to 6 to simulate a report page.</p>
                         </details>
@@ -206,25 +213,82 @@ function render({ model, el }) {
     let source = "dax", upload = {}, pending = false, timer, restore = null, stopping = false;
     // Queries run once outside a load test: the latest run's status, polled while active.
     // `ranQueries` holds the DAX each editor ran, so edited queries drop their stale status.
-    let queryRun = null, queryTimer, ranQueries = new Map();
+    // `cancelling_` holds query keys (or "*") whose cancel was requested.
+    let queryRun = null, previousRun = null, queryTimer, ranQueries = new Map();
+    const cancelling_ = new Set();
     const RUN_ALL_TITLE = "Run each query in the workload once, one at a time, as the first identity, "
         + "to check that it succeeds and see its row count and duration";
-    const QUERY_STATUS = { queued: "Queued", running: "Running…", succeeded: "Succeeded", failed: "Failed", cancelled: "Cancelled" };
+    const QUERY_STATUS = {
+        starting: "Starting…", queued: "Queued", running: "Running…", cancelling: "Cancelling…",
+        succeeded: "Succeeded", failed: "Failed", cancelled: "Cancelled",
+    };
     // Captured queries for the chosen model, collected on request.
-    const monitoring = sllsCreateWorkspaceMonitoring({
-        onLoad: loadMonitoring,
-        actions: [{
-            label: "Edit in DAX editor", icon: icons.code,
-            title: "Copy the selected queries into the DAX editor to change them",
-            onClick: rows => {
-                $(".lt-queries").replaceChildren();
-                rows.forEach(row => addQuery(row.query));
-                source = "dax";
-                refresh();
-            },
-        }],
-    });
+    function pickMessage() {
+        return source === "monitoring" ? "Select at least one query from workspace monitoring."
+            : "Capture queries from a report and select at least one.";
+    }
+    const editAction = {
+        label: "Edit in DAX editor", icon: icons.code,
+        title: "Copy the selected queries into the DAX editor to change them",
+        onClick: rows => {
+            $(".lt-queries").replaceChildren();
+            rows.forEach(row => addQuery(row.query));
+            source = "dax";
+            refresh();
+        },
+    };
+    const monitoring = sllsCreateWorkspaceMonitoring({ onLoad: loadMonitoring, actions: [editAction] });
     $(".lt-wm").appendChild(monitoring.el);
+    // Report capture: the model whose reports are listed, the running capture's
+    // payload and the checkpoint awaiting the kernel.
+    let captureDataset = null, capturePayload = null, checkpointWaiter = null, captureError = "";
+    const capture = sllsCreateReportCapture({
+        actions: [editAction],
+        onStart: reports => {
+            capturePayload = null;
+            captureError = "";
+            send("capture_start", { workspace: chosen.workspace, dataset: chosen.dataset, reports });
+        },
+        onCheckpoint: report => new Promise((resolve, reject) => {
+            checkpointWaiter = { resolve, reject };
+            send("capture_checkpoint", { nonce: capturePayload.nonce, report_name: report.name });
+        }),
+        onFinish: ({ error }) => {
+            captureError = error;
+            send("capture_finish", { dataset: chosen?.dataset });
+        },
+    });
+    $(".lt-rc").appendChild(capture.el);
+    function loadReports() {
+        if (!chosen || captureDataset === chosen.dataset) return;
+        captureDataset = chosen.dataset;
+        send("capture_reports", { workspace: chosen.workspace, dataset: chosen.dataset, workspace_name: chosen.workspaceName });
+    }
+    function receiveCapture(r) {
+        if (r.action === "capture_checkpoint") {
+            const waiter = checkpointWaiter;
+            checkpointWaiter = null;
+            return r.error ? waiter?.reject(new Error(r.error)) : waiter?.resolve(r);
+        }
+        if (r.error) {
+            notice(r.action === "capture_reports" ? `Couldn't list the model's reports: ${r.error}` : r.error);
+            if (r.action === "capture_reports") {
+                captureDataset = null;
+                capture.setReports([]);
+            } else capture.fail();
+            return;
+        }
+        if (r.action === "capture_reports") {
+            if (r.dataset === chosen?.dataset) capture.setReports(r.reports);
+        } else if (r.action === "capture_start") {
+            capturePayload = r.payload;
+            capture.capture(r.payload);
+        } else if (r.action === "capture_finish") {
+            if (r.dataset === chosen?.dataset) capture.setResult(r.rows);
+            else capture.fail();
+            if (captureError) notice(`Report capture ended early: ${captureError}`);
+        }
+    }
     function loadMonitoring(params = monitoring.params()) {
         if (!chosen) {
             picking(true);
@@ -344,6 +408,9 @@ function render({ model, el }) {
         if (chosen.dataset !== previous) {
             monitoring.reset();
             if (!queryRun?.active) queryRun = null;
+            captureDataset = null;
+            capture.reset();
+            if (source === "report") loadReports();
         }
         refresh();
     }
@@ -444,7 +511,7 @@ function render({ model, el }) {
             send("format", { queries: [editor.value], index: editors().indexOf(editor) });
         };
         row.querySelector('[data-action="run"]').onclick = () => {
-            if (queryBusy(editor)) return send("query_cancel", { key: runKey(editor) });
+            if (queryBusy(editor)) return cancelRun(runKey(editor));
             if (!editor.value.trim()) return notice("Enter DAX to run.");
             runQueries([editor]);
         };
@@ -456,8 +523,16 @@ function render({ model, el }) {
             highlight(editor);
         };
         editor.onscroll = () => { editor.overlay.scrollTop = editor.scrollTop; };
+        editor.onkeydown = e => {
+            if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+            // Ctrl+Enter (Cmd+Enter on a Mac) runs the query instead of adding a line.
+            e.preventDefault();
+            if (queryRun?.active) return;
+            if (!editor.value.trim()) return notice("Enter DAX to run.");
+            runQueries([editor]);
+        };
         row.querySelector('[data-action="remove"]').onclick = () => {
-            if (queryBusy(editor)) send("query_cancel", { key: runKey(editor) });
+            if (queryBusy(editor)) cancelRun(runKey(editor));
             row.remove();
             refresh();
         };
@@ -472,21 +547,29 @@ function render({ model, el }) {
     function runItem(key) {
         return queryRun?.items.find(item => item.key === key);
     }
+    const PENDING = ["starting", "queued", "running"];
     function queryBusy(editor) {
         const item = queryRun?.active && runItem(runKey(editor));
-        return !!item && (item.status === "queued" || item.status === "running");
+        return !!item && PENDING.includes(item.status);
+    }
+    // The status to show: a requested cancel shows at once, before the kernel confirms it.
+    function shownStatus(item) {
+        const cancelling = queryRun?.active && (cancelling_.has("*") || cancelling_.has(item.key));
+        return cancelling && PENDING.includes(item.status) ? "cancelling" : item.status;
     }
     function elapsed(ms) {
         return ms < 1000 ? `${Math.round(ms).toLocaleString()} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
     }
     function outcome(item) {
-        const parts = [QUERY_STATUS[item.status] || item.status];
-        if (item.status === "succeeded") parts.push(`${item.rows.toLocaleString()} ${item.rows === 1 ? "row" : "rows"}`);
+        const status = shownStatus(item);
+        const parts = [QUERY_STATUS[status] || status];
+        if (status === "succeeded") parts.push(`${item.rows.toLocaleString()} ${item.rows === 1 ? "row" : "rows"}`);
         if (item.durationMs != null) parts.push(elapsed(item.durationMs));
         return parts.join(" · ");
     }
     // Runs the given DAX editors, or the whole workload of the current source.
     function runQueries(targets) {
+        if (queryRun?.active) return;
         if (!chosen) {
             picking(true);
             return notice("Select a workspace and semantic model.");
@@ -498,50 +581,67 @@ function render({ model, el }) {
             }));
             if (!data.items.length) return notice("Enter DAX to run.");
         } else if (source === "upload" && !data.content) return notice("Choose a query file to upload.");
-        else if (source === "monitoring" && !data.monitoring.length) return notice("Select at least one query from workspace monitoring.");
+        else if ((data.monitoring || data.report_queries)?.length === 0) return notice(pickMessage());
         ranQueries = new Map((data.items || []).map(item => [item.key, item.query]));
+        // Show the run straight away; the kernel's reply replaces this placeholder.
+        previousRun = queryRun;
+        cancelling_.clear();
+        queryRun = {
+            active: true, starting: true,
+            items: (data.items || []).map((item, i) => ({ key: item.key, label: item.label, status: i ? "queued" : "starting" })),
+        };
+        renderRun();
         send("query_run", data);
+    }
+    function cancelRun(key) {
+        cancelling_.add(key || "*");
+        renderRun();
+        // A run that hasn't started yet is cancelled once the kernel confirms it.
+        if (!queryRun?.starting) send("query_cancel", key ? { key } : {});
     }
     function showRun(editor) {
         const row = editor.closest(".lt-query"), btn = row.querySelector('[data-action="run"]');
         const busy = queryBusy(editor), item = runItem(runKey(editor));
+        const status = item ? shownStatus(item) : "none";
         btn.innerHTML = busy ? icons.stop : icons.play;
-        btn.title = busy ? "Cancel this query" : "Run this query once";
+        btn.title = !busy ? "Run this query once (Ctrl+Enter)" : status === "cancelling" ? "Cancelling…" : "Cancel this query";
         btn.setAttribute("aria-label", btn.title);
         btn.classList.toggle("lt-cancel", busy);
         // One run at a time: other queries wait until it finishes or is cancelled.
-        btn.disabled = !busy && (!!queryRun?.active || !editor.value.trim());
-        const status = row.querySelector(".lt-query-status");
+        btn.disabled = busy ? status === "cancelling" : !!queryRun?.active || !editor.value.trim();
+        const line = row.querySelector(".lt-query-status");
         const current = item && (busy || ranQueries.get(item.key) === editor.value);
-        status.className = `lt-query-status lt-st-${current ? item.status : "none"}`;
-        status.textContent = current ? outcome(item) : "";
-        status.title = current && item.error ? item.error : "";
+        line.className = `lt-query-status lt-st-${current ? status : "none"}`;
+        line.textContent = current ? outcome(item) : "";
+        line.title = current && item.error ? item.error : "";
     }
     function renderRun() {
         editors().forEach(showRun);
         const running = !!queryRun?.active, all = button("run_all");
-        all.innerHTML = running ? `${icons.stop}<span>Cancel</span>` : `${icons.play}<span>Run all</span>`;
+        const stopping = running && cancelling_.has("*");
+        all.innerHTML = running ? `${icons.stop}<span>${stopping ? "Cancelling…" : "Cancel"}</span>` : `${icons.play}<span>Run all</span>`;
         all.title = running ? "Cancel the running and queued queries" : RUN_ALL_TITLE;
         all.setAttribute("aria-label", all.title);
         all.classList.toggle("lt-cancel", running);
+        all.disabled = stopping;
         const panel = $(".lt-run-results"), items = queryRun?.items || [];
-        panel.hidden = !items.length;
+        panel.hidden = !items.length && !queryRun?.starting;
         panel.replaceChildren();
-        if (!items.length) return;
+        if (panel.hidden) return;
         const counts = {};
-        for (const item of items) counts[item.status] = (counts[item.status] || 0) + 1;
+        for (const item of items) counts[shownStatus(item)] = (counts[shownStatus(item)] || 0) + 1;
         const head = document.createElement("div");
         head.className = "lt-run-head";
         const title = document.createElement("strong");
-        title.textContent = running ? "Running queries…" : "Query results";
+        title.textContent = queryRun.starting ? "Starting queries…" : running ? "Running queries…" : "Query results";
         const tally = document.createElement("span");
-        tally.textContent = ["succeeded", "failed", "cancelled", "running", "queued"]
+        tally.textContent = ["succeeded", "failed", "cancelled", "cancelling", "running", "starting", "queued"]
             .filter(key => counts[key]).map(key => `${counts[key]} ${QUERY_STATUS[key].replace("…", "").toLowerCase()}`).join(" · ");
         head.append(title, tally);
         const list = document.createElement("ul");
         for (const item of items) {
             const entry = document.createElement("li");
-            entry.className = `lt-st-${item.status}`;
+            entry.className = `lt-st-${shownStatus(item)}`;
             const label = document.createElement("b");
             label.textContent = item.label;
             const state = document.createElement("span");
@@ -558,9 +658,23 @@ function render({ model, el }) {
     }
     function receiveRun(r) {
         clearTimeout(queryTimer);
-        if (r.error) return notice(r.error);
+        if (r.error) {
+            // The kernel didn't start the run: drop the placeholder.
+            if (r.action === "query_run") {
+                queryRun = previousRun;
+                cancelling_.clear();
+                renderRun();
+            }
+            return notice(r.error);
+        }
         if (r.warning) notice(r.warning);
+        const started = r.action === "query_run";
         queryRun = r.queryRun;
+        if (started && r.queryRun.active) {
+            // Send the cancels requested while the run was starting.
+            for (const key of cancelling_) send("query_cancel", key === "*" ? {} : { key });
+        }
+        if (!queryRun.active) cancelling_.clear();
         renderRun();
         if (queryRun.active) queryTimer = setTimeout(() => send("query_poll"), 400);
     }
@@ -669,6 +783,8 @@ function render({ model, el }) {
     root.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
         source = b.dataset.mode;
         refresh();
+        // Listing the reports is cheap; capturing their queries waits for the user.
+        if (source === "report") loadReports();
     });
     field("preset").onchange = () => {
         const preset = field("preset").value;
@@ -683,8 +799,8 @@ function render({ model, el }) {
         button("pick").disabled = !pickers.dataset.value;
         root.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === source)));
         root.querySelectorAll("[data-source]").forEach(p => p.hidden = p.dataset.source !== source);
-        // The monitoring table needs the full width of the form.
-        $(".lt-columns").classList.toggle("lt-wide", source === "monitoring");
+        // Query tables need the full width of the form.
+        $(".lt-columns").classList.toggle("lt-wide", source === "monitoring" || source === "report");
         $(".lt-file").textContent = upload.filename || "";
         const rows = $(".lt-queries").children;
         Array.from(rows).forEach((row, i) => {
@@ -748,6 +864,7 @@ function render({ model, el }) {
         if (data.identity === "file") Object.assign(data, usersUpload);
         if (data.identity === "current") data.user_number = 1;
         if (source === "monitoring") data.monitoring = monitoring.selected().map(({ query, visualId }) => ({ query, visualId }));
+        if (source === "report") data.report_queries = capture.selected().map(({ query }) => ({ query, visualId: "" }));
         return data;
     }
     function download(name, data) {
@@ -759,11 +876,13 @@ function render({ model, el }) {
     }
     button("save").onclick = () => {
         const data = config();
-        if (data.source === "monitoring") {
-            // Monitoring history moves on, so save the selected queries themselves.
-            if (!data.monitoring.length) return notice("Select at least one query from workspace monitoring.");
-            Object.assign(data, { source: "dax", queries: data.monitoring.map(item => item.query) });
+        const picked = data.monitoring || data.report_queries;
+        if (picked) {
+            // Monitoring history and reports change, so save the selected queries themselves.
+            if (!picked.length) return notice(pickMessage());
+            Object.assign(data, { source: "dax", queries: picked.map(item => item.query) });
             delete data.monitoring;
+            delete data.report_queries;
         }
         if (data.source !== "upload") { delete data.content; delete data.filename; }
         if (data.source !== "dax") data.queries = [""];
@@ -824,7 +943,7 @@ function render({ model, el }) {
             if (data.schema && /[\\/.:\s]/.test(data.schema)) return fail("Schema names can't contain spaces, slashes, periods or colons.");
         }
         if (action !== "probe" && source === "upload" && !data.content) return notice("Choose a query file to upload.");
-        if (action !== "probe" && source === "monitoring" && !data.monitoring.length) return notice("Select at least one query from workspace monitoring.");
+        if (action !== "probe" && (data.monitoring || data.report_queries)?.length === 0) return notice(pickMessage());
         if (data.identity === "inline" && !identities().length) return notice("Enter at least one identity, or run as the notebook user.");
         if (data.identity === "file" && !data.users_content && !data.users_file) return notice("Upload a users file or enter its path.");
         if (action === "start" && data.user_ramp_time_sec > data.duration_seconds) return notice("Ramp-up cannot be longer than the test.");
@@ -838,7 +957,7 @@ function render({ model, el }) {
     }
     for (const action of ["probe", "start"]) button(action).onclick = () => request(action);
     button("run_all").onclick = () => {
-        if (queryRun?.active) return send("query_cancel");
+        if (queryRun?.active) return cancelRun();
         runQueries(source === "dax" ? editors() : null);
     };
     button("edit").onclick = () => {
@@ -854,8 +973,8 @@ function render({ model, el }) {
         if (!pending) send("stop");
     };
     function send(action, data = {}) {
-        // Query runs are polled in the background and leave the form usable.
-        if (action.startsWith("query_")) {
+        // Query runs and report captures work in the background and leave the form usable.
+        if (action.startsWith("query_") || action.startsWith("capture_")) {
             if (action === "query_run") notice();
             model.set("pending_action", { action, data });
             model.set("run", model.get("run") + 1);
@@ -1033,6 +1152,7 @@ function render({ model, el }) {
     function receive() {
         const r = model.get("reply");
         if (r.action?.startsWith("query_")) return receiveRun(r);
+        if (r.action?.startsWith("capture_")) return receiveCapture(r);
         pending = false;
         $("fieldset").disabled = r.running;
         $(".lt-busy").textContent = "";
