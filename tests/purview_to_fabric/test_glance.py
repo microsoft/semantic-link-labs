@@ -422,3 +422,22 @@ def test_a_group_with_every_item_waiting_is_not_an_open_destination_decision():
     rows = controller._worklist()["rows"]
     assert not [r for r in rows if r["type"] == "dest" and r["gid"] == sales["gid"]]
     assert all(r["count"] for r in rows if r["type"] == "dest")
+
+
+def test_a_group_whose_changes_all_ran_is_not_an_open_destination_decision():
+    """Live round 4: the destination of a mirror that was already applied stayed an
+    open decision ("1 open decision · 0 changes need you") and held Verify's gate."""
+
+    controller, widget, _ = happy_path.controller()
+    sales = next(
+        r for r in _rows(widget) if r["type"] == "dest" and r["label"] == "Sales"
+    )
+    left = controller._worklist()["left"]
+    for row in controller.rows:
+        if row.get("destination_group") == sales["gid"]:
+            row["outcome"] = "applied"
+    worklist = controller._worklist()
+    assert not [
+        r for r in worklist["rows"] if r["type"] == "dest" and r["gid"] == sales["gid"]
+    ]
+    assert worklist["left"] == left - 1

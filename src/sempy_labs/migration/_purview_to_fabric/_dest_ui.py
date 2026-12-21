@@ -135,6 +135,8 @@ class DestinationsMixin(GlanceMixin):
                     "kind_label": _family_label(fam),
                     "items": 0,
                     "open": 0,
+                    # Items still to do: not applied, waiting (Later) or skipped.
+                    "pending": 0,
                     "entry": None,
                     "accounts": {},
                 }
@@ -142,6 +144,7 @@ class DestinationsMixin(GlanceMixin):
             if row.get("queue") == "hidden":
                 continue
             g["items"] += 1
+            g["pending"] += queues.queue_of(row) not in ("done", "hidden")
             g.setdefault("_members", []).append(row)
             needs = row.get("status") == "needs_decision"
             if needs:
@@ -461,9 +464,10 @@ class DestinationsMixin(GlanceMixin):
         for g in groups:
             g["status"] = self._dest_status(g)
             by_gid[g["gid"]] = g
-        # A group whose items all wait (Later) or are skipped changes nothing wherever it
-        # lands, so where it lands is not an open decision (live run 1221: "0 changes").
-        groups = [g for g in groups if g["items"]]
+        # A group whose items all ran, wait (Later) or are skipped changes nothing
+        # wherever it lands, so where it lands is not an open decision (live runs 1221:
+        # "0 changes", and a destination left open on a mirror that was applied).
+        groups = [g for g in groups if g["pending"]]
         open_dest = {g["gid"] for g in groups if g["status"] != "assigned"}
         policy_value = getattr(self.session, "policy_value", None)
         if callable(policy_value) and policy_value() is not None:
