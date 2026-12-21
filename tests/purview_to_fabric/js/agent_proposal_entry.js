@@ -35,7 +35,12 @@ async function enter(name, go) {
   await enter("header badge", async (t, $, click) => {
     const badge = $('[data-testid="header-notice"]');
     out(!!badge && !badge.hidden, "header badge: shown");
-    await click(badge);
+    // Live round 2: the notebook was busy, and the first click showed the queue shown
+    // before (open decisions) until it answered. The proposals must show at once.
+    badge.dispatchEvent(new t.W.MouseEvent("click", { bubbles: true }));
+    const now = t.dom.window.document.querySelectorAll("[data-proposal-accept]").length;
+    out(now === expected, `header badge: ${now} of ${expected} proposal(s) listed before the notebook answers`);
+    await t.settle();
   });
   await enter("Overview > Review", async (t, $, click, doc) => {
     await click($('[data-step="overview"]'));

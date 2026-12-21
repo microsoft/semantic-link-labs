@@ -6523,7 +6523,9 @@ function render({ model, el }) {
     // "Suggested by an agent" preset); Plan's default Explore view does not list them.
     function openSuggestions() {
         s.tab = "decide"; model.set("tab", s.tab); model.save_changes();
-        s.dtab = "all"; s.allMode = "ops"; s.pick = {}; s.allSel = null; s.pendingScope = null; s.where = false; s.confirm = null;
+        // Until the notebook answers (it may be busy), show the suggestions queue rather
+        // than the queue published before; the proposals are already in the model.
+        s.dtab = "all"; s.allMode = "ops"; s.pick = {}; s.allSel = null; s.pendingScope = { queue: "suggestions" }; s.where = false; s.confirm = null;
         xClearPick();
         dispatch("view", { view: "groups", queue: "suggestions" });
         draw();
