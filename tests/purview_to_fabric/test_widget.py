@@ -1229,3 +1229,27 @@ def test_a_first_connect_saves_twice_and_reads_nothing_back():
         "auth",
         "preflight",
     ]
+
+
+def test_a_failed_run_batch_stops_running():
+    """Seen in review: a batch that raised left Running on, so Run and Approve stayed
+    disabled."""
+
+    from tests.purview_to_fabric import happy_path
+
+    ctl, widget, _ = happy_path.controller()
+    widget.execution = {"running": True, "applied": 3}
+
+    def fail(**_kwargs):
+        raise RuntimeError("Fabric went away")
+
+    ctl.session.execute = fail
+    ctl.handle({"action": "execute_continue"})
+    assert widget.execution["running"] is False
+    assert widget.execution["stopped"] == "error"
+    assert widget.execution["applied"] == 3
+    assert (
+        widget.status["kind"] == "error"
+        and "Fabric went away" in widget.status["message"]
+    )
+    assert widget.busy is False

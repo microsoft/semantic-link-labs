@@ -13397,6 +13397,16 @@ class MigrationController(
         return chosen, added
 
     def execute(self, data: Dict[str, Any]) -> None:
+        try:
+            self._execute(data)
+        except Exception:
+            # A failed batch must not leave Run and Approve disabled as "running".
+            self.widget.execution = dict(
+                self.widget.execution or {}, running=False, stopped="error"
+            )
+            raise
+
+    def _execute(self, data: Dict[str, Any]) -> None:
         session = self._require_session()
         if data.get("action") == "execute":
             self.execution_wave = None
