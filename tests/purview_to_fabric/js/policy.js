@@ -65,6 +65,14 @@ const live = require("./live.js");
   out(!!save && !save.disabled, "Save is offered for the draft");
   await click($("[data-pol-discard]"));
   out(!!$('[data-pol-enabled="reuse-same-named-domain"]').checked && !$('[data-testid="policy-delta"]') && $('[data-testid="policy-save"]').disabled, "Discard drops the draft");
+  // An edit and its undo leave a draft equal to the saved policy: nothing is unsaved
+  // (live round 3: "Unsaved draft", "1 -> 1, no change").
+  const simsBefore = t.sent.filter((m) => m.action === "policy_simulate").length;
+  await change($('[data-pol-enabled="reuse-same-named-domain"]'), false);
+  await change($('[data-pol-enabled="reuse-same-named-domain"]'), true);
+  const undone = (($('[data-testid="policy-actions"]') || {}).textContent || "");
+  out(!/Unsaved draft/.test(undone) && $('[data-testid="policy-save"]').disabled && $("[data-pol-discard]").disabled && !$('[data-testid="policy-delta"]') && !/Unsaved changes/.test(doc.body.textContent), "an edit and its undo leave nothing unsaved: " + JSON.stringify([undone.trim(), $('[data-testid="policy-save"]').disabled, $("[data-pol-discard]").disabled, !!$('[data-testid="policy-delta"]'), /Unsaved changes/.test(doc.body.textContent)]));
+  out(t.sent.filter((m) => m.action === "policy_simulate").length <= simsBefore + 1, "the undo is not simulated again");
   const param = $('[data-pol-param="defer-stale"]');
   await change(param, "730");
   await click($('[data-testid="policy-save"]'));

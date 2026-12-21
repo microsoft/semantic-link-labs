@@ -3315,7 +3315,47 @@ function render({ model, el }) {
         }
         return s.polDraft;
     }
+    // A draft that says what the saved policy says is not unsaved: mappings equal to
+    // the saved policy's effective ones, and empty edits, change nothing (live: an
+    // edit and its undo still showed "Unsaved draft", "1 \u2192 1, no change").
+    function polStable(v) {
+        if (Array.isArray(v)) return `[${v.map(polStable).join(",")}]`;
+        if (v && typeof v === "object") return `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${polStable(v[k])}`).join(",")}}`;
+        return JSON.stringify(v === undefined ? null : v);
+    }
+    function polNorm(d) {
+        const eff = pol().mappings || {};
+        const mappings = {};
+        Object.entries(d.mappings || {}).forEach(([sec, m]) => {
+            if (!m || typeof m !== "object" || Array.isArray(m)) { mappings[sec] = m; return; }
+            const kept = {};
+            Object.entries(m).forEach(([k, x]) => { if (polStable(x) !== polStable((eff[sec] || {})[k])) kept[k] = x; });
+            if (Object.keys(kept).length) mappings[sec] = kept;
+        });
+        // Edits equal to the rule as saved (an edit and its undo) change nothing either.
+        const rules = Object.fromEntries((pol().rules || []).map((r) => [r.id, r]));
+        const edits = {};
+        Object.entries(d.edits || {}).forEach(([id, x]) => {
+            const rule = rules[id];
+            if (!rule || !x || typeof x !== "object") { edits[id] = x; return; }
+            const kept = {};
+            Object.entries(x).forEach(([f, v]) => {
+                if (f === "params" && v && typeof v === "object") {
+                    const ps = {};
+                    Object.entries(v).forEach(([pk, pv]) => { if (polStable(pv) !== polStable((rule.params || {})[pk])) ps[pk] = pv; });
+                    if (Object.keys(ps).length) kept.params = ps;
+                } else if (polStable(v) !== polStable(rule[f])) kept[f] = v;
+            });
+            if (Object.keys(kept).length) edits[id] = kept;
+        });
+        return polStable({ profile: d.profile || null, edits, user_rules: d.user_rules || [], mappings });
+    }
+    function polSame() {
+        if (!s.polDraft || s.polDraft._structure) return false;
+        return polNorm(s.polDraft) === polNorm(pol().value || {});
+    }
     function polSimulate() {
+        if (polSame()) { polDiscard(); drawDecide(); drawRail(); return; }
         s.polDirty = true; s.polSimSeq = (s.polSimSeq || 0) + 1; s.polSimulating = true; s.polSimReq = null;
         clearTimeout(s.polSimT);
         const seq = s.polSimSeq;
