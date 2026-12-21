@@ -461,6 +461,9 @@ class DestinationsMixin(GlanceMixin):
         for g in groups:
             g["status"] = self._dest_status(g)
             by_gid[g["gid"]] = g
+        # A group whose items all wait (Later) or are skipped changes nothing wherever it
+        # lands, so where it lands is not an open decision (live run 1221: "0 changes").
+        groups = [g for g in groups if g["items"]]
         open_dest = {g["gid"] for g in groups if g["status"] != "assigned"}
         policy_value = getattr(self.session, "policy_value", None)
         if callable(policy_value) and policy_value() is not None:

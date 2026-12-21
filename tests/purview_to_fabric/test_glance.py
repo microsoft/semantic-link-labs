@@ -406,3 +406,19 @@ def test_glossaries_this_migration_uses_come_first():
     assert [s["name"] for s in sections] == ["Retail", "Enterprise"]
     # The term in use leads its glossary.
     assert [c["name"] for c in sections[0]["concepts"]] == ["Customer", "Basket"]
+
+
+def test_a_group_with_every_item_waiting_is_not_an_open_destination_decision():
+    """Live run 1221: collections whose sources were all moved to Later stayed open as
+    "Where should Commercial land?" with 0 changes, and held completion below 100%."""
+
+    controller, widget, _ = happy_path.controller()
+    sales = next(
+        r for r in _rows(widget) if r["type"] == "dest" and r["label"] == "Sales"
+    )
+    for row in controller.rows:
+        if row.get("destination_group") == sales["gid"]:
+            row["queue"] = "hidden"
+    rows = controller._worklist()["rows"]
+    assert not [r for r in rows if r["type"] == "dest" and r["gid"] == sales["gid"]]
+    assert all(r["count"] for r in rows if r["type"] == "dest")

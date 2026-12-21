@@ -3150,7 +3150,11 @@ function render({ model, el }) {
         const pcAll = pol().counts && Object.keys(pol().counts).length ? outcomeCounts(pol().counts) : null;
         const items = pcAll ? pcAll.reduce((a, o) => a + o.count, 0) : Math.max(w.items || 0, (model.get("home") || {}).operations || 0);
         const resolved = changes ? Math.max(0, items - changes) : pcAll ? items : (w.items_resolved || 0);
-        const pct = Math.min(changes || left || w.problem ? 99 : 100, items ? Math.round(100 * resolved / items) : (left || w.problem ? 0 : 100));
+        // The percentage is the shown numerator over the shown denominator; 100% only when
+
+        // they are equal, and never rounded up to it while a change is still open.
+
+        const pct = items ? (resolved >= items ? 100 : Math.min(99, Math.round(100 * resolved / items))) : (left || w.problem ? 0 : 100);
         const later = qRows().filter((r) => qLater(r) && !r.done).length, mc = manualCount();
         const extra = [[later, `${num(later)} can wait (Later)`], [mc.tasks, `${manualText(mc)}, listed in Run`]].filter(([n]) => n).map(([, t]) => ` \u00b7 ${t}`).join("");
         const sub = left || changes ? `${num(changes)} change${changes === 1 ? "" : "s"} need you${extra}` : w.problem ? "Open decisions are unavailable; completion has not been checked." : `Nothing needs you${extra}`;

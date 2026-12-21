@@ -96,6 +96,13 @@ def test_every_entry_point_opens_the_agent_proposals(factory, proposals):
     )
 
 
+def test_plan_progress_percentage_matches_its_numbers():
+    _run(
+        "plan_progress.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":controller",
+    )
+
+
 def test_connect_pickers_send_ids_in_a_fresh_notebook():
     _run(
         "connect_pickers.js",
