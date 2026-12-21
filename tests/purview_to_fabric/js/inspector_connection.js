@@ -2,7 +2,8 @@ const assert = require("node:assert/strict");
 const live = require("./live.js");
 const report = console.error;
 
-// Live round 4: the inspector's Why line showed the chosen connection's ID.
+// Live round 4: the inspector's Why line showed the chosen connection's ID, and its
+// connection picker stayed disabled (mounted while the notebook was busy) until Change.
 const CONN = "12e29b8a-a6f0-5817-ad2b-d86aa1a80604";
 (async () => {
   const t = await live();
@@ -21,6 +22,17 @@ const CONN = "12e29b8a-a6f0-5817-ad2b-d86aa1a80604";
     assert.match(decided, /You decided.*: contososales lake$/, "the connection is named");
     assert.doesNotMatch(why.textContent, new RegExp(CONN, "i"), "its ID is not shown");
 
+    const button = () => $('.pv2fab-insp [data-insp-pick="connection"] .slls-ss-btn');
+    assert(button(), "the connection picker is shown");
+    t.apply({ busy: true });
+    await settle();
+    // Remount the inspector while the notebook is busy, as a publication does.
+    t.apply({ detail: Object.assign({}, t.traits.detail) });
+    await settle();
+    assert.equal(button().disabled, true, "the picker waits while the notebook works");
+    t.apply({ busy: false });
+    await settle();
+    assert.equal(button().disabled, false, "the picker is usable once the notebook is free, without Change");
     assert.deepEqual(t.errors, []);
   } finally {
     t.close();

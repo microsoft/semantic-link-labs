@@ -6449,6 +6449,9 @@ function render({ model, el }) {
         const busy = !!model.get("busy");
         drawStatus();
         root.querySelectorAll("[data-busy-lock]").forEach((b) => { b.disabled = busy; });
+        // Inspector pickers mounted while the notebook was busy are enabled again here
+        // (live round 4: the connection picker stayed disabled until Change was clicked).
+        inspPickers.forEach((p) => { if (p.el.isConnected) p.setDisabled(busy); });
         const connect = $("[data-connect]");
         if (connect) connect.disabled = busy;
     }

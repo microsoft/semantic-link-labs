@@ -81,7 +81,7 @@ def test_inspector_redraws_do_not_keep_old_pickers_registered():
     )
 
 
-def test_inspector_names_the_chosen_connection():
+def test_inspector_names_the_connection_and_frees_its_picker():
     _run(
         "inspector_connection.js",
         PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py")
