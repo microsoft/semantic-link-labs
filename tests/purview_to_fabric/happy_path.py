@@ -1004,6 +1004,24 @@ def policy_simulation_fails():
     return ctl, widget, fabric
 
 
+def policy_data_fails_once():
+    """The Policy view's first read fails (an unexpected error); Retry reads it again."""
+
+    ctl, widget, fabric = controller()
+    real = ctl._publish_policy_data
+    calls = []
+
+    def flaky(**extra):
+        calls.append(extra)
+        if len(calls) == 1:
+            raise RuntimeError("The policy could not be read.")
+        return real(**extra)
+
+    ctl._publish_policy_data = flaky
+    widget.policy = {}
+    return ctl, widget, fabric
+
+
 def owner_reopens_with_an_agent_review_and_approved_work():
     """The owner returns after Ren ran two shortcuts and Copilot requested review."""
     from sempy_labs.migration._purview_to_fabric._agent import PurviewToFabricSession

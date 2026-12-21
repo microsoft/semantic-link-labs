@@ -49,10 +49,16 @@ class PolicyMixin:
         try:
             self._publish_policy_data(**extra)
         except Exception as exc:  # noqa: BLE001 - the Policy view shows why
-            self.widget.policy = {
+            failure: Dict[str, Any] = {
                 "problem": f"{type(exc).__name__}: {exc}",
                 "plan_id": (self._policy_plan() or {}).get("plan_id"),
+                "failed": True,
             }
+            try:
+                failure["profiles"] = self.session.profiles()
+            except Exception:  # noqa: BLE001 - the problem above is what matters
+                pass
+            self.widget.policy = failure
 
     @_timed("publish.policy")
     def _publish_policy_data(self, **extra: Any) -> None:

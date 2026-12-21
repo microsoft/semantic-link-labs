@@ -366,6 +366,14 @@ def test_a_failed_policy_simulation_does_not_keep_simulating():
     )
 
 
+def test_a_failed_policy_read_shows_the_problem_and_retries():
+    _run(
+        "policy_retry.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py")
+        + ":policy_data_fails_once",
+    )
+
+
 def test_plan_shows_saved_decisions_when_pending_approvals_prevent_a_refresh():
     _run(
         "plan_preparation_problem.js",

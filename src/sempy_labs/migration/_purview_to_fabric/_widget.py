@@ -3576,6 +3576,8 @@ function render({ model, el }) {
     }
     function policyHtml() {
         const p = pol();
+        // Reading the policy failed: say why and offer Retry, never an endless skeleton.
+        if (p.failed) { s.polAsked = false; return `<div data-testid="policy-view">${banner("bad", I.alert, `Your policy could not be shown: ${esc(p.problem || "")} <button class="slls-pv2fab-btn" data-pol-retry data-testid="policy-retry" ${busyAttr()}>Retry</button>`)}</div>`; }
         if (!p.profiles) { if (!s.polAsked) { s.polAsked = true; setTimeout(() => bgDispatch("policy_view"), 0); } return `<div data-testid="policy-view"><p class="slls-pv2fab-hint">Reading your saved policy\u2026</p>${K.skeleton(4)}</div>`; }
         const upd = p.update_diff ? banner("", I.info, `${p.update_diff.same_version ? `The updated rules of ${esc(p.update_diff.version)}` : `Version ${esc(p.update_diff.version)}`} would change ${esc(num(p.update_diff.diff.decisions))} decision(s) and ${esc(num(p.update_diff.diff.outcomes))} outcome(s) (${Object.entries(p.update_diff.diff.moves || {}).slice(0, 4).map(([k, v]) => `${esc(k)}: ${esc(num(v))}`).join(", ")}). Your edits and rules stay. <button class="slls-pv2fab-btn" data-pol-update-adopt ${busyAttr()}>Adopt the update</button>`) : "";
         const checks = (p.checks || []).map((c) => banner("warn", I.alert, `${esc(c.text)}${c.ref ? ` <a href="${esc(c.ref)}" target="_blank" rel="noopener noreferrer">Learn more</a>` : ""}`)).join("");
@@ -3691,6 +3693,7 @@ function render({ model, el }) {
         if (t("[data-pol-profiles]")) { s.polProfilesOpen = !s.polProfilesOpen; drawDecide(); return true; }
         if (t("[data-pol-save]")) { const draft = polDraft(); polDiscard(); dispatch("policy_save", { draft }); return true; }
         if (t("[data-pol-discard]")) { const structure = s.polDraft && s.polDraft._structure; polDiscard(); if (structure) dispatch("template_preview", { clear: true }); drawDecide(); drawRail(); return true; }
+        if (t("[data-pol-retry]")) { s.polAsked = true; model.set("policy", {}); bgDispatch("policy_view"); drawDecide(); return true; }
         if (t("[data-pol-export]")) { dispatch("policy_export", {}); return true; }
         if (t("[data-pol-reset]")) { polDiscard(); dispatch("policy_reset", {}); return true; }
         if (t("[data-pol-clear]")) { polDiscard(); dispatch("policy_clear", {}); return true; }
