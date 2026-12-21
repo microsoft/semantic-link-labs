@@ -10052,9 +10052,16 @@ class MigrationController(
         kinds: Dict[str, int] = {}
         for r in rows:
             kinds[r.get("kind") or ""] = kinds.get(r.get("kind") or "", 0) + 1
+        # Only what ran since this request was made: an earlier request's attempt at
+        # the same change (say, blocked) is not this request's result.
+        since = str(record.get("created_at") or "")
+
+        def current(row: Dict[str, Any]) -> bool:
+            return not since or str(row.get("outcome_at") or since) >= since
+
         results: Dict[str, int] = {}
         for r in rows:
-            if r.get("outcome"):
+            if r.get("outcome") and current(r):
                 results[r["outcome"]] = results.get(r["outcome"], 0) + 1
         no_write = [r for r in rows if r.get("run_blocked")]
 
@@ -10165,7 +10172,7 @@ class MigrationController(
                     "decision_actor": decider(r),
                     "rule": r.get("rule"),
                     "blocked": r.get("status") == "blocked"
-                    or (r.get("outcome") in ("failed", "blocked")),
+                    or (r.get("outcome") in ("failed", "blocked") and current(r)),
                     **readiness(r),
                 }
                 for r in rows[:200]

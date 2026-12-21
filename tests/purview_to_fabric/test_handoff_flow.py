@@ -1213,3 +1213,54 @@ def test_an_undone_shortcut_run_again_keeps_its_own_decisions_and_handoff_counts
     assert [r["op_id"] for r in again] == [gen2]
     connection = next(i for i in again[0]["inputs"] if i["aspect"] == "connection")
     assert connection["value"] == fakes.CONN_SQL
+
+
+def test_a_new_request_does_not_count_an_earlier_requests_blocked_run():
+    """Live round 4: a change handed off again showed "Results 1 blocked" on the new
+    request before anything ran, carried over from the earlier request's attempt."""
+
+    from tests.purview_to_fabric.happy_path import (
+        SALES_SHORTCUTS,
+        adi_cannot_write,
+        controller,
+    )
+
+    adi, aw, fabric = adi_cannot_write()
+    picked = [f"shortcut|data_map:asset:{SALES_SHORTCUTS[0]}"]
+
+    def hand_off():
+        adi.handle(
+            {
+                "action": "ask",
+                "mode": "run",
+                "person": "Ren (ren@contoso.com)",
+                "selection": {"op_ids": picked},
+                "label": "1 selected change",
+            }
+        )
+        assert aw.status["kind"] == "success", aw.status
+
+    hand_off()
+    ren, rw, _ = controller(store=adi.session.store, fabric=fabric, actor=REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    fabric.fail["create_shortcut"] = [fakes.fabric_error("conflict", 409)]
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    (finished,) = rw.tasks["handoff"]["done_for_me"]
+    assert finished["results"] == {"blocked": 1}
+    fabric.fail.pop("create_shortcut", None)
+    ren.handle({"action": "handoff_send_back", "ask_id": asked["id"]})
+    assert rw.status["kind"] == "success", rw.status
+
+    adi, aw, _ = controller(store=adi.session.store, fabric=fabric, actor=ADI)
+    hand_off()
+    ren, rw, _ = controller(store=adi.session.store, fabric=fabric, actor=REN)
+    (again,) = rw.tasks["handoff"]["for_me"]
+    assert again["id"] != asked["id"]
+    assert again["results"] == {}, again["results"]
+    assert not any(c["blocked"] for c in again["changes"]), again["changes"]
