@@ -1293,7 +1293,11 @@ select.slls-pv2fab-inline, button.slls-pv2fab-inline { max-width:100%; }
 @media (max-width:1100px) { .slls-pv2fab-decide.with-detail { grid-template-columns:170px minmax(0,1fr); } .slls-pv2fab-decide.with-detail .slls-pv2fab-detail { grid-column:1 / -1; position:static; max-height:none; } }
 @media (max-width:860px) { .slls-pv2fab-decide, .slls-pv2fab-decide.with-detail { grid-template-columns:1fr; } .slls-pv2fab-rail { flex-direction:row; overflow-x:auto; } .slls-pv2fab-queue { white-space:nowrap; } .slls-pv2fab-diff { grid-template-columns:1fr; } }
 @media (max-width:860px) { .slls-pv2fab-grid { grid-template-columns:1fr; } .slls-pv2fab-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-""".replace("__LIGHT_THEME__", _UI_LIGHT_VARS).replace("__DARK_THEME__", _UI_DARK_VARS)
+""".replace(
+    "__LIGHT_THEME__", _UI_LIGHT_VARS
+).replace(
+    "__DARK_THEME__", _UI_DARK_VARS
+)
 _WIDGET_CSS += "\n" + _UI_SEARCH_SELECT_CSS
 _WIDGET_CSS += _ui_scoped_header_css(".slls-pv2fab")
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-pv2fab")
