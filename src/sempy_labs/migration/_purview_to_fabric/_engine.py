@@ -813,7 +813,7 @@ class MigrationSession:
             return (
                 f"{where} uses a Delta table feature that the reader in this environment "
                 f"does not support {detail}. Tables written by Fabric Spark use deletion "
-                'vectors: install a current deltalake (pip install -q --disable-pip-version-check -U "deltalake>=1.6") '
+                'vectors: install a current deltalake (pip install -U "deltalake>=1.6") '
                 "or open the migration in a Fabric notebook. Your access was not the problem."
             )
         if kind == "package":

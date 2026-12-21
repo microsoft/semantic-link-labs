@@ -153,7 +153,7 @@ def _query_delta(table: Any, filters: List[tuple], columns: Optional[List[str]])
     except ImportError as exc:
         raise UnsupportedTableError(
             "The migration state uses Delta deletion vectors, which this version of "
-            "the 'deltalake' package cannot read: pip install -q --disable-pip-version-check -U \"deltalake>=1.6\"."
+            "the 'deltalake' package cannot read: pip install -U \"deltalake>=1.6\"."
         ) from exc
     clauses = []
     for column, op, value in filters:
@@ -1436,7 +1436,7 @@ class LakehouseStateStore(StateStore):
         except ImportError as exc:
             raise ImportError(
                 "Using the migration state outside a Fabric notebook needs the "
-                "'deltalake' package: pip install -q --disable-pip-version-check \"semantic-link-labs[purview-to-fabric]\""
+                "'deltalake' package: pip install \"semantic-link-labs[purview-to-fabric]\""
             ) from exc
         return write_deltalake
 
