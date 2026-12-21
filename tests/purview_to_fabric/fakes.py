@@ -420,12 +420,12 @@ class FakeFabric(FabricAdapter):
             (
                 "PV2Fab Lab adls",
                 "AzureDataLakeStorage",
-                "https://p2flabadlsb72492.dfs.core.windows.net/lake",
+                "https://contosolakeadls.dfs.core.windows.net/lake",
             ),
             (
                 "PV2Fab Lab blob",
                 "AzureBlobs",
-                "https://p2flabblobb72492.blob.core.windows.net/",
+                "https://contosolakeblob.blob.core.windows.net/",
             ),
             (
                 "PV2Fab Lab cosmos",
@@ -460,27 +460,27 @@ class FakeFabric(FabricAdapter):
             (
                 "pv2fab-lab-dbx-adls-uc-managed",
                 "AzureDataLakeStorage",
-                "https://p2flabdbxf06a67.dfs.core.windows.net/uc-managed",
+                "https://contosodbxstore.dfs.core.windows.net/uc-managed",
             ),
             (
                 "pv2fab-lab-dbx-adls-uc-external",
                 "AzureDataLakeStorage",
-                "https://p2flabdbxf06a67.dfs.core.windows.net/uc-external",
+                "https://contosodbxstore.dfs.core.windows.net/uc-external",
             ),
             (
                 "pv2fab-lab-dbx-adls-hive-external",
                 "AzureDataLakeStorage",
-                "https://p2flabdbxf06a67.dfs.core.windows.net/hive-external",
+                "https://contosodbxstore.dfs.core.windows.net/hive-external",
             ),
             (
                 "PV2Fab Demo adls",
                 "AzureDataLakeStorage",
-                "https://p2flabadlsb72492.dfs.core.windows.net/lake",
+                "https://contosolakeadls.dfs.core.windows.net/lake",
             ),
             (
                 "PV2Fab Demo adls 2",
                 "AzureDataLakeStorage",
-                "https://p2flabadlsb72492.dfs.core.windows.net/lake",
+                "https://contosolakeadls.dfs.core.windows.net/lake",
             ),
             ("pv2fab-lab-vm-sqlserver-SalesOLTP", "SQL", "10.62.1.10;SalesOLTP"),
             ("pv2fab-lab-vm-oracle-FREEPDB1", "Oracle", "10.62.1.11:1521/FREEPDB1"),
@@ -488,7 +488,7 @@ class FakeFabric(FabricAdapter):
             (
                 "Gen2 landing (demo)",
                 "AzureDataLakeStorage",
-                "https://p2fsadlsgen200.dfs.core.windows.net/landing",
+                "https://contosolanding.dfs.core.windows.net/landing",
             ),
             (
                 "p2fsblob00 reader (demo)",

@@ -146,7 +146,7 @@ def test_access_decisions_name_people_never_by_a_bare_object_id():
 
     from sempy_labs.migration._purview_to_fabric._queues import sub_label
 
-    me = "b13cdeb6-5169-4c8c-8d4e-61a1eb363bad"
+    me = "00000000-0000-4000-8000-0000000000b2"
     stranger = "0f0f0f0f-1111-2222-3333-444455556666"
     fabric = AccessFabric()
     fabric.object_id = me

@@ -1,7 +1,7 @@
 """Group rules with exceptions, and saved views, kept as decisions in the migration state.
 
 A rule records one decision for every operation that matches its criteria, for
-example "every shortcut from storage account p2fsadlsgen200 uses connection
+example "every shortcut from storage account contosolanding uses connection
 X" or "never overwrite existing Fabric descriptions". Applying a rule records
 ordinary decisions (with the rule in their provenance), so they are reviewed,
 approved and reversed like any other. An operation with its own decision on the

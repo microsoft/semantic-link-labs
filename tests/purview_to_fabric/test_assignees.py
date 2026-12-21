@@ -7,7 +7,7 @@ from sempy_labs.migration._purview_to_fabric._state import MemoryStateStore
 from tests.purview_to_fabric import fakes
 from tests.purview_to_fabric.test_widget import _stand_in
 
-GUEST_OID = "6aa6f2a1-8c8e-417c-beea-f71efea5feaa"
+GUEST_OID = "00000000-0000-4000-8000-0000000000a1"
 GUEST = {
     "object_id": GUEST_OID,
     "type": "User",
@@ -111,7 +111,7 @@ def test_a_picked_guest_is_stored_by_tenant_and_object_id_and_found_as_me():
     guest = _as(store, fabric, "alex@fabrikam.com", GUEST_OID)
     assert set(_mine(guest)) == set(ops)
     # Renamed later: still the same identity, still their work.
-    renamed = _as(store, fabric, "sruly.t@microsoft.com", GUEST_OID)
+    renamed = _as(store, fabric, "alex.t@fabrikam.com", GUEST_OID)
     assert set(_mine(renamed)) == set(ops)
     # Someone else with the assigned name is not the assignee.
     impostor = _as(store, fabric, "Alex Taylor (alex@fabrikam.com)", "oid-other")

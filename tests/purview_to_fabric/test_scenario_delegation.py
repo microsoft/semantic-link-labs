@@ -675,34 +675,34 @@ def test_two_actors_executing_the_same_approved_domain_create_it_once():
     admin.approve([SALES, EMEA])
     dana.approve([SALES, EMEA])
     # The domain admin also has a second notebook open on the same migration.
-    admin2, *_ = lab.session(DOMAIN_ADMIN)
-    admin2.approve([SALES, EMEA])
+    morgan, *_ = lab.session(DOMAIN_ADMIN)
+    morgan.approve([SALES, EMEA])
 
     observed = {}
 
     def while_sales_is_in_flight():
         observed["dana"] = dana.execute()
-        observed["admin2"] = admin2.execute()
+        observed["morgan"] = morgan.execute()
 
     lab.tenant.fail["create_domain"] = [while_sales_is_in_flight]
     first = admin.execute()
 
     # While the domain admin held the lease, the others did not write.
-    for name in ("dana", "admin2"):
+    for name in ("dana", "morgan"):
         summary = observed[name]
         assert summary["applied"] == []
         assert {"op_id": SALES, "actor": DOMAIN_ADMIN} in summary["other_session"]
     # The same actor in another session is told about the competing session.
     assert any(
         lease["op_id"] == SALES and lease["owner"] == admin.session_id
-        for lease in observed["admin2"]["conflicting_sessions"]
+        for lease in observed["morgan"]["conflicting_sessions"]
     )
     assert observed["dana"]["conflicting_sessions"] == []
     assert set(first["applied"]) == {SALES, EMEA}
     assert sorted(lab.created_domains()) == ["Sales", "Sales EMEA"]
 
     # Afterwards both see the reconciled outcome, and nothing runs twice.
-    for session in (dana, admin2):
+    for session in (dana, morgan):
         summary = session.execute()
         assert summary["applied"] == []
         assert {SALES, EMEA} <= set(summary["verified"])

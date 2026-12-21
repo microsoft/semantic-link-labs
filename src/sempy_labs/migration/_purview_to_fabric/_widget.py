@@ -1293,11 +1293,7 @@ select.slls-pv2fab-inline, button.slls-pv2fab-inline { max-width:100%; }
 @media (max-width:1100px) { .slls-pv2fab-decide.with-detail { grid-template-columns:170px minmax(0,1fr); } .slls-pv2fab-decide.with-detail .slls-pv2fab-detail { grid-column:1 / -1; position:static; max-height:none; } }
 @media (max-width:860px) { .slls-pv2fab-decide, .slls-pv2fab-decide.with-detail { grid-template-columns:1fr; } .slls-pv2fab-rail { flex-direction:row; overflow-x:auto; } .slls-pv2fab-queue { white-space:nowrap; } .slls-pv2fab-diff { grid-template-columns:1fr; } }
 @media (max-width:860px) { .slls-pv2fab-grid { grid-template-columns:1fr; } .slls-pv2fab-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-""".replace(
-    "__LIGHT_THEME__", _UI_LIGHT_VARS
-).replace(
-    "__DARK_THEME__", _UI_DARK_VARS
-)
+""".replace("__LIGHT_THEME__", _UI_LIGHT_VARS).replace("__DARK_THEME__", _UI_DARK_VARS)
 _WIDGET_CSS += "\n" + _UI_SEARCH_SELECT_CSS
 _WIDGET_CSS += _ui_scoped_header_css(".slls-pv2fab")
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-pv2fab")
@@ -2752,7 +2748,7 @@ function render({ model, el }) {
             ? `<select class="slls-pv2fab-input" data-group-value aria-label="Decision"><option value="">Choose\u2026</option>${d.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select>`
             : `<input class="slls-pv2fab-input" data-group-value placeholder="${esc(d.label)}" aria-label="${esc(d.label)}" ${d.aspect === "connection" ? 'list="slls-pv2fab-connections"' : d.list ? `list="${d.list}"` : ""}>${d.aspect === "connection" ? ` <button class="slls-pv2fab-link" data-load-connections>List my connections</button>` : ""}`;
         return `<div class="slls-pv2fab-groupform" data-group-form="${esc(key)}"><div class="slls-pv2fab-row">${pick}</div><div class="slls-pv2fab-muted">${esc(d.label)} for all ${esc(num(count))} change${count === 1 ? "" : "s"}. Each is checked again in the notebook; one that does not accept the value is skipped and reported.</div><div class="slls-pv2fab-row">${field}<button class="slls-pv2fab-btn primary" data-group-save="${esc(key)}" data-intent="${esc(d.intent)}" data-aspect="${esc(d.aspect)}" data-count="${esc(count)}" ${busyAttr()}>Record for ${esc(num(count))}</button><button class="slls-pv2fab-btn" data-group-cancel>Cancel</button></div>
-            <div class="slls-pv2fab-row"><input class="slls-pv2fab-input" data-rule-name placeholder="Rule name, e.g. 'ADLS account p2fsadlsgen200 uses connection X'" aria-label="Rule name"><button class="slls-pv2fab-btn" data-rule-preview="${esc(key)}" data-intent="${esc(d.intent)}" data-aspect="${esc(d.aspect)}" ${busyAttr()}>Save as a rule…</button></div>
+            <div class="slls-pv2fab-row"><input class="slls-pv2fab-input" data-rule-name placeholder="Rule name, e.g. 'ADLS account contosolanding uses connection X'" aria-label="Rule name"><button class="slls-pv2fab-btn" data-rule-preview="${esc(key)}" data-intent="${esc(d.intent)}" data-aspect="${esc(d.aspect)}" ${busyAttr()}>Save as a rule…</button></div>
             <div class="slls-pv2fab-muted">A rule also covers changes that match later (they are listed as pending until you apply it again); a change with its own decision keeps it.</div></div>`;
     }
     function itemRows() {

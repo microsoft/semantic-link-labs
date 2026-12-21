@@ -11,7 +11,7 @@ from sempy_labs.migration._purview_to_fabric._fabric import (
 from sempy_labs.migration._purview_to_fabric._state import MemoryStateStore
 from tests.purview_to_fabric import fakes
 
-REN = "b13cdeb6-5169-4c8c-8d4e-61a1eb363bad"
+REN = "00000000-0000-4000-8000-0000000000b2"
 GROUP = "0f0f0f0f-1111-2222-3333-444455556666"
 LOCKED = "11111111-2222-3333-4444-555555555555"
 
@@ -54,7 +54,7 @@ def _jwt(claims):
     return f"e30.{body}.sig"
 
 
-TENANT = "72f988bf-86f1-41af-91ab-2d7cd011db47"
+TENANT = "00000000-0000-4000-8000-0000000000c3"
 
 
 def _notebook_tokens(monkeypatch, graph):
@@ -62,7 +62,7 @@ def _notebook_tokens(monkeypatch, graph):
 
     def token(audience):
         if audience == "pbi":
-            return _jwt({"tid": TENANT, "upn": "admin2@fabricPM.onmicrosoft.com"})
+            return _jwt({"tid": TENANT, "upn": "ren@fabrikam.onmicrosoft.com"})
         return graph(audience)
 
     monkeypatch.setitem(
@@ -84,11 +84,11 @@ def test_tenant_name_is_requested_once_using_the_tools_credential(monkeypatch):
         assert token == "tool-graph"
         assert request == f"organization/{TENANT}?$select=displayName"
         assert timeout == 5
-        return {"displayName": "fabricPM"}
+        return {"displayName": "Fabrikam"}
 
     adapter.use_graph_credential(SimpleNamespace(get_token=get_token), "device code")
     monkeypatch.setattr(adapter, "_send_graph", graph)
-    assert adapter.notebook_tenant_name(TENANT) == "fabricPM"
+    assert adapter.notebook_tenant_name(TENANT) == "Fabrikam"
     assert calls == ["https://graph.microsoft.com/.default"]
 
 
@@ -104,7 +104,7 @@ def test_tenant_without_graph_shows_its_sign_in_domain_and_no_name(monkeypatch):
     )
     assert SemanticLinkFabricAdapter().notebook_tenant() == {
         "id": TENANT,
-        "domain": "fabricpm.onmicrosoft.com",
+        "domain": "fabrikam.onmicrosoft.com",
     }
 
 
@@ -142,7 +142,7 @@ def test_a_hanging_graph_request_never_delays_connect(monkeypatch):
         assert not attempts
         assert widget.connection["notebook_tenant"] == {
             "id": TENANT,
-            "domain": "fabricpm.onmicrosoft.com",
+            "domain": "fabrikam.onmicrosoft.com",
         }
         action = {
             "action": "load_tenant_name",

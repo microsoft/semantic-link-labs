@@ -1166,10 +1166,10 @@ def test_workspace_role_assignments_become_assignable_people(monkeypatch):
                         "id": "aaaaaaaa-5555-0000-0000-000000000001",
                         "principal": {
                             "id": "aaaaaaaa-5555-0000-0000-000000000001",
-                            "displayName": "admin2",
+                            "displayName": "Morgan",
                             "type": "User",
                             "userDetails": {
-                                "userPrincipalName": "admin2@contoso.onmicrosoft.com"
+                                "userPrincipalName": "morgan@contoso.onmicrosoft.com"
                             },
                         },
                         "role": "Admin",
@@ -1178,10 +1178,10 @@ def test_workspace_role_assignments_become_assignable_people(monkeypatch):
                         "id": "aaaaaaaa-5555-0000-0000-000000000002",
                         "principal": {
                             "id": "aaaaaaaa-5555-0000-0000-000000000002",
-                            "displayName": "Sruly T",
+                            "displayName": "Sam Lee",
                             "type": "User",
                             "userDetails": {
-                                "userPrincipalName": "sruly_fabrikam.com#EXT#@contoso.onmicrosoft.com"
+                                "userPrincipalName": "sam_fabrikam.com#EXT#@contoso.onmicrosoft.com"
                             },
                         },
                         "role": "Contributor",
@@ -1220,8 +1220,8 @@ def test_workspace_role_assignments_become_assignable_people(monkeypatch):
         ("4", "ServicePrincipal", "Viewer"),
     ]
     assert [principal_label(p) for p in people] == [
-        "admin2 (admin2@contoso.onmicrosoft.com)",
-        "Sruly T (sruly@fabrikam.com)",
+        "Morgan (morgan@contoso.onmicrosoft.com)",
+        "Sam Lee (sam@fabrikam.com)",
         "Migration team (group)",
         "pv2fab-automation (service principal)",
     ]
