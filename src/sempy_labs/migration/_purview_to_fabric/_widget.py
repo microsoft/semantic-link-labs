@@ -2852,10 +2852,21 @@ function render({ model, el }) {
     }
     // Why it is planned this way: the rule or recommendation in plain words, the facts it
     // matched, and what it still needs. Blockers are reasons, not alarms.
+    // A Fabric connection is named, not shown as its ID; the connections you can use
+    // are listed quietly the first time one has no name yet.
+    const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    function whyValue(v) {
+        if (typeof v !== "string" || !GUID_RE.test(v)) return fmt(v);
+        const known = (model.get("connections") || []).concat((model.get("history") || {}).connections || []);
+        const c = known.find((x) => String(x.id || "").toLowerCase() === v.toLowerCase());
+        if (c && c.name) return c.name;
+        if (!s.connLoaded && connected()) { s.connLoaded = "loading"; setTimeout(() => bgDispatch("load_connections", { auto: true }), 0); }
+        return fmt(v);
+    }
     function inspWhyHtml(op) {
         const n = op.policy;
         const source = decisionSource(op);
-        const winner = source === "you" ? `You decided${op.decision_actor ? ` · ${op.decision_actor}` : ""}: ${fmt(op.decision_value == null ? op.after : op.decision_value)}` : source === "nobody" ? "Nobody yet · this change is still an open decision" : "";
+        const winner = source === "you" ? `You decided${op.decision_actor ? ` · ${op.decision_actor}` : ""}: ${whyValue(op.decision_value == null ? op.after : op.decision_value)}` : source === "nobody" ? "Nobody yet · this change is still an open decision" : "";
         let html = `<ol class="pv2fab-why-stack" data-testid="decision-why-stack">${winner ? `<li data-winner="true"><b>${esc(winner)}</b></li>` : ""}`;
         const manualWins = source === "your_rules" && op.rule;
         if (manualWins) html += `<li data-winner="true">Your rule: <button class="slls-pv2fab-link" data-manual-rule-policy="${esc(op.rule)}">${esc(op.rule)}</button></li>`;
@@ -2869,7 +2880,7 @@ function render({ model, el }) {
         } else if (op.rule && !manualWins) {
             html += `<li ${winner ? "" : 'data-winner="true"'}>Your rule: <button class="slls-pv2fab-link" data-manual-rule-policy="${esc(op.rule)}">${esc(op.rule)}</button></li>`;
         }
-        html += (op.rule_opinions || []).filter(r => !(n && [n.rule, ...(n.rules || [])].includes(r.rule))).map(r => `<li>${op.overrides_rule === r.rule ? "Overrides rule: " : r.layer === "mine" ? "Your rule: " : "Profile rule: "}<button class="slls-pv2fab-link" data-rule-policy="${esc(r.rule)}">${esc(r.title || r.rule)}</button>${r.value != null ? ` · ${esc(fmt(r.value))}` : ""}${r.different ? "" : " · same as your decision"}</li>`).join("");
+        html += (op.rule_opinions || []).filter(r => !(n && [n.rule, ...(n.rules || [])].includes(r.rule))).map(r => `<li>${op.overrides_rule === r.rule ? "Overrides rule: " : r.layer === "mine" ? "Your rule: " : "Profile rule: "}<button class="slls-pv2fab-link" data-rule-policy="${esc(r.rule)}">${esc(r.title || r.rule)}</button>${r.value != null ? ` · ${esc(whyValue(r.value))}` : ""}${r.different ? "" : " · same as your decision"}</li>`).join("");
         const rec = op.recommendation || {};
         if (rec.value != null || op.rec_reason || op.reason) html += `<li ${source === "recommendation" ? 'data-winner="true"' : ""}>Recommendation: ${esc(rec.label || (rec.value != null ? fmt(rec.value) : op.rec_reason || op.reason))}${rec.confidence || (n || {}).rec_confidence ? ` (${esc(rec.confidence || n.rec_confidence)})` : ""}${rec.reason ? ` · ${esc(rec.reason)}` : ""}</li>`;
         html += "</ol>";

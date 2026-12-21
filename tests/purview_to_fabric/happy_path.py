@@ -652,6 +652,23 @@ def inspector_destination():
     return ctl, widget, fabric
 
 
+def inspector_connection():
+    """A shortcut whose connection you chose, with no connections listed yet (live
+    round 4: the Why line showed the connection's ID)."""
+
+    ctl, widget, fabric = controller()
+    ctl.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+    op_id = "shortcut|data_map:asset:h-orders"
+    lake = next(
+        k
+        for k, c in fabric.connections.items()
+        if c.get("displayName") == "contososales lake"
+    )
+    ctl._publish_plan(ctl.session.decide(op_id, "connection", lake))
+    widget.connections = []
+    return ctl, widget, fabric
+
+
 def fresh_notebook(reopen=False):
     """A new notebook on Connect: nothing connected yet, the notebook workspace chosen
     and its workspaces listed, as the launcher opens it."""
