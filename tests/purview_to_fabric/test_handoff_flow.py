@@ -1190,8 +1190,8 @@ def test_an_undone_shortcut_run_again_keeps_its_own_decisions_and_handoff_counts
     decide(adi, gen2, "connection", fakes.CONN_SQL)
     sent = row(adi, gen2)
     assert sent["status"] == "ready" and sent["decision_source"] == "you"
-    # Its lakehouse is one this plan creates: decided, nothing left to decide.
-    assert "this plan creates" in sent["destination_label"]
+    # Its lakehouse was created by the first run: named as existing, nothing to decide.
+    assert sent["destination_label"] == "Files/landing in lakehouse 'lh_lake'"
     assert open_decisions(sent) == []
     adi.handle(
         {

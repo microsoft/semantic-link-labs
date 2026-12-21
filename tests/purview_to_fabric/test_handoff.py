@@ -1000,3 +1000,37 @@ def test_managed_identities_are_not_offered_as_people():
     (group,) = aw.tasks["handoff"]["blocked"]
     assert not [w for w in group["writers"] if "contoso-sql" in w]
     assert "oid-sql-mi" not in {p["object_id"] for p in adi._people()["people"]}
+
+
+def test_a_request_whose_changes_all_ran_reads_ran_not_waiting(monkeypatch):
+    """Live round 4: between polls, Requests showed "1 of 1 run" next to "Waiting".
+    The label comes from the same task states as the counts."""
+
+    store, fabric = MemoryStateStore(), _fabric()
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": "Ren (ren@contoso.com)",
+            "label": f"{group['count']} operations in Sales EMEA",
+        }
+    )
+    (mine,) = adi._handoff()["by_me"]
+    assert mine["status"] == "waiting" and mine["applied"] < mine["total"]
+
+    state = adi.session.state
+    get = state.get
+
+    def applied(table, key, *args, **kwargs):
+        if table == "tasks":
+            return {"status": "applied"}
+        return get(table, key, *args, **kwargs)
+
+    # Ren's run is in the tasks; the request record is not resolved yet.
+    monkeypatch.setattr(state, "get", applied)
+    (mine,) = adi._handoff()["by_me"]
+    assert mine["open"] and mine["applied"] == mine["total"]
+    assert mine["status"] == "ran" and mine["waiting"] == 0

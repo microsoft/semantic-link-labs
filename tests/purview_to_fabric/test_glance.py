@@ -488,3 +488,39 @@ def test_a_lakehouse_whose_create_ran_is_no_longer_shown_as_new():
     create["outcome"] = "applied"
     assert entry() == dict(entry(), lakehouse="lh_sales_landing", lakehouse_new=False)
     assert becomes() == {"k": "lakehouse", "n": "lh_sales_landing", "new": False}
+
+
+def test_a_shortcut_into_a_created_lakehouse_names_it_as_existing():
+    """Live round 4: once its lakehouse was created, a shortcut still read "Files/x in
+    a lakehouse this plan creates" in Requests and Run > Results."""
+
+    from sempy_labs.migration._purview_to_fabric._widget import _operation_rows
+
+    create = {
+        "op_id": "lakehouse|new|g",
+        "kind": "create_lakehouse",
+        "title": "Create lakehouse 'lh_landing'",
+        "fingerprint": "f1",
+        "destination": {"workspace_id": "ws", "name": "lh_landing"},
+    }
+    shortcut = {
+        "op_id": "shortcut|x",
+        "kind": "create_shortcut",
+        "title": "Shortcut to 'web_events'",
+        "fingerprint": "f2",
+        "destination_label": "Files/web_events in a lakehouse this plan creates",
+        "destination": {
+            "workspace_id": "ws",
+            "lakehouse_id": {"op": create["op_id"]},
+            "path": "Files",
+            "name": "web_events",
+        },
+    }
+
+    def label(tasks):
+        rows = _operation_rows([create, shortcut], tasks, {})
+        return next(r for r in rows if r["op_id"] == "shortcut|x")["destination_label"]
+
+    assert label({}) == "Files/web_events in a lakehouse this plan creates"
+    applied = {create["op_id"]: {"status": "applied", "outcomes": [{}]}}
+    assert label(applied) == "Files/web_events in lakehouse 'lh_landing'"

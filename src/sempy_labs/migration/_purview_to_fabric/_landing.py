@@ -1850,8 +1850,16 @@ class LandingPlanner:
             _block(op, NEEDS_DECISION, "Choose the target workspace and lakehouse.")
             return
         if isinstance(workspace_id, dict) or isinstance(lakehouse_id, dict):
-            # The destination is planned, so there is nothing to read yet.
+            # The destination is planned, so there is nothing to read yet; once its
+            # create ran, the lakehouse exists and is named as an existing one.
             op["destination_label"] = f"{path}/{name} in a lakehouse this plan creates"
+            create_id = (
+                lakehouse_id.get("op") if isinstance(lakehouse_id, dict) else None
+            )
+            create = next((o for o in self.p.ops if o["op_id"] == create_id), None)
+            created = (create or {}).get("destination", {}).get("name")
+            if created and self.p._applied_id(create_id):
+                op["destination_label"] = f"{path}/{name} in lakehouse '{created}'"
             return
         lakehouse, lakehouse_error = self.p._read(
             f"item|{lakehouse_id}",

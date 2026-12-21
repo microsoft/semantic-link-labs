@@ -2902,7 +2902,9 @@ function render({ model, el }) {
         const id = esc(op.op_id);
         const text = { workspace: "Workspace", lakehouse: "Lakehouse", connection: "Fabric connection" };
         const conn = inputs.find((i) => i.aspect === "connection");
-        const rows = inputs.map((i) => `<div class="pv2fab-ipick"><span class="l">${esc(text[i.aspect])}</span><div class="pv2fab-ipick-mount" data-insp-pick="${esc(i.aspect)}" data-op="${id}"></div></div>`).join("") +
+        // The pickers wait while the notebook works; say so, so a disabled one is not a puzzle.
+        const hint = `<p class="pv2fab-fine" data-insp-pick-hint data-testid="insp-pick-hint" ${model.get("busy") ? "" : "hidden"}>The notebook is working; these turn on when it finishes. Or choose Change below.</p>`;
+        const rows = inputs.map((i) => `<div class="pv2fab-ipick"><span class="l">${esc(text[i.aspect])}</span><div class="pv2fab-ipick-mount" data-insp-pick="${esc(i.aspect)}" data-op="${id}"></div></div>`).join("") + hint +
             (conn ? ccOffer(`data-cc-open data-cc-label="${esc(op.source_label || op.title || "")}" data-cc-scope="${esc(JSON.stringify({ op_id: op.op_id }))}"`, !(model.get("connections") || []).length) : "");
         const raw = inputs.map((i) => `<div class="slls-pv2fab-row slls-pv2fab-inline"><input class="slls-pv2fab-input slls-pv2fab-mono" placeholder="${esc(i.label)}" title="${esc(i.label)}" aria-label="${esc(i.label)}" data-input="${id}" data-aspect="${esc(i.aspect)}" value="${esc(i.value)}"><button class="slls-pv2fab-btn" data-input-save="${id}" data-aspect="${esc(i.aspect)}" ${busyAttr()}>Save</button></div>`).join("");
         return `${rows}<details class="pv2fab-itech"><summary>Technical details</summary><p class="pv2fab-fine">The IDs behind the names above. Paste an ID only if the item is not listed.</p>${raw}</details>`;
@@ -5564,11 +5566,11 @@ function render({ model, el }) {
         if (!list.length) return "";
         const rows = list.map((v) => {
             const pct = v.total ? Math.round((100 * v.applied) / v.total) : 0;
-            const state = v.open ? (v.due ? K.chip(`Due ${v.due}`, "warn") : K.chip("Waiting", "warn")) : K.chip(label((v.answer && ASK_DONE[v.answer.action]) || (v.answer && v.answer.action) || "closed"), v.answer && ["sent_back", "declined", "withdrawn"].includes(v.answer.action) ? "" : "good");
+            const state = v.status === "ran" ? K.chip("Ran", "good") : v.open ? (v.due ? K.chip(`Due ${v.due}`, "warn") : K.chip("Waiting", "warn")) : K.chip(label((v.answer && ASK_DONE[v.answer.action]) || (v.answer && v.answer.action) || "closed"), v.answer && ["sent_back", "declined", "withdrawn"].includes(v.answer.action) ? "" : "good");
             const reassign = s.handReassign === v.id ? `<div class="pv2fab-xassign">${personCombo({ id: "reassign", attr: "data-hand-reassign-who", label: "Give it to", placeholder: "Give it to", value: s.handReassignWho, people: ((model.get("tasks") || {}).people) || [] })}<button class="slls-pv2fab-btn primary" data-hand-reassign-send="${esc(v.id)}" ${busyAttr()}>Reassign</button><button class="slls-pv2fab-link" data-hand-reassign="">Cancel</button></div>` : "";
-            const acts = v.open ? `<button class="slls-pv2fab-btn" data-hand-remind="${esc(v.id)}" data-testid="hand-remind">Copy reminder</button><button class="slls-pv2fab-btn" data-hand-reassign="${esc(v.id)}" aria-expanded="${s.handReassign === v.id}" data-testid="hand-reassign">Reassign\u2026</button><button class="slls-pv2fab-link" data-ask-withdraw="${esc(v.id)}" data-testid="hand-withdraw" ${busyAttr()}>Withdraw</button>` : "";
+            const acts = v.open && v.status !== "ran" ? `<button class="slls-pv2fab-btn" data-hand-remind="${esc(v.id)}" data-testid="hand-remind">Copy reminder</button><button class="slls-pv2fab-btn" data-hand-reassign="${esc(v.id)}" aria-expanded="${s.handReassign === v.id}" data-testid="hand-reassign">Reassign\u2026</button><button class="slls-pv2fab-link" data-ask-withdraw="${esc(v.id)}" data-testid="hand-withdraw" ${busyAttr()}>Withdraw</button>` : "";
             const back = v.answer && v.answer.value_label ? `<div class="slls-pv2fab-muted">${esc(v.answer.value_label)}</div>` : "";
-            return `<li class="pv2fab-req pv2fab-handout" data-testid="hand-out">${ava(v.to, "sm")}<div class="pv2fab-req-main"><div class="pv2fab-req-t"><span class="pv2fab-req-mode">Run</span><b>${esc(v.label || `${num(v.total)} change(s)`)}</b></div><div class="slls-pv2fab-muted">To ${esc(v.to || "someone")} \u00b7 ${esc(ago(v.at))}${v.note ? ` \u00b7 \u201c${esc(v.note)}\u201d` : ""}</div><div class="pv2fab-handprog" role="img" aria-label="${esc(num(v.applied))} of ${esc(num(v.total))} run"><span style="width:${pct}%"></span></div><div class="slls-pv2fab-muted" data-testid="hand-progress">${esc(num(v.applied))} of ${esc(num(v.total))} run${v.open && v.waiting ? ` \u00b7 ${esc(num(v.waiting))} waiting` : ""}</div>${back}${reassign}</div>${state}<div class="pv2fab-req-acts">${acts}</div></li>`;
+            return `<li class="pv2fab-req pv2fab-handout" data-testid="hand-out" data-status="${esc(v.status || "")}">${ava(v.to, "sm")}<div class="pv2fab-req-main"><div class="pv2fab-req-t"><span class="pv2fab-req-mode">Run</span><b>${esc(v.label || `${num(v.total)} change(s)`)}</b></div><div class="slls-pv2fab-muted">To ${esc(v.to || "someone")} \u00b7 ${esc(ago(v.at))}${v.note ? ` \u00b7 \u201c${esc(v.note)}\u201d` : ""}</div><div class="pv2fab-handprog" role="img" aria-label="${esc(num(v.applied))} of ${esc(num(v.total))} run"><span style="width:${pct}%"></span></div><div class="slls-pv2fab-muted" data-testid="hand-progress">${esc(num(v.applied))} of ${esc(num(v.total))} run${v.open && v.waiting ? ` \u00b7 ${esc(num(v.waiting))} waiting` : ""}</div>${back}${reassign}</div>${state}<div class="pv2fab-req-acts">${acts}</div></li>`;
         }).join("");
         return `<div data-testid="hand-outbox">${card(HAND_ICON(), `Handed off to run \u00b7 ${num(list.filter((v) => v.open).length)} open`, `<ul class="pv2fab-reqs">${rows}</ul>`)}</div>`;
     }
@@ -6452,6 +6454,7 @@ function render({ model, el }) {
         // Inspector pickers mounted while the notebook was busy are enabled again here
         // (live round 4: the connection picker stayed disabled until Change was clicked).
         inspPickers.forEach((p) => { if (p.el.isConnected) p.setDisabled(busy); });
+        root.querySelectorAll("[data-insp-pick-hint]").forEach((h) => { h.hidden = !busy; });
         const connect = $("[data-connect]");
         if (connect) connect.disabled = busy;
     }
@@ -8050,6 +8053,26 @@ def _plan_size(plan: Any) -> int:
         return 0
 
 
+def _landed_label(
+    op: Dict[str, Any],
+    by_id: Dict[str, Dict[str, Any]],
+    tasks: Dict[str, Dict[str, Any]],
+) -> Optional[str]:
+    """A shortcut planned into a lakehouse this plan creates, once that create ran:
+    the lakehouse exists, so it is named as an existing one (live round 4)."""
+
+    dest = op.get("destination") or {}
+    ref = dest.get("lakehouse_id")
+    if op.get("kind") != "create_shortcut" or not isinstance(ref, dict):
+        return None
+    if (tasks.get(ref.get("op")) or {}).get("status") != contract.APPLIED:
+        return None
+    name = ((by_id.get(ref.get("op")) or {}).get("destination") or {}).get("name")
+    if not name:
+        return None
+    return f"{dest.get('path')}/{dest.get('name')} in lakehouse '{name}'"
+
+
 def _operation_rows(
     operations: List[Dict[str, Any]],
     tasks: Dict[str, Dict[str, Any]],
@@ -8057,9 +8080,13 @@ def _operation_rows(
     approved_now: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     rows = []
+    by_id = {op["op_id"]: op for op in operations}
     for op in operations:
         task = tasks.get(op["op_id"]) or {}
         last = (task.get("outcomes") or [{}])[-1]
+        label = _landed_label(op, by_id, tasks)
+        if label:
+            op = dict(op, destination_label=label)
         approval = None
         if task.get("status") != contract.APPLIED:
             approval = _approval_state(
@@ -9961,12 +9988,19 @@ class MigrationController(
             )
             if not view["open"] and len(by_me) >= 20:
                 continue
+            # The label and the counts come from the same task states: a request
+            # whose changes all ran reads "Ran" even before its record is resolved
+            # (live round 4: "1 of 1 run" next to "Waiting" until the next poll).
+            ran = bool(op_ids) and applied == len(op_ids)
             by_me.append(
                 dict(
                     view,
                     total=len(op_ids),
                     applied=applied,
                     waiting=len(op_ids) - applied if view["open"] else 0,
+                    status=(
+                        "closed" if not view["open"] else "ran" if ran else "waiting"
+                    ),
                     due=ask.get("due"),
                     decide=ask.get("decide"),
                     workspace=str(c.get("subject") or "").rsplit("|run.", 1)[-1],

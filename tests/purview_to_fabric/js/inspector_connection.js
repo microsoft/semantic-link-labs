@@ -30,9 +30,12 @@ const CONN = "12e29b8a-a6f0-5817-ad2b-d86aa1a80604";
     t.apply({ detail: Object.assign({}, t.traits.detail) });
     await settle();
     assert.equal(button().disabled, true, "the picker waits while the notebook works");
+    const hint = () => $('.pv2fab-insp [data-testid="insp-pick-hint"]');
+    assert(hint() && !hint().hidden, "a hint says why the picker is off");
     t.apply({ busy: false });
     await settle();
     assert.equal(button().disabled, false, "the picker is usable once the notebook is free, without Change");
+    assert(hint().hidden, "the hint goes away with it");
     assert.deepEqual(t.errors, []);
   } finally {
     t.close();
