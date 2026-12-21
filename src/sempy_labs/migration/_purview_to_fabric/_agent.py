@@ -1982,8 +1982,7 @@ def purview_to_fabric_session(
     ``credential`` (an ``azure.identity`` credential such as
     ``AzureCliCredential()``) and both ``workspace`` and ``lakehouse``; the state
     is then read and written through OneLake, which needs the ``deltalake``
-    package (``pip install -q --disable-pip-version-check "semantic-link-labs[purview-to-fabric]"``).
-    In a notebook, use ``%pip install -q --disable-pip-version-check "semantic-link-labs[purview-to-fabric]"``.
+    package (``pip install "semantic-link-labs[purview-to-fabric]"``).
 
     Parameters
     ----------
@@ -2004,6 +2003,8 @@ def purview_to_fabric_session(
         A separate credential for Purview. Defaults to ``credential``.
     purview_auth : str, default=None
         ``"device_code"`` signs in to Purview interactively (prints a URL and code).
+        Defaults to None, which uses the supplied credential, the active service
+        principal context, or the notebook identity.
     agent : str, default=None
         The name of the AI agent using this session, e.g. ``"Fabric Copilot"``.
     model : str, default=None
@@ -2015,7 +2016,19 @@ def purview_to_fabric_session(
     Returns
     -------
     PurviewToFabricSession
-        The session. See the agent guide for the full API.
+        The migration session. See the `agent guide <https://github.com/microsoft/semantic-link-labs/blob/main/notebooks/Purview%20to%20Fabric%20Migration%20-%20AI%20agents.md>`_ for the full API.
+
+    Raises
+    ------
+    ValueError
+        If ``purview_auth`` is not supported or a credential, workspace, or
+        lakehouse is missing outside a Fabric notebook.
+    RuntimeError
+        If ``connect=True`` and the migration cannot be opened.
+
+    See Also
+    --------
+    purview_to_fabric : Review, approve, and run changes in a Fabric notebook.
     """
 
     import importlib

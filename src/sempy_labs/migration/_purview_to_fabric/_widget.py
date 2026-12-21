@@ -1293,7 +1293,11 @@ select.slls-pv2fab-inline, button.slls-pv2fab-inline { max-width:100%; }
 @media (max-width:1100px) { .slls-pv2fab-decide.with-detail { grid-template-columns:170px minmax(0,1fr); } .slls-pv2fab-decide.with-detail .slls-pv2fab-detail { grid-column:1 / -1; position:static; max-height:none; } }
 @media (max-width:860px) { .slls-pv2fab-decide, .slls-pv2fab-decide.with-detail { grid-template-columns:1fr; } .slls-pv2fab-rail { flex-direction:row; overflow-x:auto; } .slls-pv2fab-queue { white-space:nowrap; } .slls-pv2fab-diff { grid-template-columns:1fr; } }
 @media (max-width:860px) { .slls-pv2fab-grid { grid-template-columns:1fr; } .slls-pv2fab-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-""".replace("__LIGHT_THEME__", _UI_LIGHT_VARS).replace("__DARK_THEME__", _UI_DARK_VARS)
+""".replace(
+    "__LIGHT_THEME__", _UI_LIGHT_VARS
+).replace(
+    "__DARK_THEME__", _UI_DARK_VARS
+)
 _WIDGET_CSS += "\n" + _UI_SEARCH_SELECT_CSS
 _WIDGET_CSS += _ui_scoped_header_css(".slls-pv2fab")
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-pv2fab")
@@ -14033,7 +14037,7 @@ def purview_to_fabric(
     dark_mode: bool = False,
     purview_auth: Optional[str] = None,
     mode: Optional[str] = None,
-):
+) -> None:
     """
     Displays the interactive Purview to Fabric migration tool.
 
@@ -14054,9 +14058,9 @@ def purview_to_fabric(
     migration workspace and recorded by their Microsoft Entra tenant and object
     ID, so a rename or a B2B guest address does not lose their work; a typed
     name is bound to the person's identity when they connect. A colleague without
-    Purview access can open the saved
-    migration, see their work and complete it; each person approves their own
-    work in their own session, because a recorded approval or assignment never
+    Purview access can open the saved migration and complete their work.
+    Each person approves their own work in their own session, because a recorded
+    approval or assignment never
     authorizes a change by itself. A retirement-readiness checklist lists
     known outcomes and the continuity checks the customer still owns; it never
     declares Purview safe to retire.
@@ -14097,10 +14101,10 @@ def purview_to_fabric(
     dark_mode : bool, default=False
         If True, renders the tool with the dark theme.
     purview_auth : str, default=None
-        ``"device_code"`` signs in to Purview interactively right away: the tool
-        shows a sign-in URL and code, and you sign in with the account you use in
-        Fabric. Defaults to None, which uses the way you last signed in to Purview
-        for this migration (remembered per person in the migration state: the
+        ``"device_code"`` shows a Microsoft sign-in URL and code when connecting.
+        Sign in with the account you use in Fabric. Defaults to None, which uses
+        the way you last signed in to Purview for this migration (remembered per
+        person in the migration state: the
         mode and Key Vault secret names, never secret values or tokens; a
         remembered device code sign-in is preselected but starts only when you
         ask). If no credential is available in Fabric, clicking Connect starts
@@ -14115,6 +14119,20 @@ def purview_to_fabric(
         when someone handed you work and you do not run the migration, and the
         full tool otherwise. Either way "Open the full tool" is one click away; it
         is not access control.
+
+    Returns
+    -------
+    None
+        Displays the tool in the current Fabric notebook cell.
+
+    Raises
+    ------
+    ValueError
+        If ``purview_auth`` or ``mode`` is not supported.
+
+    See Also
+    --------
+    purview_to_fabric_session : Open the same saved migration from Python.
     """
 
     if purview_auth not in (None, "device_code"):

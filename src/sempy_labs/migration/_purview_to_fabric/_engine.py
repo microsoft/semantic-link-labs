@@ -3371,7 +3371,7 @@ class MigrationSession:
         by_id = {op["op_id"]: op for op in ops}
         rows: List[Dict[str, Any]] = []
         seen = set()
-        for entry in (evaluation.exceptions.values() if evaluation else []):
+        for entry in evaluation.exceptions.values() if evaluation else []:
             op = by_id.get(entry.get("op_id") or "") or {}
             key = (entry["subject"], entry["aspect"])
             seen.add(op.get("op_id"))
