@@ -1416,7 +1416,6 @@ ICONS.update(
             '<path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/>'
             '<path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'
         ),
-        "snowflake": _glyph('<path d="M12 2v20M4.9 6l14.2 12M19.1 6 4.9 18"/>'),
         "s3_bucket": _glyph(
             '<path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/>'
         ),

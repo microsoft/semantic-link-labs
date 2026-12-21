@@ -5,9 +5,15 @@ const { JSDOM } = require(process.env.JSDOM_HOME ? path.join(process.env.JSDOM_H
 module.exports = async function live() {
   const py = cp.spawn(process.env.PV2FAB_PYTHON || "python", ["-m", "tests.purview_to_fabric.js.live_bridge"], { stdio: ["pipe", "pipe", "inherit"] });
   const rl = readline.createInterface({ input: py.stdout });
-  const waiting = [];
-  rl.on("line", (l) => { if (l.startsWith("@@")) { const m = JSON.parse(l.slice(2)); (waiting.shift() || (() => {}))(m); } });
-  const next = () => new Promise((r) => waiting.push(r));
+  const waiting = [], received = [];
+  rl.on("line", (l) => {
+    if (!l.startsWith("@@")) return;
+    const message = JSON.parse(l.slice(2));
+    const resolve = waiting.shift();
+    if (resolve) resolve(message);
+    else received.push(message);
+  });
+  const next = () => received.length ? Promise.resolve(received.shift()) : new Promise((r) => waiting.push(r));
   const esm = await next(); const first = await next();
   const traits = first.traits;
   const dom = new JSDOM("<!doctype html><html><body><div id=host></div></body></html>", { pretendToBeVisual: true, url: "http://localhost/" });
