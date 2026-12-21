@@ -109,6 +109,9 @@ class PolicyMixin:
             rule["decision_reach"] = decision_reach.get(rule["id"], 0)
             rule["decision_overrides"] = decision_overrides.get(rule["id"], 0)
         worklist = (getattr(self.widget, "decide", None) or {}).get("worklist") or {}
+        # The policy's own count, before the Worklist's replaces it below: a simulation
+        # is counted the same way, so its change is added to what the strip shows.
+        self._policy_counted = (counts.get("decisions"), counts.get("decisions"))
         if (
             counts
             and worklist.get("rows") is not None
@@ -117,6 +120,7 @@ class PolicyMixin:
             # One source for "decisions left": the Worklist's open cards when it is
             # current for this plan, so the strip, Home and Decide always agree.
             counts["decisions"] = worklist.get("left", counts.get("decisions", 0))
+            self._policy_counted = (self._policy_counted[0], counts["decisions"])
         known = session.state.records("decisions")
         ever = any(d.get("choice") == policy_rules.ASPECT for d in known)
         from sempy_labs.migration._purview_to_fabric import _rules as rules
@@ -296,6 +300,15 @@ class PolicyMixin:
             self._policy_sim = {"error": exc.reasons, "seq": data.get("sim_seq")}
             self._publish_policy()
             return
+        counted, shown = getattr(self, "_policy_counted", (None, None))
+        simulated = (sim.get("counts") or {}).get("decisions")
+        if None not in (counted, shown, simulated):
+            # "Open decisions a -> b": b is a's count plus what the draft changes, both
+            # counted alike (the strip shows the Worklist's open cards, which count a
+            # decision the policy's tally may not; live: "1 -> 0", then 1 after Save).
+            sim["counts"] = dict(
+                sim["counts"], decisions=max(0, shown + simulated - counted)
+            )
         self._policy_preview = sim.get("changes") or []
         self._policy_sim = {
             "changes": self._policy_preview[:BY_RULE_PAGE],

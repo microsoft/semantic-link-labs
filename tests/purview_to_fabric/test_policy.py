@@ -2151,3 +2151,22 @@ def test_policy_decisions_are_the_same_from_the_local_copy_and_a_live_read(
     assert "source_objects" in live[3] and "source_objects" not in cached[3]
     assert live[0] is not None and cached[0] is not None
     assert live[1] == cached[1] and live[2] == cached[2]
+
+
+def test_a_draft_equal_to_the_saved_policy_shows_no_change_in_open_decisions():
+    """Live round 2: the simulation said "Open decisions 1 -> 0" and after Save 1 was
+    still open. The strip counts the Worklist's open cards; the simulation counted the
+    policy's own tally, which can differ. The draft's change is added to the strip's."""
+
+    ctl, widget, _ = hp.domain_scoped_controller()
+    ctl.handle({"action": "decide_view", "tab": "worklist"})
+    ctl._publish_policy()
+    shown = widget.policy["counts"]["decisions"]
+    ctl.handle(
+        {
+            "action": "policy_simulate",
+            "draft": ctl.session.policy_value(),
+            "sim_seq": 1,
+        }
+    )
+    assert widget.policy["sim"]["counts"]["decisions"] == shown
