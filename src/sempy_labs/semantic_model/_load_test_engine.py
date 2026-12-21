@@ -84,6 +84,10 @@ TRACE_EVENTS = {
 }
 _WINDOW_SECONDS = 5
 _MAX_ERROR_LENGTH = 500
+# When the test ends, users get this long to finish their current query
+# before it's cancelled, and then this long before stuck users are abandoned.
+_DRAIN_SECONDS = 30
+_CANCEL_SECONDS = 10
 _CONNECTION_LOST = "timed out or was lost"
 
 
@@ -206,14 +210,51 @@ def _token_expiry(token: str) -> datetime:
         return datetime.now(timezone.utc) + timedelta(minutes=30)
 
 
-def token_factory() -> Callable[[Any], Any]:
+def _seconds_left(token: Any) -> float:
+    from System import DateTimeOffset
+
+    try:
+        return (token.ExpirationTime - DateTimeOffset.UtcNow).TotalSeconds
+    except Exception:
+        return 0.0
+
+
+class TokenCache:
     """
-    Returns an ``OnAccessTokenExpired`` callback for ADOMD/AMO connections.
+    Access tokens for ADOMD/AMO connections, fetched on the notebook thread.
+
+    In Fabric, fetching a token off the notebook thread can block on the
+    Spark gateway, which left every virtual user stuck connecting. Worker
+    threads therefore only read the cached token (also as the
+    ``OnAccessTokenExpired`` callback); call :meth:`renew` from the notebook
+    thread, as the widget does on every poll, to replace it before it expires.
+    """
+
+    def __init__(self, fetch: Callable[[Any], Any]):
+        self._fetch = fetch
+        self._lock = threading.Lock()
+        self._token = fetch(None)
+
+    def __call__(self, _: Any = None) -> Any:
+        with self._lock:
+            return self._token
+
+    def renew(self, margin_seconds: float = 600) -> None:
+        if _seconds_left(self._token) > margin_seconds:
+            return
+        token = self._fetch(None)
+        with self._lock:
+            self._token = token
+
+
+def token_factory() -> TokenCache:
+    """
+    Returns the access token source for ADOMD/AMO connections.
 
     Uses the Service Principal token provider set with
     ``sempy_labs.service_principal_authentication`` when active, otherwise
     the notebook identity. Must be called on the notebook thread because the
-    token provider is a context variable.
+    token provider is a context variable and the first token is fetched now.
     """
     from sempy.fabric._client._utils import _init_analysis_services
     import sempy_labs._authentication as auth
@@ -224,7 +265,7 @@ def token_factory() -> Callable[[Any], Any]:
         from functools import partial
         from sempy.fabric._client._utils import refresh_tom_access_token
 
-        return partial(refresh_tom_access_token, credential=None)
+        return TokenCache(partial(refresh_tom_access_token, credential=None))
 
     def refresh(_: Any = None) -> Any:
         import Microsoft.AnalysisServices as AS
@@ -236,7 +277,7 @@ def token_factory() -> Callable[[Any], Any]:
             token, DateTimeOffset.FromUnixTimeSeconds(int(expiry.timestamp()))
         )
 
-    return refresh
+    return TokenCache(refresh)
 
 
 def _authenticate(target: Any, refresh: Callable[[Any], Any]) -> None:
@@ -244,7 +285,9 @@ def _authenticate(target: Any, refresh: Callable[[Any], Any]) -> None:
     from System import Func
 
     target.AccessToken = refresh(None)
-    target.OnAccessTokenExpired = Func[AS.AccessToken, AS.AccessToken](refresh)
+    target.OnAccessTokenExpired = Func[AS.AccessToken, AS.AccessToken](
+        lambda token: refresh(token)
+    )
 
 
 class AdomdSession:
@@ -531,6 +574,7 @@ class LoadTest:
         connect: Optional[Callable[[str], Any]] = None,
         trace: Optional[Callable[[str, Path], Any]] = None,
         token: Optional[str] = None,
+        probe: Optional[Callable[..., dict]] = None,
     ):
         if not cfg.queries:
             raise ValueError("The workload contains no queries.")
@@ -546,8 +590,9 @@ class LoadTest:
         self.log_path = self.csv_path.with_suffix(".log")
         self.result_path = self.directory / "result.json"
         self._token = token
+        self._tokens: Optional[TokenCache] = None
         if connect is None or (cfg.enable_tracing and trace is None):
-            refresh = token_factory()
+            refresh = self._tokens = token_factory()
         if connect is None:
 
             def connect(connection_string: str) -> AdomdSession:
@@ -562,6 +607,9 @@ class LoadTest:
 
         self._connect = connect
         self._trace_factory = trace
+        self._probe = probe or probe_identity
+        # The first identity's check, made as the warm-up connection.
+        self.probe: Optional[dict] = None
         self.slots = [
             cfg.users[i % len(cfg.users)] for i in range(cfg.concurrent_users)
         ]
@@ -595,6 +643,14 @@ class LoadTest:
         )
         self._thread.start()
         return self
+
+    def renew_token(self) -> None:
+        """Replaces the cached access token before it expires (notebook thread)."""
+        if self._tokens is not None:
+            try:
+                self._tokens.renew()
+            except Exception as exc:
+                self.log(f"Token renewal failed: {redact(_message(exc), self._token)}")
 
     def cancel(self) -> None:
         self._cancelled.set()
@@ -637,9 +693,7 @@ class LoadTest:
             self._log = self.log_path.open("w", encoding="utf-8")
             self._csv = self.csv_path.open("w", encoding="utf-8", newline="")
             self._csv.write(EXECUTIONS_HEADER)
-            self.started_at = datetime.now(timezone.utc)
-            self._t0 = monotonic()
-            timer.start()
+            self.phase = "Preparing"
             self.log(
                 f"Starting {self.run_id}: {len(self.slots)} users, {len(cfg.queries)} queries, "
                 f"{cfg.duration_seconds}s, {cfg.concurrent_queries_per_user} concurrent/user, "
@@ -668,8 +722,13 @@ class LoadTest:
                     self.warnings.append(message)
                     self.log(message)
                     self.trace_path.unlink(missing_ok=True)
-            self._warm_up()
-            self._ramp()
+            self._check_identity()
+            # The duration covers the load itself, not the preparation.
+            self.started_at = datetime.now(timezone.utc)
+            self._t0 = monotonic()
+            if not self._stop.is_set():
+                timer.start()
+                self._ramp()
         except Exception as exc:
             self._fatal = self._fatal or redact(_message(exc), self._token)
             self.log(f"FATAL: {self._fatal}")
@@ -685,24 +744,23 @@ class LoadTest:
             self.ended_at = datetime.now(timezone.utc)
             self._finish()
 
-    def _warm_up(self) -> None:
-        # Pay the capacity/model cold start once before users connect.
+    def _check_identity(self) -> None:
+        # Checking the first identity also pays the capacity/model cold start
+        # once, before users connect.
         started = perf_counter()
         try:
-            session = self._connect(
-                build_connection_string(
-                    self.cfg.endpoint,
-                    self.cfg.target_dataset,
-                    self.slots[0],
-                    self.application,
-                )
-            )
-            session.close()
-            self.log(
-                f"Warm-up connection opened in {(perf_counter() - started) * 1000:.0f} ms"
+            self.probe = self._probe(
+                self.cfg, self.slots[0], connect=self._connect, token=self._token
             )
         except Exception as exc:
-            self.log(f"Warm-up failed ({_message(exc)}); continuing")
+            self.probe = {"ok": False, "error": redact(_message(exc), self._token)}
+        took = (perf_counter() - started) * 1000
+        if self.probe.get("ok"):
+            self.log(f"Identity check connected in {took:.0f} ms")
+        else:
+            self.log(
+                f"Identity check failed after {took:.0f} ms ({self.probe.get('error')}); continuing"
+            )
 
     def _ramp(self) -> None:
         cfg, count = self.cfg, len(self.slots)
@@ -743,8 +801,41 @@ class LoadTest:
             )
         if connected:
             self.phase = "Steady"
+        self._drain(threads)
+
+    def _drain(self, threads: list) -> None:
+        """
+        Waits for the users to stop. A query still running after
+        ``_DRAIN_SECONDS`` is cancelled, and users still busy (for example
+        opening a connection, which can't be cancelled) after a further
+        ``_CANCEL_SECONDS`` are abandoned so the test always ends.
+        """
+        self._stop.wait()
+        self.phase = "Finishing"
+        deadline = monotonic() + _DRAIN_SECONDS
         for thread in threads:
-            thread.join()
+            thread.join(max(0.0, deadline - monotonic()))
+        busy = [thread for thread in threads if thread.is_alive()]
+        if not busy:
+            return
+        self.log(
+            f"{len(busy)} users still busy {_DRAIN_SECONDS}s after the end; cancelling their queries"
+        )
+        with self._lock:
+            sessions = list(self._sessions)
+        for session in sessions:
+            getattr(session, "cancel", lambda: None)()
+        deadline = monotonic() + _CANCEL_SECONDS
+        for thread in busy:
+            thread.join(max(0.0, deadline - monotonic()))
+        stuck = sum(thread.is_alive() for thread in busy)
+        if stuck:
+            message = (
+                f"{stuck} virtual users didn't stop (still connecting or waiting for "
+                "the service) and were abandoned; the results include only finished queries."
+            )
+            self.warnings.append(message)
+            self.log(message)
 
     def _open(self, user: dict) -> Any:
         session = self._connect(
@@ -948,9 +1039,13 @@ class LoadTest:
             if self._csv is not None and not self._csv.closed:
                 self._csv.flush()
             successful = self._total - self._errors
+            phase = self.phase
+            if phase == "Connecting":
+                phase = f"Connecting users ({self._connected} of {len(self.slots)})"
             snapshot = {
-                "elapsed": round(elapsed, 1),
-                "phase": self.phase,
+                "elapsed": round(elapsed, 1) if self.phase != "Preparing" else 0.0,
+                "phase": phase,
+                "probe": self.probe,
                 "activeUsers": self._active_users,
                 "targetUsers": len(self.slots),
                 "successful": successful,
@@ -1043,6 +1138,13 @@ class LoadTest:
                 self._csv.close()
         stats = self._stats(total_ms)
         self.summary = stats
+        if not stats["totalExecutions"] and not self._fatal:
+            with self._lock:
+                connected, errors = self._connected, list(self._connect_errors)
+            self.warnings.append(
+                f"No queries ran: {connected} of {len(self.slots)} virtual users connected."
+                + (f" First connection error: {errors[0]}" if errors else "")
+            )
         self.error = self._fatal
         self.phase = (
             "Failed" if self._fatal else "Cancelled" if self.cancelled else "Done"

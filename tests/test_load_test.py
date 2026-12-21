@@ -125,9 +125,11 @@ def test_engine_runs_closed_loop_and_writes_compatible_artifacts(tmp_path):
     )
 
     assert test.phase == "Done" and test.error is None
-    # Warm-up plus two connections for each of the two users.
-    assert len(server.connections) == 5
-    assert all("?readonly" in c and test.run_id in c for c in server.connections)
+    # The identity check (as the user, then without impersonation to list the
+    # model's roles) plus two connections for each of the two users.
+    assert len(server.connections) == 6
+    assert all("?readonly" in c for c in server.connections)
+    assert sum(test.run_id in c for c in server.connections) == 4
     # Each user keeps two queries in flight on its two connections.
     assert sorted(server.peak.values()) == [2, 2]
 
@@ -186,8 +188,8 @@ def test_lost_connection_is_recorded_and_retried_once(tmp_path):
         rows = list(csv.DictReader(stream))
     assert rows[0]["Outcome"] == "Error" and rows[1]["Outcome"] == "Success"
     assert rows[0]["QueryIndex"] == rows[1]["QueryIndex"] == "0"
-    # Warm-up, the user's connection and one reconnect.
-    assert len(server.connections) == 3
+    # The identity check (two connections), the user's connection and one reconnect.
+    assert len(server.connections) == 4
 
 
 def test_cancel_drains_and_abort_cancels_in_flight_commands(tmp_path):
@@ -430,12 +432,14 @@ def widget(monkeypatch, tmp_path, setup):
 def test_widget_needs_no_install_and_runs_in_process(widget, setup):
     assert "install" not in widget.view.initial
     started = widget("start", setup)
-    assert started["running"] and started["probe"]["ok"]
+    # The first identity is checked by the engine, so the start doesn't wait.
+    assert started["running"] and "probe" not in started
     assert "Stop" in widget("start", setup)["error"]
+    reply = widget.finish()
+    assert reply["metrics"]["probe"]["ok"]
     cfg = widget.probe.call_args.args[0]
     assert cfg.target_workspace == "Finance" and cfg.error_policy == "abort"
     assert cfg.skip_results and not cfg.enable_tracing
-    reply = widget.finish()
     report = reply["report"]
     assert not reply["running"] and report["phase"] == "Completed"
     assert report["summary"]["successfulExecutions"] > 0
@@ -466,8 +470,11 @@ def test_identity_check_uses_the_selected_identity(widget, setup):
 
 def test_stop_drains_only_the_active_run(widget, setup):
     widget("start", {**setup, "duration_seconds": 60})
-    assert widget("stop")["stopping"]
-    assert widget.finish()["report"]["phase"] == "Stopped"
+    stopped = widget("stop")
+    assert stopped["stopping"]
+    # A run stopped while preparing can finish within the stop reply.
+    report = stopped.get("report") or widget.finish()["report"]
+    assert report["phase"] == "Stopped"
 
 
 def test_uploaded_visuals_reach_delta_and_failures_stay_visible(
@@ -821,7 +828,25 @@ def test_query_run_reports_each_query_and_cancels_running_and_queued():
     )
     assert status["slow"]["status"] == "cancelled" and "error" not in status["slow"]
     assert status["later"]["status"] == "cancelled"
-    assert session.closed and not run.status()["active"]
+    _wait(lambda: session.closed)
+    assert not run.status()["active"]
+
+
+def test_query_run_finishes_before_the_session_closes():
+    release = threading.Event()
+
+    class SlowClose(QuerySession):
+        def close(self):
+            release.wait(5)
+            super().close()
+
+    session = SlowClose()
+    items = [{"key": "a", "label": "A", "query": "EVALUATE {1}"}]
+    run = lt._QueryRun(config(), items, connect=lambda _: session)
+    _wait(lambda: not run.status()["active"])
+    assert run.status()["items"][0]["status"] == "succeeded" and not session.closed
+    release.set()
+    _wait(lambda: session.closed)
 
 
 def test_query_run_fails_every_query_when_it_cannot_connect():
@@ -967,3 +992,70 @@ def test_finished_runs_can_be_reopened_with_their_files(widget, setup):
     assert "error" in widget(
         "download", {"runId": second["runId"], "name": "test.csv", "offset": 0}
     )
+
+
+def test_tokens_are_fetched_on_the_creating_thread_and_renewed_near_expiry(monkeypatch):
+    fetched = []
+    cache = engine.TokenCache(
+        lambda _: fetched.append(threading.current_thread()) or len(fetched)
+    )
+    seen = []
+    worker = threading.Thread(target=lambda: seen.append(cache(None)))
+    worker.start()
+    worker.join()
+    assert seen == [1] and fetched == [threading.current_thread()]
+    monkeypatch.setattr(engine, "_seconds_left", lambda token: 3600)
+    cache.renew()
+    assert cache() == 1
+    monkeypatch.setattr(engine, "_seconds_left", lambda token: 60)
+    cache.renew()
+    assert cache() == 2
+
+
+def test_a_hung_query_is_cancelled_so_the_test_ends(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "_DRAIN_SECONDS", 0.2)
+    server = FakeServer(latency=120)
+    started = time.monotonic()
+    test = run(tmp_path, server, concurrent_users=1, concurrent_queries_per_user=1)
+    assert time.monotonic() - started < 10
+    assert "cancelling their queries" in test.log_path.read_text()
+
+
+def test_users_stuck_connecting_are_abandoned_with_a_clear_warning(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(engine, "_DRAIN_SECONDS", 0.1)
+    monkeypatch.setattr(engine, "_CANCEL_SECONDS", 0.1)
+    never = threading.Event()
+
+    def connect(connection_string):
+        never.wait(120)
+
+    test = engine.LoadTest(
+        config(concurrent_users=1, concurrent_queries_per_user=1),
+        tmp_path,
+        "run.csv",
+        connect=connect,
+        probe=Mock(return_value={"ok": True}),
+    ).start()
+    assert test.join(10)
+    assert any("abandoned" in w for w in test.warnings)
+    assert "No queries ran: 0 of 1 virtual users connected." in test.warnings
+    never.set()
+
+
+def test_the_duration_excludes_the_identity_check(tmp_path):
+    def slow_probe(*args, **kwargs):
+        time.sleep(0.6)
+        return {"ok": True}
+
+    test = engine.LoadTest(
+        config(concurrent_users=1, concurrent_queries_per_user=1),
+        tmp_path,
+        "run.csv",
+        connect=FakeServer().connect,
+        probe=slow_probe,
+    ).start()
+    assert test.join(10)
+    first = min(r.start_ms for r in test._results)
+    assert first < 400 and test.probe == {"ok": True}

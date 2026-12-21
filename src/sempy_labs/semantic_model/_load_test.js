@@ -256,6 +256,8 @@ function render({ model, el }) {
     // `ranQueries` holds the DAX each editor ran, so edited queries drop their stale status.
     // `cancelling_` holds query keys (or "*") whose cancel was requested.
     let queryRun = null, previousRun = null, queryTimer, ranQueries = new Map();
+    // A run started from one query window is stopped there, not from Run all.
+    let runSingle = false;
     const cancelling_ = new Set();
     const RUN_ALL_TITLE = "Run each query in the workload once, one at a time, as the first identity, "
         + "to check that it succeeds and see its row count and duration";
@@ -661,7 +663,7 @@ function render({ model, el }) {
         row.querySelector('[data-action="run"]').onclick = () => {
             if (queryBusy(editor)) return cancelRun(runKey(editor));
             if (!editor.value.trim()) return notice("Enter DAX to run.");
-            runQueries([editor]);
+            runQueries([editor], true);
         };
         editor.overlay = row.querySelector("pre");
         editor.dataset.key = String(++editorKey);
@@ -677,7 +679,7 @@ function render({ model, el }) {
             e.preventDefault();
             if (queryRun?.active) return;
             if (!editor.value.trim()) return notice("Enter DAX to run.");
-            runQueries([editor]);
+            runQueries([editor], true);
         };
         row.querySelector('[data-action="remove"]').onclick = () => {
             if (queryBusy(editor)) cancelRun(runKey(editor));
@@ -716,7 +718,7 @@ function render({ model, el }) {
         return parts.join(" · ");
     }
     // Runs the given DAX editors, or the whole workload of the current source.
-    function runQueries(targets) {
+    function runQueries(targets, single = false) {
         if (queryRun?.active) return;
         if (!chosen) {
             picking(true);
@@ -732,6 +734,7 @@ function render({ model, el }) {
         else if ((data.monitoring || data.report_queries)?.length === 0) return notice(pickMessage());
         ranQueries = new Map((data.items || []).map(item => [item.key, item.query]));
         // Show the run straight away; the kernel's reply replaces this placeholder.
+        runSingle = single;
         previousRun = queryRun;
         cancelling_.clear();
         queryRun = {
@@ -767,11 +770,15 @@ function render({ model, el }) {
         editors().forEach(showRun);
         const running = !!queryRun?.active, all = button("run_all");
         const stopping = running && cancelling_.has("*");
-        all.innerHTML = running ? `${icons.stop}<span>${stopping ? "Cancelling…" : "Cancel"}</span>` : `${icons.play}<span>Run all</span>`;
-        all.title = running ? "Cancel the running and queued queries" : RUN_ALL_TITLE;
+        // Run all becomes Cancel only for its own runs; a query run from its
+        // window is stopped with that window's button.
+        const bulk = running && !runSingle;
+        all.innerHTML = bulk ? `${icons.stop}<span>${stopping ? "Cancelling…" : "Cancel"}</span>` : `${icons.play}<span>Run all</span>`;
+        all.title = bulk ? "Cancel the running and queued queries"
+            : running ? "A query is running. Stop it with the button in its query window." : RUN_ALL_TITLE;
         all.setAttribute("aria-label", all.title);
-        all.classList.toggle("lt-cancel", running);
-        all.disabled = stopping;
+        all.classList.toggle("lt-cancel", bulk);
+        all.disabled = stopping || (running && runSingle);
         const panel = $(".lt-run-results"), items = queryRun?.items || [];
         panel.hidden = !items.length && !queryRun?.starting;
         panel.replaceChildren();
@@ -1105,7 +1112,7 @@ function render({ model, el }) {
     }
     for (const action of ["probe", "start"]) button(action).onclick = () => request(action);
     button("run_all").onclick = () => {
-        if (queryRun?.active) return cancelRun();
+        if (queryRun?.active) return runSingle ? undefined : cancelRun();
         runQueries(source === "dax" ? editors() : null);
     };
     button("edit").onclick = () => {
@@ -1134,7 +1141,7 @@ function render({ model, el }) {
         $("fieldset").disabled = true;
         button("reload").classList.toggle("sl-spinning", action === "list");
         $(".lt-busy").textContent = ({
-            start: "Preparing the workload and checking the first identity…",
+            start: "Preparing the workload…",
             probe: "Checking identity…", list: "Loading models…", format: "Formatting DAX…",
             lakehouses: "Loading lakehouses…", lakehouse_info: "Loading schemas…", roles: "Loading roles…", stop: "Stopping…", download: "Downloading…",
             monitoring: "Reading workspace monitoring…", run_view: "Opening the run…"
@@ -1407,9 +1414,12 @@ function render({ model, el }) {
             openMonitor(`${r.queries} queries · ${r.visuals} visual bindings · ${r.identities} identities · ${r.source}. `
                 + `Keep this output open until the test finishes. ${r.warning}`, r.probe,
                 `${field("name").value} · ${chosen?.datasetName || ""}`);
+            // The engine checks the first identity while it prepares; the result comes with a poll.
+            if (!r.probe) $(".lt-run-probe").innerHTML = '<p class="lt-probe-pending">Checking the first identity…</p>';
         } else if (r.action === "run_view") showPastRun(r.view);
         if (r.running || r.report) {
             const m = r.metrics || {}, summary = r.report?.summary;
+            if (m.probe && $(".lt-probe-pending")) probe($(".lt-run-probe"), m.probe);
             const elapsed = summary ? summary.totalDurationMs / 1000 : m.elapsed || 0;
             const duration = +field("duration_seconds").value;
             $(".lt-phase").textContent = r.report?.phase || (stopping || r.stopping ? "Draining queries…" : m.phase || "Starting…");

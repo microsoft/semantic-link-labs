@@ -215,6 +215,7 @@ class _Run:
             cfg,
             self.directory,
             data["log_file"] or f"LoadTest.{cfg.concurrent_users}u.csv",
+            probe=probe_identity,
         )
         self.csv, self.trace = self.engine.csv_path, self.engine.trace_path
         self.run_id = self.engine.run_id
@@ -243,6 +244,8 @@ class _Run:
         threading.Thread(target=reap, daemon=True).start()
 
     def poll(self) -> tuple[dict, Optional[RunResult]]:
+        # Polls run on the notebook thread, where tokens can be fetched.
+        self.engine.renew_token()
         metrics = self.engine.snapshot()
         if importlib.util.find_spec("psutil"):
             import psutil
@@ -348,7 +351,8 @@ class _Run:
                 report["archive"] = self.archive()
             except Exception as exc:
                 report["warnings"].append(f"Log copy failed: {exc}")
-        if self.csv.exists():
+        ran = bool((self.engine.summary or {}).get("totalExecutions"))
+        if self.csv.exists() and ran:
             try:
                 report["charts"] = self.charts()
             except Exception as exc:
@@ -377,10 +381,12 @@ class _QueryRun:
         self._lock = threading.Lock()
         self._cancelled: set = set()
         self._running: Optional[str] = None
+        self._finished = False
         self._session: Any = None
+        self._tokens = None
         if connect is None:
-            # The token provider must be read on the notebook thread.
-            refresh = token_factory()
+            # Tokens are fetched on the notebook thread; the worker only reads them.
+            refresh = self._tokens = token_factory()
 
             def connect(connection_string: str) -> AdomdSession:
                 return AdomdSession(connection_string, refresh)
@@ -394,7 +400,8 @@ class _QueryRun:
 
     @property
     def active(self) -> bool:
-        return self._thread.is_alive()
+        # Closing the session can take seconds; the run is over before that.
+        return not self._finished and self._thread.is_alive()
 
     def _skipped(self, key: str) -> bool:
         return "*" in self._cancelled or key in self._cancelled
@@ -437,6 +444,8 @@ class _QueryRun:
                                 rest.update(update)
                     break
         finally:
+            with self._lock:
+                self._finished = True
             if self._session is not None:
                 self._session.close()
 
@@ -452,6 +461,12 @@ class _QueryRun:
             self._session.cancel()
 
     def status(self) -> dict:
+        # Called from widget polls on the notebook thread.
+        if self._tokens is not None and self.active:
+            try:
+                self._tokens.renew()
+            except Exception:
+                pass
         with self._lock:
             return {"active": self.active, "items": [dict(i) for i in self.items]}
 
@@ -530,12 +545,9 @@ def _start(data: dict, probe_only: bool) -> tuple[Optional[_Run], dict]:
             data["destination"] or None,
             data["schema"] or None,
         )
-    try:
-        probe = _probe(cfg, 1)
-    except Exception as exc:
-        probe = {"ok": False, "error": str(exc)}
+    # The engine checks the first identity as its warm-up connection, so the
+    # test starts without waiting for it; the result arrives with the polls.
     return _Run(cfg, visuals, data, lakehouse), {
-        "probe": probe,
         "source": source,
         "queries": len(cfg.queries),
         "visuals": sum(v is not None for v in visuals),
@@ -838,7 +850,10 @@ def load_test(
                     "files": run_files,
                     "view": {
                         **view,
-                        "start": started.pop(completed.run_id, {}),
+                        "start": {
+                            **started.pop(completed.run_id, {}),
+                            "probe": completed.engine.probe,
+                        },
                         "report": report,
                     },
                 }
