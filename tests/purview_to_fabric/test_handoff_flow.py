@@ -1139,3 +1139,77 @@ def test_receiver_row_explains_a_prerequisite_outside_the_request():
     assert not change["ready"] and change["readiness_label"] == "Waiting"
     assert outside["title"] in change["why"]
     assert asked["ready"] == sum(c["ready"] for c in asked["changes"])
+
+
+def test_an_undone_shortcut_run_again_keeps_its_own_decisions_and_handoff_counts():
+    """Live round 3: a shortcut landing in a lakehouse the plan creates was applied,
+    undone and planned again (gen2); its connection was then decided on gen2 and it
+    was handed to Ren. Ren saw "Waiting for Adi to decide 1" for a decided change,
+    and once gen2 had a task of its own its decisions were read from the base
+    operation instead: a different connection, so a phantom new generation."""
+
+    from sempy_labs.migration._purview_to_fabric import _destinations as dest
+    from sempy_labs.migration._purview_to_fabric._queues import open_decisions
+
+    store, fabric, adi, aw = _setup()
+    base = "shortcut|data_map:asset:g-lake"
+    gen2 = f"gen2|{base}"
+
+    def decide(ctl, subject, aspect, value):
+        ctl.handle(
+            {"action": "decide", "subject": subject, "aspect": aspect, "value": value}
+        )
+
+    def row(ctl, op_id):
+        return next(r for r in ctl.rows if r["op_id"] == op_id)
+
+    def run(ctl, widget):
+        ctl.handle({"action": "execute"})
+        while widget.execution.get("running"):
+            ctl.handle({"action": "execute_continue"})
+
+    decide(
+        adi,
+        dest.subject(row(adi, base)["destination_group"]),
+        dest.ASPECT,
+        {
+            "workspace": {"id": fakes.WORKSPACE_ID, "name": "Migration"},
+            "lakehouse": {"new": {"name": "lh_lake"}},
+        },
+    )
+    decide(adi, base, "connection", fakes.CONN_ADLS)
+    assert row(adi, base)["status"] == "ready"
+    adi.handle({"action": "approve", "ready_digest": aw.plan["ready_digest"]})
+    run(adi, aw)
+    adi.handle({"action": "undo_plan", "task_ids": [base]})
+    for op in adi._lists["undo"]:
+        decide(adi, op["op_id"], "attest", True)
+    adi.handle({"action": "undo_approve"})
+    adi.handle({"action": "undo_execute"})
+    adi.handle({"action": "plan"})
+    decide(adi, gen2, "connection", fakes.CONN_SQL)
+    sent = row(adi, gen2)
+    assert sent["status"] == "ready" and sent["decision_source"] == "you"
+    # Its lakehouse is one this plan creates: decided, nothing left to decide.
+    assert "this plan creates" in sent["destination_label"]
+    assert open_decisions(sent) == []
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "person": REN,
+            "selection": {"op_ids": [gen2]},
+            "decide": "me",
+        }
+    )
+    ren, rw = _person(store, fabric, REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert (asked["ready"], asked["decide"], asked["open"]) == (1, 0, [])
+    ren.handle({"action": "approve", "ready_digest": rw.plan["ready_digest"]})
+    run(ren, rw)
+    assert ren.session.state.get("tasks", gen2)["status"] == "applied"
+    ren.handle({"action": "plan"})
+    again = [r for r in ren.rows if r["op_id"].endswith(base)]
+    assert [r["op_id"] for r in again] == [gen2]
+    connection = next(i for i in again[0]["inputs"] if i["aspect"] == "connection")
+    assert connection["value"] == fakes.CONN_SQL

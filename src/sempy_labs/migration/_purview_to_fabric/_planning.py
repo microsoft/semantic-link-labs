@@ -77,7 +77,36 @@ def ready_to_approve(
         "deferred",
         "excluded",
     )
-    return op.get("status") == READY and bool(op.get("included")) and not hidden
+    return (
+        op.get("status") == READY
+        and bool(op.get("included"))
+        and not hidden
+        and not missing_inputs(op)
+    )
+
+
+# What a landing cannot run without, and what to ask when it is missing.
+REQUIRED_INPUTS = {
+    "connection": "Choose the Fabric connection to use, or create one. Source credentials "
+    "are never reused.",
+    "workspace": "Choose the target workspace and lakehouse.",
+    "lakehouse": "Choose the target workspace and lakehouse.",
+    "storage_path": "Provide the customer-approved backing storage path; metastore "
+    "semantics are not imported and no path is inferred.",
+}
+
+
+def missing_inputs(op: Dict[str, Any]) -> List[str]:
+    """Required inputs of ``op`` without a value (a destination this plan creates is
+    not missing): such a change is never ready, whatever else planned it."""
+
+    return [
+        str(i["aspect"])
+        for i in op.get("inputs") or []
+        if i.get("aspect") in REQUIRED_INPUTS
+        and i.get("value") in (None, "")
+        and not i.get("planned")
+    ]
 
 
 class Decisions:
@@ -173,6 +202,17 @@ class Decisions:
                 return (alias, aspect)
             if aspect in self.PER_GENERATION:
                 return None
+        elif (subject, aspect) in self._latest or aspect in self.PER_GENERATION:
+            return (subject, aspect)
+        # A later generation keeps what was decided on an earlier one (its connection,
+        # destination, assignment), the latest first, down to the base operation.
+        found = _GENERATION.match(alias if alias is not None else str(subject))
+        if found:
+            base = found.group(2)
+            for n in range(int(found.group(1)) - 1, 1, -1):
+                if (generation_id(base, n), aspect) in self._latest:
+                    return (generation_id(base, n), aspect)
+            return (base, aspect)
         return (subject, aspect)
 
     def get(self, subject: str, aspect: str, default: Any = None) -> Any:
@@ -333,6 +373,20 @@ def fingerprint(op: Dict[str, Any]) -> str:
 
 
 _GENERATION = re.compile(r"^gen(\d+)\|(.+)$")
+
+
+def generation_aliases(ops: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Each base operation planned under a later generation, by base ID: a proposed
+    superseding one, or the generation already recorded as its latest work (whose
+    own decisions must keep applying to it)."""
+
+    return {
+        op["base_op"]: op["op_id"]
+        for op in ops
+        if op.get("base_op") and op["op_id"] != op["base_op"]
+    }
+
+
 PRIORITY_LEVELS = ("critical", "high", "medium", "low")
 
 
@@ -2245,6 +2299,15 @@ class Planner:
 def propagate_dependencies(ops: List[Dict[str, Any]]) -> None:
     """Work waiting for excluded, deferred, blocked or undecided work is not ready."""
 
+    for op in ops:
+        # Ready only with every required input (an undone change planned again once
+        # came back ready without its connection).
+        if op["status"] == READY:
+            for reason in dict.fromkeys(REQUIRED_INPUTS[a] for a in missing_inputs(op)):
+                if reason not in op["blockers"]:
+                    _block(op, NEEDS_DECISION, reason)
+                else:
+                    op["status"] = NEEDS_DECISION
     by_id = {op["op_id"]: op for op in ops}
     changed = True
     while changed:

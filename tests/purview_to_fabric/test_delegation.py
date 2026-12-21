@@ -598,3 +598,18 @@ def test_continuity_evidence_can_be_recorded_before_an_inventory_and_conflicts_s
     )
     checks = {c["key"]: c for c in session.retirement_readiness()["continuity"]}
     assert checks["audit"]["status"] == "conflict"
+
+
+def test_a_change_no_longer_ready_says_why_before_a_changed_assignment():
+    """A blocked run gives its real reason (live round 3 said "assignment, wave or
+    priority changed" for a change that was no longer ready)."""
+
+    adi, _, fabric, _ = _adi()
+    adi.approve([SALES])
+    adi.assign([SALES], actor=REN)
+    adi.decide(SALES, "review", {"status": "deferred"})
+    adi.execute()
+    assert _writes(fabric, "create_domain") == []
+    detail = adi.state.get("tasks", SALES)["outcomes"][-1]["detail"]
+    assert "assignment, wave or priority" not in detail
+    assert "Kept for later or skipped" in detail

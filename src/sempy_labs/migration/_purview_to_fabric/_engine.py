@@ -66,6 +66,7 @@ from sempy_labs.migration._purview_to_fabric._matching import (
     match_assets,
 )
 from sempy_labs.migration._purview_to_fabric._planning import (
+    generation_aliases,
     open_decisions,
     BLOCKED,
     DONE,
@@ -2257,11 +2258,7 @@ class MigrationSession:
         )
         built = planner.build()
         for _ in range(3):
-            found = {
-                op["base_op"]: op["op_id"]
-                for op in built["operations"]
-                if op.get("supersedes")
-            }
+            found = generation_aliases(built["operations"])
             if found == aliases:
                 break
             aliases = found
@@ -2339,11 +2336,7 @@ class MigrationSession:
             return dict(cache.aliases or {})
         held = getattr(self, "_held_plan", None)
         if held is not None and held[2] == snapshot_id:
-            return {
-                op["base_op"]: op["op_id"]
-                for op in held[0].get("operations") or []
-                if op.get("supersedes") and op.get("base_op")
-            }
+            return generation_aliases(held[0].get("operations") or [])
         return {}
 
     def _post_steps(self, state, snapshot) -> Callable[..., None]:

@@ -78,7 +78,8 @@ def open_decisions(op: Dict[str, Any]) -> List[str]:
     opened = [
         str(i.get("aspect"))
         for i in op.get("inputs") or []
-        if i.get("aspect") and i.get("value") in (None, "")
+        # A destination this plan creates is decided: its ID is known once it runs.
+        if i.get("aspect") and i.get("value") in (None, "") and not i.get("planned")
     ]
     if any(not c.get("done") for c in op.get("checklist") or []):
         opened.append("guided")

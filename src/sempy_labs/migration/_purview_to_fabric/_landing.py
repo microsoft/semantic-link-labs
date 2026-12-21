@@ -740,6 +740,8 @@ class LandingPlanner:
                 "label": "Target workspace ID",
                 "value": workspace_id if isinstance(workspace_id, str) else "",
                 "kind": "text",
+                # A workspace this plan creates: nothing to decide, its ID comes at run time.
+                **({"planned": True} if isinstance(workspace_id, dict) else {}),
             }
         )
         return workspace_id
@@ -1789,6 +1791,7 @@ class LandingPlanner:
                 "label": "Target lakehouse ID",
                 "value": lakehouse_id if isinstance(lakehouse_id, str) else "",
                 "kind": "text",
+                **({"planned": True} if isinstance(lakehouse_id, dict) else {}),
             }
         )
         target, problem = self._shortcut_target(target_type, asset, op)

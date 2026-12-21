@@ -1086,6 +1086,17 @@ class Executor:
             )
             summary["blocked"].append(op_id)
             return "done"
+        # What still blocks a change is why it does not run, before any change to
+        # its assignment, wave or priority.
+        if not ready_to_approve(op, self.decisions):
+            reason = "; ".join(op["blockers"]) or (
+                "Kept for later or skipped; reopen this change before running it."
+                if op["status"] == READY
+                else op["status"]
+            )
+            self.record(op, contract.BLOCKED, reason)
+            summary["blocked"].append(op_id)
+            return "done"
         if op_id in self.approved_organizations and self.approved_organizations[
             op_id
         ] != organization_fingerprint(op):
@@ -1097,15 +1108,6 @@ class Executor:
                 "Its assignment, wave or priority changed since approval; review and "
                 "approve again.",
             )
-            summary["blocked"].append(op_id)
-            return "done"
-        if not ready_to_approve(op, self.decisions):
-            reason = "; ".join(op["blockers"]) or (
-                "Kept for later or skipped; reopen this change before running it."
-                if op["status"] == READY
-                else op["status"]
-            )
-            self.record(op, contract.BLOCKED, reason)
             summary["blocked"].append(op_id)
             return "done"
         waiting = [

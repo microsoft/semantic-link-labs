@@ -754,3 +754,39 @@ def test_invalid_tag_names_are_blocked_without_substitution(monkeypatch):
             op["status"] == "blocked"
             and "not a valid Fabric tag name" in op["blockers"][0]
         )
+
+
+def test_a_change_without_a_required_input_is_never_ready():
+    """Whatever planned it, a landing without its connection asks for one: it is not
+    ready, approvable or counted as decided (live round 3)."""
+
+    from sempy_labs.migration._purview_to_fabric._planning import (
+        NEEDS_DECISION,
+        READY,
+        propagate_dependencies,
+        ready_to_approve,
+    )
+
+    op = {
+        "op_id": "shortcut|x",
+        "title": "Shortcut to 'web_events'",
+        "status": READY,
+        "included": True,
+        "depends_on": [],
+        "blockers": [],
+        "inputs": [
+            {"aspect": "workspace", "value": "ws"},
+            {"aspect": "lakehouse", "value": "", "planned": True},
+            {"aspect": "connection", "value": ""},
+        ],
+    }
+    assert not ready_to_approve(op)
+    propagate_dependencies([op])
+    assert op["status"] == NEEDS_DECISION
+    assert op["blockers"] == [
+        "Choose the Fabric connection to use, or create one. Source credentials are "
+        "never reused."
+    ]
+    op["inputs"][2]["value"], op["status"], op["blockers"] = "conn", READY, []
+    propagate_dependencies([op])
+    assert op["status"] == READY and ready_to_approve(op)
