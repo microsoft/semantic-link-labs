@@ -1275,3 +1275,55 @@ def test_a_queued_continue_does_not_undo_a_pause():
     ctl.session.control.pause_requested = True
     ctl.handle({"action": "execute_continue"})
     assert calls == []
+
+
+# Live round 2: a deferred mirror's start was still a manual task, and "N changes
+# still wait for a Fabric connection" counted deferred work -------------------------
+def test_work_with_its_own_open_step_is_held_with_a_deferred_prerequisite():
+    from sempy_labs.migration._purview_to_fabric import _policy
+    from sempy_labs.migration._purview_to_fabric._planning import (
+        propagate_dependencies,
+    )
+
+    mirror = {
+        "op_id": "mirror",
+        "title": "Mirror 'SalesDB'",
+        "status": "deferred",
+        "included": True,
+        "depends_on": [],
+        "blockers": ["Deferred by the policy's landing mapping"],
+    }
+    start = {
+        "op_id": "start",
+        "title": "Start replication",
+        "status": "needs_decision",
+        "included": True,
+        "depends_on": ["mirror"],
+        "blockers": ["Guided setup pending: a step done by hand"],
+        "checklist": [{"key": "step", "done": False}],
+    }
+    propagate_dependencies([mirror, start])
+    assert start["status"] == "deferred"
+    assert start["blockers"][0].startswith("Deferred: its prerequisite")
+    assert _policy.op_bucket(start, None) == "deferred"  # not a manual task
+
+
+def test_deferred_work_is_not_counted_as_waiting_for_a_connection():
+    blocker = ["Choose the Fabric connection to use, or create one."]
+    rows = [
+        {"op_id": "a", "status": "needs_decision", "blockers": blocker},
+        {
+            "op_id": "b",
+            "status": "needs_decision",
+            "blockers": blocker,
+            "review": {"status": "deferred"},
+        },
+        {
+            "op_id": "c",
+            "status": "needs_decision",
+            "blockers": blocker,
+            "included": False,
+        },
+        {"op_id": "d", "status": "deferred", "blockers": blocker},
+    ]
+    assert _widget.plan_stats(rows)["needs_connection"] == 1

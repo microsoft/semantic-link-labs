@@ -694,15 +694,18 @@ class Planner:
             target = _mappings.landing_target(mappings, slug_key(source))
             if target == "defer":
                 op["status"] = DEFERRED
-                op["blockers"].append(
+                # The mapping is why: it comes before what the landing would still need.
+                op["blockers"].insert(
+                    0,
                     f"Deferred by the policy's landing mapping for {source}: kept in "
-                    "Purview, not landed now."
+                    "Purview, not landed now.",
                 )
             elif target == "guided":
                 op["status"] = GUIDED
-                op["blockers"].append(
+                op["blockers"].insert(
+                    0,
                     f"Landed by hand, by the policy's landing mapping for {source}; "
-                    "acknowledge it once done."
+                    "acknowledge it once done.",
                 )
 
     def include_is_local(self, op_id: str) -> bool:
@@ -2247,24 +2250,26 @@ def propagate_dependencies(ops: List[Dict[str, Any]]) -> None:
     while changed:
         changed = False
         for op in ops:
-            if (
-                op["status"]
-                in (BLOCKED, DEFERRED, NEEDS_DECISION, EXCLUDED, NOOP, DONE)
-                or not op["included"]
-            ):
+            if op["status"] in (DEFERRED, EXCLUDED, NOOP, DONE) or not op["included"]:
                 continue
+            # Work with its own open decision or blocker is held with a deferred
+            # prerequisite too: it asks nothing until the prerequisite is back (a
+            # deferred mirror's start was still listed as a manual task).
+            waits = op["status"] in (BLOCKED, NEEDS_DECISION)
             for dep_id in op["depends_on"]:
                 dep = by_id.get(dep_id)
                 if dep is None or dep["status"] == DONE:
                     continue
                 if not dep["included"] or dep["status"] in (EXCLUDED, DEFERRED):
-                    _block(
-                        op,
-                        DEFERRED,
+                    op["status"] = DEFERRED
+                    op["blockers"].insert(
+                        0,
                         f"Deferred: its prerequisite '{dep['title']}' is excluded or deferred.",
                     )
                     changed = True
                     break
+                if waits:
+                    continue
                 if dep["status"] in (BLOCKED, NEEDS_DECISION):
                     _block(
                         op,

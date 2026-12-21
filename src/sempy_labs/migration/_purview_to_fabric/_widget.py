@@ -36,6 +36,7 @@ from sempy_labs.migration._purview_to_fabric import _destinations as destination
 from sempy_labs.migration._purview_to_fabric import _history_query as history_query
 from sempy_labs.migration._purview_to_fabric import _glance as glance
 from sempy_labs.migration._purview_to_fabric import _queues as queues
+from sempy_labs.migration._purview_to_fabric import _policy
 from sempy_labs.migration._purview_to_fabric._policy_ui import PolicyMixin
 from sempy_labs.migration._purview_to_fabric._conn_ui import ConnectionsMixin
 from sempy_labs.migration._purview_to_fabric._engine import MigrationBlockedError
@@ -8593,14 +8594,21 @@ def plan_stats(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "outcomes": sum(1 for r in rows if r.get("outcome")),
         # Approved and run changes by wave (Run > Run).
         "waves": _run_waves(rows),
-        # The pre-run check: changes still waiting for a Fabric connection.
+        # The pre-run check: changes still waiting for a Fabric connection (work
+        # deferred or hidden, by the policy or a review, waits for nothing).
         "needs_connection": sum(
             1
             for r in rows
             if r.get("status") == "needs_decision"
+            and _policy.out_bucket(r, _review_out(r)) is None
             and any("connection" in str(b).lower() for b in r.get("blockers") or [])
         ),
     }
+
+
+def _review_out(row: Dict[str, Any]) -> Optional[str]:
+    review = (row.get("review") or {}).get("status")
+    return review if review in ("deferred", "excluded") else None
 
 
 class MigrationController(
