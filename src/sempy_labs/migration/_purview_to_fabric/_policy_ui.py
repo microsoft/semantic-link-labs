@@ -109,9 +109,6 @@ class PolicyMixin:
             rule["decision_reach"] = decision_reach.get(rule["id"], 0)
             rule["decision_overrides"] = decision_overrides.get(rule["id"], 0)
         worklist = (getattr(self.widget, "decide", None) or {}).get("worklist") or {}
-        # The policy's own count, before the Worklist's replaces it below: a simulation
-        # is counted the same way, so its change is added to what the strip shows.
-        self._policy_counted = (counts.get("decisions"), counts.get("decisions"))
         if (
             counts
             and worklist.get("rows") is not None
@@ -120,7 +117,8 @@ class PolicyMixin:
             # One source for "decisions left": the Worklist's open cards when it is
             # current for this plan, so the strip, Home and Decide always agree.
             counts["decisions"] = worklist.get("left", counts.get("decisions", 0))
-            self._policy_counted = (self._policy_counted[0], counts["decisions"])
+        # What the strip shows: a simulation is the change from here.
+        self._policy_shown = dict(counts)
         known = session.state.records("decisions")
         ever = any(d.get("choice") == policy_rules.ASPECT for d in known)
         from sempy_labs.migration._purview_to_fabric import _rules as rules
@@ -273,8 +271,9 @@ class PolicyMixin:
         counts = (getattr(self.widget, "policy", None) or {}).get("counts") or {}
         self._status(
             f"Adopted {profile['name']} {profile['version']}: {_left_text(counts)}, "
-            f"{counts.get('settled', 0):,} automatic, {counts.get('deferred', 0):,} "
-            f"later, {counts.get('hidden', 0):,} skipped "
+            f"{_outcome_count(counts, 'automatic'):,} automatic, "
+            f"{_outcome_count(counts, 'later'):,} later, "
+            f"{_outcome_count(counts, 'skipped'):,} skipped "
             f"({time.perf_counter() - started:.1f} s). Nothing is approved "
             "or written: rules decide, you approve.",
             "success",
@@ -300,15 +299,11 @@ class PolicyMixin:
             self._policy_sim = {"error": exc.reasons, "seq": data.get("sim_seq")}
             self._publish_policy()
             return
-        counted, shown = getattr(self, "_policy_counted", (None, None))
-        simulated = (sim.get("counts") or {}).get("decisions")
-        if None not in (counted, shown, simulated):
-            # "Open decisions a -> b": b is a's count plus what the draft changes, both
-            # counted alike (the strip shows the Worklist's open cards, which count a
-            # decision the policy's tally may not; live: "1 -> 0", then 1 after Save).
-            sim["counts"] = dict(
-                sim["counts"], decisions=max(0, shown + simulated - counted)
-            )
+        sim["counts"] = rebase_counts(
+            sim.get("counts") or {},
+            sim.get("baseline") or {},
+            getattr(self, "_policy_shown", None),
+        )
         self._policy_preview = sim.get("changes") or []
         self._policy_sim = {
             "changes": self._policy_preview[:BY_RULE_PAGE],
@@ -392,10 +387,11 @@ class PolicyMixin:
         self._publish_plan(plan)
         counts = (getattr(self.widget, "policy", None) or {}).get("counts") or {}
         self._status(
-            f"Policy saved: {_left_text(counts)}, {counts.get('settled', 0):,} "
-            f"automatic, {counts.get('deferred', 0):,} later, "
-            f"{counts.get('hidden', 0):,} skipped. Approvals of changes it edited "
-            "no longer apply.",
+            f"Policy saved: {_left_text(counts)}, "
+            f"{_outcome_count(counts, 'automatic'):,} automatic, "
+            f"{_outcome_count(counts, 'later'):,} later, "
+            f"{_outcome_count(counts, 'skipped'):,} skipped. Approvals of changes it "
+            "edited no longer apply.",
             "success",
         )
 
@@ -797,6 +793,41 @@ def automatic_rule(rule: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "when": when,
         "then": then,
     }
+
+
+def _outcome_count(counts: Dict[str, Any], key: str) -> int:
+    """One display outcome's count, as the strip shows it (``_outcomes``)."""
+
+    from sempy_labs.migration._purview_to_fabric._outcomes import five_outcomes
+
+    return next(o["count"] for o in five_outcomes(counts) if o["key"] == key)
+
+
+def rebase_counts(
+    simulated: Dict[str, Any],
+    baseline: Dict[str, Any],
+    shown: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """A draft's counts as the strip would show them: what the strip shows now plus
+    what the draft changes, the draft and the saved policy estimated alike. Without
+    shown counts the estimate stands. (Live: the estimate counted a change Automatic
+    that the plan counts Needs you, so every edit showed "1 -> 0", then 1 after Save.)
+    """
+
+    if not shown:
+        return dict(simulated)
+    result = dict(simulated)
+    for key, value in simulated.items():
+        if (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and isinstance(baseline.get(key, 0), int)
+            and isinstance(shown.get(key, 0), int)
+        ):
+            result[key] = max(
+                0, int(shown.get(key) or 0) + value - int(baseline.get(key) or 0)
+            )
+    return result
 
 
 def _left_text(counts: Dict[str, Any]) -> str:

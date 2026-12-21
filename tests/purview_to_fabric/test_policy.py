@@ -2170,3 +2170,63 @@ def test_a_draft_equal_to_the_saved_policy_shows_no_change_in_open_decisions():
         }
     )
     assert widget.policy["sim"]["counts"]["decisions"] == shown
+
+
+def test_a_simulation_estimates_against_its_own_baseline_and_save_agrees(monkeypatch):
+    """Live round 3: with one open connection decision the policy's estimate counted
+    as answered, every concept edit simulated "1 -> 0, -1 Needs you, +1 Automatic"
+    with no change affected, yet Save left it open; the save message also said "0
+    automatic" beside a strip of 4. Simulation, strip and message now agree."""
+
+    from sempy_labs.migration._purview_to_fabric import _queues as queues
+    from sempy_labs.migration._purview_to_fabric._outcomes import five_outcomes
+
+    ctl, widget, _ = hp.controller()
+    ctl.handle({"action": "policy_adopt", "profile": "microsoft-default"})
+    ctl.handle({"action": "decide_view", "tab": "worklist"})
+    session = ctl.session
+    asked = next(
+        op
+        for op in session.held_plan()["operations"]
+        if op["status"] == "needs_decision" and "connection" in queues.questions(op)
+    )
+    # A rule matched a connection the plan still asks for (live: "no connection
+    # matched by endpoint"): the estimate counts it answered, the plan does not.
+    record = {
+        "choice": "connection",
+        "destination": {"value": "12e29b8a-a6f0-5817-ad2b-d86aa1a80604"},
+    }
+    estimate = policy.simulate_counts
+
+    def with_record(ops, evaluation, *args, **kwargs):
+        seen = SimpleNamespace(
+            overlay={**evaluation.overlay, (asked["op_id"], "connection"): record},
+            outcomes=evaluation.outcomes,
+        )
+        return estimate(ops, seen, *args, **kwargs)
+
+    monkeypatch.setattr(policy, "simulate_counts", with_record)
+    ctl._publish_policy()
+
+    def outcomes(counts):
+        return dict(
+            {o["key"]: o["count"] for o in five_outcomes(counts)},
+            decisions=counts["decisions"],
+        )
+
+    shown = outcomes(widget.policy["counts"])
+    assert shown["needs"] and shown["decisions"]
+    draft = deepcopy(session.policy_value())
+    draft.setdefault("mappings", {}).setdefault("concepts", {})["glossary_term"] = {
+        "to": "defer",
+        "until": "capability:fabric_glossary",
+    }
+    ctl.handle({"action": "policy_simulate", "draft": draft, "sim_seq": 1})
+    assert widget.policy["sim"], widget.status
+    assert outcomes(widget.policy["sim"]["counts"]) == shown
+    ctl.handle({"action": "policy_save", "draft": draft})
+    saved = outcomes(widget.policy["counts"])
+    assert saved == shown
+    message = widget.status["message"]
+    assert f"{saved['automatic']:,} automatic" in message
+    assert f"{saved['later']:,} later" in message

@@ -3415,15 +3415,31 @@ class MigrationSession:
         person = Decisions(
             state, getattr(planner.decisions, "aliases", None), policy=False
         )
-        counts = policy_rules.simulate_counts(
-            plan["operations"], evaluation, person, self._asset_lookup(state, planner)
-        )
-        self._destination_cards(
-            counts, state, plan["operations"], person, evaluation.overlay, planner
-        )
-        self._open_concepts(counts, state, draft, evaluation, planner)
+
+        def estimate(policy: Any, result: Any) -> Dict[str, Any]:
+            counts = policy_rules.simulate_counts(
+                plan["operations"], result, person, self._asset_lookup(state, planner)
+            )
+            self._destination_cards(
+                counts, state, plan["operations"], person, result.overlay, planner
+            )
+            self._open_concepts(counts, state, policy, result, planner)
+            return counts
+
+        counts = estimate(draft, evaluation)
         self._suggest(counts, draft)
         current = self._policy_eval or policy_rules.Evaluation(draft)
+        saved = self.policy()
+        # The saved policy estimated the same way: what the draft changes is the
+        # difference of two estimates, never an estimate against an actual count.
+        baseline = estimate(
+            saved,
+            (
+                self._policy_eval
+                if saved is not None and self._policy_eval is not None
+                else policy_rules.Evaluation(saved or draft)
+            ),
+        )
         from sempy_labs.migration._purview_to_fabric._decision_flow import draft_changes
 
         planned = sum(
@@ -3434,6 +3450,7 @@ class MigrationSession:
         )
         return {
             "counts": counts,
+            "baseline": baseline,
             "rules": policy_rules.rules_view(draft, evaluation),
             "diff": policy_rules.diff(current, evaluation),
             "changes": draft_changes(plan["operations"], current, evaluation),
