@@ -139,7 +139,7 @@ def test_bim_structure_and_direct_lake_expression(model_map):
     bim = convert_model_map_to_bim(model_map)
 
     assert bim["name"] == "Retail"
-    assert bim["compatibilityLevel"] == 1702
+    assert bim["compatibilityLevel"] == 1706
     assert bim["model"]["description"] == "Retail model."
 
     # Tables sharing the same source item share a single expression.
