@@ -21,6 +21,7 @@ from ._find_unused_objects import (
 from ._refresh_manager import (
     refresh_manager,
 )
+from ._load_test import load_test
 from ._cancel_query import (
     cancel_spid,
     list_sessions,
@@ -38,6 +39,7 @@ __all__ = [
     "migrate_to_direct_lake",
     "find_unused_objects",
     "refresh_manager",
+    "load_test",
     "cancel_spid",
     "list_sessions",
     "list_commands",

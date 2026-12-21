@@ -12,6 +12,10 @@ def test_button_press_css_provides_immediate_enabled_control_feedback():
     assert "filter: brightness(0.9)" in BUTTON_PRESS_CSS
     assert "transform-origin: center" in BUTTON_PRESS_CSS
     assert "transition:" not in BUTTON_PRESS_CSS
+    # Scaling a full-width dropdown option moves it from under the pointer.
+    assert (
+        ".slls-ss-opt:not(:disabled):active {\n    transform: none;" in BUTTON_PRESS_CSS
+    )
 
 
 def test_button_press_css_is_scoped_to_widget_root():

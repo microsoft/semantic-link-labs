@@ -1,0 +1,36 @@
+.slls-rc { display: grid; gap: 10px; }
+.slls-rc [hidden] { display: none !important; }
+.slls-rc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.slls-rc .slls-rc-reports { flex: 1 1 260px; min-width: 0; }
+.slls-rc .slls-rc-capture, .slls-rc .slls-rc-cancel {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 6px 14px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 120ms ease;
+}
+.slls-rc .slls-rc-capture { background: var(--ui-accent); color: var(--ui-on-accent); }
+.slls-rc .slls-rc-capture:hover:not(:disabled) { background: var(--ui-accent-hover); }
+.slls-rc .slls-rc-cancel { background: var(--ui-danger); color: var(--ui-on-accent); }
+.slls-rc .slls-rc-cancel:hover:not(:disabled) { background: var(--ui-danger-hover); }
+.slls-rc .slls-rc-capture:disabled, .slls-rc .slls-rc-cancel:disabled { opacity: 0.55; cursor: not-allowed; }
+.slls-rc .slls-rc-capture svg, .slls-rc .slls-rc-cancel svg { width: 16px; height: 16px; flex: none; }
+.slls-rc .slls-rc-progress { margin: 0; font-size: 12.5px; color: var(--ui-accent); }
+.slls-rc .slls-rc-host {
+    position: fixed;
+    left: -10000px;
+    top: 0;
+    width: 1280px;
+    height: 720px;
+    border: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+}
