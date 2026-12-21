@@ -184,6 +184,7 @@ _GLANCE_CSS = """
 .slls-pv2fab .slls-pv2fab-run-result { margin:10px 0 4px; font-size:13px; } .slls-pv2fab .slls-pv2fab-run-result.warn strong { color:var(--ui-warning, #b45309); }
 .slls-pv2fab .gl-connect-cta { border-color:var(--ui-accent); margin-bottom:12px; }
 .slls-pv2fab tr.gl-undone td { color:var(--ui-text-secondary); } .slls-pv2fab tr.gl-undone td strong { text-decoration:line-through; }
+.slls-pv2fab tr[data-focused] td { background:var(--ui-accent-soft); }
 .slls-pv2fab .gl-tpl-card { margin-bottom:12px; padding:10px 14px; } .slls-pv2fab .gl-tpl-bar { display:flex; align-items:center; gap:12px; } .slls-pv2fab .gl-tpl-bar .k { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; } .slls-pv2fab .gl-tpl-bar .k svg { width:15px; height:15px; } .slls-pv2fab .gl-tpl-bar .s { flex:1; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .slls-pv2fab .gl-signals { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; font-size:12px; } .slls-pv2fab .gl-signals .k { color:var(--ui-text-secondary); margin-right:2px; }
 .slls-pv2fab .gl-sig { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px; background:var(--ui-bg-secondary); color:var(--ui-text-secondary); } .slls-pv2fab .gl-sig svg { width:11px; height:11px; }
@@ -5234,7 +5235,7 @@ function render({ model, el }) {
         const LANDING = { ready: ["Ready", "done"], not_ready: ["Not ready", "needs"], unchecked: ["Not checked", "later"] };
         const resRows = viewRows("outcomes").map((o) => {
             const l = LANDING[o.landing];
-            const act = ["failed", "blocked", "uncertain", "pending"].includes(o.outcome) ? `<button class="slls-pv2fab-link" data-detail="${esc(o.op_id)}">Fix in Plan</button>` : o.outcome === "applied" && !o.outcome_reused ? `<button class="slls-pv2fab-link" data-home-go="history" title="Undo is in History">Undo</button>` : "";
+            const act = ["failed", "blocked", "uncertain", "pending"].includes(o.outcome) ? `<button class="slls-pv2fab-link" data-detail="${esc(o.op_id)}">Fix in Plan</button>` : o.outcome === "applied" && !o.outcome_reused ? `<button class="slls-pv2fab-link" ${o.outcome_task ? `data-undo-goto="${esc(o.outcome_task)}"` : 'data-home-go="history"'} data-testid="result-undo" title="Undo is in History, under Applied changes">Undo</button>` : "";
             const kindText = o.outcome_reused ? String(KIND_LABEL[o.kind] || o.kind).replace(/^Create /, "Reused existing ") : KIND_LABEL[o.kind] || o.kind;
             return `<tr data-testid="result-row"><td>${objLine(o)}<div class="slls-pv2fab-muted"${o.outcome_reused ? ' data-testid="result-reused"' : ""}>${esc(kindText)}</div></td><td>${pill(o.outcome_reused ? "Reused" : label(o.outcome), OUTCOME_CLASS[o.outcome])}</td><td>${l ? `<span class="ui-chip" data-tone="${l[1]}" data-testid="result-landing">${esc(l[0])}</span>` : '<span class="slls-pv2fab-muted">\u2013</span>'}</td><td>${esc(o.outcome_detail)}</td><td><span class="pv2fab-result-actor" title="${esc(o.outcome_actor)}">${esc(o.outcome_actor)}</span></td><td>${timeTag(o.outcome_at)}</td><td>${act}</td></tr>`;
         });
@@ -5979,7 +5980,7 @@ function render({ model, el }) {
         const custom = when !== "custom" ? "" : `<label class="pv2fab-hf"><span>From</span><input type="date" class="slls-pv2fab-input" data-h-since value="${esc(p.since || "")}"></label><label class="pv2fab-hf"><span>To</span><input type="date" class="slls-pv2fab-input" data-h-until value="${esc(p.until || "")}"></label>`;
         const oc = name === "activity" ? act.outcomes || {} : null;
         const outcome = `<div class="pv2fab-fchips" role="group" aria-label="Outcome">${ACT_OUTCOMES.map(([k, l, tone]) => `<button class="slls-pv2fab-chip ${p.outcome === k ? "on" : ""}" aria-pressed="${p.outcome === k}" data-h-outcome="${k}" data-testid="act-outcome-${k}"><i class="pv2fab-odot" data-tone="${tone}" aria-hidden="true"></i>${esc(l)}${oc ? ` <b>${esc(num(oc[k] || 0))}</b>` : ""}</button>`).join("")}</div>`;
-        const any = p.query || types.length || p.who || when !== "all" || p.outcome;
+        const any = p.query || types.length || p.who || when !== "all" || p.outcome || p.task_id;
         const search = `<div class="slls-pv2fab-search">${I.search}<input class="slls-pv2fab-input" data-view-search="${name}" placeholder="Search an object, rule or person (press Enter)" aria-label="Search history" value="${esc(p.query || "")}"></div>`;
         const exp = name === "activity" ? `<button class="slls-pv2fab-btn" data-act-export data-testid="act-export" ${(act.total || 0) ? "" : "disabled"}>${I.download}<span>Export CSV</span></button>` : "";
         return `<div class="pv2fab-hfilters" data-testid="history-filters"><div class="pv2fab-hrow">${search}${exp}</div>${typeChips}<div class="pv2fab-hrow">${who}${whenSeg}${custom}${outcome}${any ? `<button class="slls-pv2fab-link" data-h-clear data-testid="act-clear">Clear filters</button>` : ""}</div></div>`;
@@ -6039,7 +6040,7 @@ function render({ model, el }) {
         const rows = viewRows("history").map((o) => {
             const [provText, provClass] = PROVENANCE[o.provenance] || [o.provenance, ""];
             const links = [o.link ? `${o.provenance === "undo" ? "Reverses" : "Replaces"} \u201c${o.link_title || "an earlier change"}\u201d` : "", o.superseded_by ? "Replaced by a later change" : "", o.reversed_by ? "Reversed by undo" : ""].filter(Boolean).map((x) => `<div class="slls-pv2fab-muted">${esc(x)}</div>`).join("");
-            return `<tr${o.status === "reversed" ? ' class="gl-undone"' : ""}><td>${o.undoable ? `<input type="checkbox" data-undo-select="${esc(o.task_id)}" ${s.undoSelect[o.task_id] ? "checked" : ""} ${busyAttr()} aria-label="Select ${esc(o.title)} for undo">` : ""}</td>
+            return `<tr data-hist-task="${esc(o.task_id)}"${o.status === "reversed" ? ' class="gl-undone"' : ""}${s.histFocus === o.task_id ? ' data-focused="1" aria-current="true"' : ""}><td>${o.undoable ? `<input type="checkbox" data-undo-select="${esc(o.task_id)}" ${s.undoSelect[o.task_id] ? "checked" : ""} ${busyAttr()} aria-label="Select ${esc(o.title)} for undo">` : ""}</td>
                 <td><strong>${esc(o.title)}</strong><div class="slls-pv2fab-muted">${esc(KIND_LABEL[o.kind] || label(o.kind))}</div>${links}<details class="pv2fab-more"><summary>Change details</summary>${pill(provText, provClass)}<p>Before: ${esc(fmt(o.prior))}</p>${o.result_id || o.result_name ? `<p>Result: ${esc(o.result_name || (String(o.title || "").match(/'([^']+)'/) || [])[1] || "Fabric item")}</p>` : ""}</details></td>
                 <td>${o.status === "reversed" ? `<span data-testid="history-undone">${pill("Undone", "warn")}</span><div class="slls-pv2fab-muted">Undo restored the prior value.</div>` : `${pill(label(o.status), OUTCOME_CLASS[o.status])}<div class="slls-pv2fab-muted">${esc(o.detail)}</div>`}</td><td><span>${esc(o.actor)}</span><div class="slls-pv2fab-muted">${timeTag(o.at)}</div></td><td>${o.undoable ? `<button class="slls-pv2fab-btn" data-undo-one="${esc(o.task_id)}" ${busyAttr()}>Undo\u2026</button>` : ""}</td></tr>`;
         });
@@ -6071,6 +6072,10 @@ function render({ model, el }) {
         const focusTab = document.activeElement && box.contains(document.activeElement) && document.activeElement.getAttribute("data-hist-tab");
         box.innerHTML = pageHead("History", "Who changed what, when it happened, and the result. Newest first.", reassessBtn) + automaticPlanNotice(model.get("home") || {}) + tabs + `<div role="tabpanel" data-testid="hist-panel-${s.histTab}">${body}</div>`;
         if (focusTab) { const b = box.querySelector(`[role="tab"][data-hist-tab="${focusTab}"]`); if (b) b.focus({ preventScroll: true }); }
+        if (s.histFocus && s.histTab === "applied" && s.histScrolled !== s.histFocus) {
+            const row = [...box.querySelectorAll("[data-hist-task]")].find((r) => r.dataset.histTask === s.histFocus);
+            if (row) { s.histScrolled = s.histFocus; if (row.scrollIntoView) row.scrollIntoView({ block: "center" }); }
+        }
     }
     // data-state on [data-testid=status]: pending (sent), busy (running), done or error
     // (the notebook finished request data-seq; data-done-seq is the last one finished).
@@ -6561,6 +6566,17 @@ function render({ model, el }) {
         }
         const notice = event.target.closest("[data-review-notice]");
         if (notice) { s.noticeSeen = notice.dataset.reviewNotice; try { localStorage.setItem("slls-pv2fab-notice-seen", s.noticeSeen); } catch (e) { /* storage may be blocked */ } }
+        const undoGoto = event.target.closest("[data-undo-goto]");
+        if (undoGoto) {
+            // Results > Undo: History's Applied changes, scoped to that change, ticked
+            // for undo and scrolled into view.
+            const id = undoGoto.dataset.undoGoto;
+            s.histTab = "applied"; s.histFocus = id; s.undoSelect = Object.assign({}, s.undoSelect, { [id]: true });
+            s.tab = "history"; model.set("tab", s.tab); model.save_changes();
+            dispatch("view", { view: "history", query: "", types: "", who: "", when: "", since: "", until: "", outcome: "", task_id: id });
+            draw();
+            return;
+        }
         const noticeStep = event.target.closest("[data-notice-step]");
         if (noticeStep) { if (noticeStep.dataset.noticeStep === "suggestions") openSuggestions(); else openStep(noticeStep.dataset.noticeStep); return; }
         const stepBtn = event.target.closest("[data-step]");
@@ -6793,7 +6809,7 @@ function render({ model, el }) {
         if (hWhen) { dispatch("view", { view: histView(), when: hWhen.dataset.hWhen, ...(hWhen.dataset.hWhen === "custom" ? {} : { since: "", until: "" }) }); return; }
         const hOut = event.target.closest("[data-h-outcome]");
         if (hOut) { const cur = (view(histView()).params || {}).outcome; dispatch("view", { view: histView(), outcome: cur === hOut.dataset.hOutcome ? "" : hOut.dataset.hOutcome }); return; }
-        if (event.target.closest("[data-h-clear]")) { dispatch("view", { view: histView(), query: "", types: "", who: "", when: "", since: "", until: "", outcome: "", expand: "" }); return; }
+        if (event.target.closest("[data-h-clear]")) { s.histFocus = null; dispatch("view", { view: histView(), query: "", types: "", who: "", when: "", since: "", until: "", outcome: "", expand: "", task_id: "" }); return; }
         const actRun = event.target.closest("[data-act-run]");
         if (actRun) {
             const open = new Set(String((view("activity").params || {}).expand || "").split(",").filter(Boolean));
@@ -8025,6 +8041,8 @@ def _operation_rows(
                 "outcome_reused": bool((task.get("result") or {}).get("existing")),
                 "outcome_at": last.get("at"),
                 "outcome_actor": last.get("actor"),
+                # The applied change in History (Results > Undo opens it there).
+                "outcome_task": task.get("task_id"),
                 "policy": _policy_note(op),
                 "decided_by": _op_decided_by(op),
             }
@@ -8867,7 +8885,10 @@ class MigrationController(
             )
             return rows
         if name == "history":
-            return history_query.filter_changes(self._lists["history"], params)
+            rows = history_query.filter_changes(self._lists["history"], params)
+            if params.get("task_id"):
+                rows = [r for r in rows if r.get("task_id") == params["task_id"]]
+            return rows
         if name == "manual":
             rows = [
                 r
@@ -11875,6 +11896,7 @@ class MigrationController(
         keys += ("landing", "show", "open")
         # History: the Activity and Applied changes filters.
         keys += ("types", "who", "when", "since", "until", "outcome", "expand")
+        keys += ("task_id",)
         if name == "groups":
             keys = (
                 ("query", "queue", "sort")

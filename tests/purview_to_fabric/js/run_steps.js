@@ -25,6 +25,25 @@ const live = require("./live.js");
   ok(traits.plan.stats.applied > 0, "Run approved applies them");
   await click($('[data-run-tab="results"]'));
   ok($$('[data-testid="result-row"]').length === traits.plan.stats.outcomes && $('[data-testid="results-filter-not_ready"]') && $("[data-readiness]"), "Results: one row per change run, Created but not ready and Check readiness");
+  // Live round 2: Results > Undo opened History's Activity tab. It must land on Applied
+  // changes with that change listed, ticked for undo and scrolled into view.
+  const undoLink = $('[data-testid="result-undo"][data-undo-goto]');
+  ok(!!undoLink, "Results: an applied change offers Undo");
+  if (undoLink) {
+    const id = undoLink.dataset.undoGoto;
+    let scrolled = null;
+    t.W.HTMLElement.prototype.scrollIntoView = function () { scrolled = this.dataset.histTask || null; };
+    await click(undoLink);
+    for (let i = 0; i < 3 && !$('[data-hist-task]'); i++) await t.settle();
+    const rows = $$('[data-hist-task]');
+    ok(traits.tab === "history" && $('[data-testid="hist-tab-applied"]').getAttribute("aria-selected") === "true", "Undo opens History on Applied changes");
+    ok(rows.length === 1 && rows[0].dataset.histTask === id && rows[0].hasAttribute("data-focused"), "only that change is shown, highlighted");
+    ok(!!$(`[data-undo-select="${id}"]:checked`) && !$('[data-testid="undo-plan"]').disabled, "it is ticked, ready to plan its undo");
+    ok(scrolled === id, "it is scrolled into view");
+    await click($('[data-testid="act-clear"]'));
+    ok($$('[data-hist-task]').length === traits.history.operations_total, "Clear filters lists every applied change again");
+    await click($('[data-step="run"]'));
+  }
   await click($('[data-run-tab="tasks"]'));
   const all = $$('[data-testid="manual-task"]').length;
   await click($('[data-testid="manual-filter-todo"]'));
