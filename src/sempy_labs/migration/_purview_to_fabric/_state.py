@@ -496,6 +496,12 @@ class StateStore:
 
         return None
 
+    def execution_versions(self, migration_id: str) -> Any:
+        """A cheap token that changes when any session records a run's outcome (the
+        tasks), or None when the store cannot tell cheaply."""
+
+        return None
+
     def load_plan_operation_index(
         self, migration_id: str, plan_ids: List[str]
     ) -> List[Dict[str, Any]]:
@@ -543,6 +549,15 @@ class MemoryStateStore(StateStore):
                 (r["record_id"], r.get("revision"))
                 for name in REVIEW_TABLES
                 for r in document.get(name) or []
+            )
+        )
+
+    def execution_versions(self, migration_id):
+        document = self.documents.get(migration_id) or {}
+        return tuple(
+            sorted(
+                (r["task_id"], r.get("status"), len(r.get("outcomes") or []))
+                for r in document.get("tasks") or []
             )
         )
 
@@ -786,6 +801,10 @@ class JsonFileStateStore(StateStore):
         # Proposals and comments are kept in the main document.
         path = self._path(migration_id)
         return self._signature(path) if os.path.exists(path) else None
+
+    def execution_versions(self, migration_id):
+        # Tasks are kept in the main document too.
+        return self.review_versions(migration_id)
 
     def _plan_file(self, migration_id: str, plan_id: str) -> str:
         """Each plan revision's rows are one file, written once with that revision."""
@@ -1689,6 +1708,11 @@ class LakehouseStateStore(StateStore):
 
         versions = tuple(self._version(self._path(n)) for n in REVIEW_TABLES)
         return None if None in versions else versions
+
+    def execution_versions(self, migration_id):
+        """The Delta version of the tasks table (one log listing; no rows read)."""
+
+        return self._version(self._path("tasks"))
 
     def _kept_plan_rows(self, migration_id: str, plan_ids) -> tuple:
         """``({plan_id: records}, missing plan IDs)`` from the disk cache."""

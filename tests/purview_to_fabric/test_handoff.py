@@ -900,3 +900,50 @@ def test_requests_are_matched_by_identity_or_address_never_by_a_name_alone(
     guest = {"object_id": "g", "name": "ren_contoso.com#EXT#@fabrikam.onmicrosoft.com"}
     # A B2B guest signs in as ren_contoso.com#EXT#@...: the same person.
     assert assignment_matches({"actor": actor, "principal": None}, guest) is matches
+
+
+def test_the_owner_sees_a_handed_off_run_on_the_next_review_poll():
+    """Live round 4: after Ren ran the changes handed to him, Adi's Run counts, Results
+    and Requests kept the earlier outcome ("blocked", "0 of 1 run") until Refresh plan.
+    """
+
+    store, fabric = MemoryStateStore(), _fabric()
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": "Ren (ren@contoso.com)",
+            "label": f"{group['count']} operations in Sales EMEA",
+        }
+    )
+    handed = proposals.asks(adi.session.state)[0]["ask"]["op_ids"]
+    applied = aw.plan["stats"]["applied"]
+
+    ren, rw = _person(store, fabric, REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    ren.handle(
+        {"action": "ask_approve", "ask_id": asked["id"], "digest": asked["digest"]}
+    )
+    for _ in range(10):
+        ren.handle({"action": "execute"})
+        if not rw.execution.get("running"):
+            break
+    ran = [
+        o
+        for o in handed
+        if (ren.session.state.get("tasks", o) or {}).get("status") == "applied"
+    ]
+    assert ran
+
+    fabric._actor = ADI
+    adi.handle({"action": "poll_reviews"})
+    assert aw.plan["stats"]["applied"] == applied + len(ran)
+    rows = {r["op_id"]: r for r in adi.rows}
+    assert all(rows[o]["outcome"] == "applied" for o in ran if o in rows)
+    assert (
+        not aw.tasks["handoff"]["blocked"]
+        or not aw.tasks["handoff"]["blocked"][0]["request"]
+    )

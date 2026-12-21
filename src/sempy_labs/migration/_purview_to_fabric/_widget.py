@@ -9210,6 +9210,7 @@ class MigrationController(
         session = self.session
         if session is None or session.state is None or self._ctx is None:
             return
+        self._poll_runs(session)
         try:
             token = session.store.review_versions(
                 session.state.migration["migration_id"]
@@ -9222,6 +9223,34 @@ class MigrationController(
         # The notice of what is new is worked out when the suggestions are listed.
         self._republish_annotations()
         self._publish_asks()
+
+    def _poll_runs(self, session: Any) -> None:
+        """Show outcomes another session recorded (for example a colleague who ran the
+        changes handed to them): Results, Requests and the Run counts, without
+        planning again. Refresh plan still reads Fabric again."""
+
+        migration_id = session.state.migration["migration_id"]
+        try:
+            token = session.store.execution_versions(migration_id)
+        except Exception:
+            return
+        known = getattr(self, "_run_token", None)
+        self._run_token = token
+        if token is None or known is None or token == known:
+            return
+        try:
+            saved = session.store.load_collections(migration_id, ["tasks"])
+        except Exception:
+            return
+        if not saved:
+            return
+        before = {t["task_id"]: t.get("status") for t in session.state.records("tasks")}
+        session.state.merge_from(saved)
+        tasks = {t["task_id"]: t for t in session.state.records("tasks")}
+        if {k: t.get("status") for k, t in tasks.items()} == before:
+            return
+        plan = dict(self._ctx.plan, tasks=tasks)
+        self._publish_plan(plan, destination_edit=True)
 
     def _republish_annotations(self) -> None:
         self._annotate()
@@ -12930,6 +12959,14 @@ class MigrationController(
         ]
         self._publish_tasks(plan, operations)
         self.rows = operations
+        if getattr(self, "_run_token", None) is None:
+            # What the review poll compares against for runs made elsewhere.
+            try:
+                self._run_token = session.store.execution_versions(
+                    session.state.migration["migration_id"]
+                )
+            except Exception:
+                pass
         from sempy_labs.migration._purview_to_fabric._proposals import PlanContext
 
         self._ctx = PlanContext(session, plan)
