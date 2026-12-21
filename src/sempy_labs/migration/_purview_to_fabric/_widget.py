@@ -8857,6 +8857,25 @@ class MigrationController(
             return named[0]
         return self._person_by_upn(upn_in(text))
 
+    def _state_role(self, person: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
+        """``(can save to the migration state, role on the migration workspace)`` of
+        a picked person, from the migration workspace's people list (a person picked
+        from a destination's writers carries that workspace's role instead)."""
+
+        keys = {
+            str(v).casefold()
+            for v in (person.get("object_id"), friendly_upn(person.get("upn")))
+            if v
+        }
+        for p in self._people()["people"]:
+            if keys & {
+                str(v).casefold()
+                for v in (p.get("object_id"), friendly_upn(p.get("upn")))
+                if v
+            }:
+                return bool(p.get("can_update_state")), p.get("role")
+        return False, None
+
     def _person_by_upn(self, upn: Optional[str]) -> Optional[Dict[str, Any]]:
         """The Microsoft Entra person with exactly this user principal name, when the
         directory can be searched; None otherwise (the address is then kept as typed,
@@ -9570,10 +9589,16 @@ class MigrationController(
                 " Group membership is not checked, so it is not under 'Assigned to "
                 "me' for its members."
             )
-        elif person and not person.get("can_update_state"):
+        elif person and not self._state_role(person)[0]:
+            role = self._state_role(person)[1]
             note = (
-                f" {who} has the {person.get('role') or 'no'} role on the migration "
-                "workspace: they can read it but not save the decision."
+                f" {who} has the {role} role on the migration workspace: they can "
+                "open the migration but not save their answer. Give them Contributor "
+                "or higher."
+                if role
+                else f" No role on the migration workspace is recorded for {who}; "
+                "they need Contributor or higher to open the migration and save "
+                "their answer."
             )
         elif person is None:
             note = (
@@ -13793,11 +13818,15 @@ class MigrationController(
                     " Group membership is not checked, so the work does not appear "
                     "under 'Assigned to me' for its members."
                 )
-            elif person and not person.get("can_update_state"):
+            elif person and not self._state_role(person)[0]:
                 note = (
-                    f" {person_text(person)} has the {person.get('role') or 'no'} role "
-                    "on the migration workspace: they can read the migration state but not "
-                    "save approvals or run the work."
+                    f" {person_text(person)} has the {self._state_role(person)[1]} role "
+                    "on the migration workspace: they can read the migration state but "
+                    "not save approvals or run the work."
+                    if self._state_role(person)[1]
+                    else f" No role on the migration workspace is recorded for "
+                    f"{person_text(person)}; they need Contributor or higher to save "
+                    "approvals or run the work."
                 )
             elif text and person is None:
                 note = (

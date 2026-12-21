@@ -947,3 +947,36 @@ def test_the_owner_sees_a_handed_off_run_on_the_next_review_poll():
         not aw.tasks["handoff"]["blocked"]
         or not aw.tasks["handoff"]["blocked"][0]["request"]
     )
+
+
+def _hand_to_the_writer(store, fabric):
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    (writer,) = group["writers"]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": writer,
+            "label": f"{group['count']} operations in Sales EMEA",
+        }
+    )
+    return aw.status
+
+
+def test_the_handoff_message_uses_the_role_on_the_migration_workspace():
+    """Live round 4: Ren, a Contributor on the migration workspace and picked from the
+    destination's writers, was said to "have the Contributor role … can read it but not
+    save the decision"."""
+
+    status = _hand_to_the_writer(MemoryStateStore(), _fabric())
+    assert status["kind"] == "success" and "not save" not in status["message"]
+
+    fabric = _fabric()
+    fabric.principals[fakes.WORKSPACE_ID] = [
+        p for p in fabric.principals[fakes.WORKSPACE_ID] if p["upn"] != REN
+    ]
+    status = _hand_to_the_writer(MemoryStateStore(), fabric)
+    assert "No role on the migration workspace is recorded" in status["message"]
+    assert "Contributor role" not in status["message"]
