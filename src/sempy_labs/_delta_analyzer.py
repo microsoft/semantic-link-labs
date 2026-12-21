@@ -1563,7 +1563,7 @@ def _visualize_delta_analyzer(
     except ImportError as exc:
         raise ImportError(
             "The Delta Analyzer visualization requires 'anywidget'. "
-            "Install it with: pip install -q --disable-pip-version-check anywidget"
+            "Install it with: pip install anywidget"
         ) from exc
 
     from IPython.display import display

@@ -1267,7 +1267,7 @@ def model_comparison(
     except ImportError as e:
         raise ImportError(
             "The 'model_comparison' function requires the 'anywidget' package. "
-            "Install it with: pip install -q --disable-pip-version-check anywidget"
+            "Install it with: pip install anywidget"
         ) from e
 
     import sempy.fabric as fabric

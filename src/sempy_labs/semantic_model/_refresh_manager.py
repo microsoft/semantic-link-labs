@@ -668,7 +668,7 @@ def refresh_manager(
     except ImportError as exc:
         raise ImportError(
             "The 'refresh_manager' function requires the 'anywidget' package. "
-            "Install it with: pip install -q --disable-pip-version-check anywidget"
+            "Install it with: pip install anywidget"
         ) from exc
 
     import sempy.fabric as fabric

@@ -2,7 +2,7 @@ import sempy_labs._dax as dax
 
 
 def test_evaluate_dax_impersonation_passes_dax_string(monkeypatch):
-    dax_query = 'EVALUATE ROW("x", 1)'
+    dax_query = "EVALUATE ROW(\"x\", 1)"
     captured_kwargs = {}
 
     def _mock_evaluate_dax(**kwargs):

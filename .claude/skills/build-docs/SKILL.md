@@ -38,7 +38,7 @@ Use this skill when you need to:
 Install documentation dependencies:
 
 ```bash
-pip install -q --disable-pip-version-check -r docs/requirements.txt
+pip install -r docs/requirements.txt
 ```
 
 ### Build Commands

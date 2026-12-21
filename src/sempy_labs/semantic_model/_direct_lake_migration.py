@@ -1855,7 +1855,7 @@ def migrate_to_direct_lake(
     except ImportError as e:
         raise ImportError(
             "The 'migrate_to_direct_lake' function requires the 'anywidget' package. "
-            "Install it with: pip install -q --disable-pip-version-check anywidget"
+            "Install it with: pip install anywidget"
         ) from e
 
     import sempy.fabric as fabric

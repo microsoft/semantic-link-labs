@@ -282,7 +282,7 @@ def build_preview(
             device_code={
                 "state": "waiting",
                 "verification_uri": "https://microsoft.com/devicelogin",
-                "user_code": "P2FT-ESTC",
+                "user_code": "PV2F-TEST",
                 "expires_on": "2026-11-29T00:15:00+00:00",
             },
         )

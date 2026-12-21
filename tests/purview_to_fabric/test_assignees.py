@@ -11,8 +11,8 @@ GUEST_OID = "6aa6f2a1-8c8e-417c-beea-f71efea5feaa"
 GUEST = {
     "object_id": GUEST_OID,
     "type": "User",
-    "name": "Sruly T",
-    "upn": "srulyt_microsoft.com#EXT#@contoso.onmicrosoft.com",
+    "name": "Alex Taylor",
+    "upn": "alex_fabrikam.com#EXT#@contoso.onmicrosoft.com",
     "role": "Contributor",
 }
 GROUP = {
@@ -102,19 +102,19 @@ def test_a_picked_guest_is_stored_by_tenant_and_object_id_and_found_as_me():
         "tenant_id": identity_key(fakes.TENANT),
         "object_id": GUEST_OID,
         "type": "User",
-        "name": "Sruly T",
-        "upn": "srulyt_microsoft.com#EXT#@contoso.onmicrosoft.com",
+        "name": "Alex Taylor",
+        "upn": "alex_fabrikam.com#EXT#@contoso.onmicrosoft.com",
     }
-    assert value["actor"] == "Sruly T (srulyt@microsoft.com)"
+    assert value["actor"] == "Alex Taylor (alex@fabrikam.com)"
 
     # The guest's token name is their home address, not the #EXT# UPN.
-    guest = _as(store, fabric, "srulyt@microsoft.com", GUEST_OID)
+    guest = _as(store, fabric, "alex@fabrikam.com", GUEST_OID)
     assert set(_mine(guest)) == set(ops)
     # Renamed later: still the same identity, still their work.
     renamed = _as(store, fabric, "sruly.t@microsoft.com", GUEST_OID)
     assert set(_mine(renamed)) == set(ops)
     # Someone else with the assigned name is not the assignee.
-    impostor = _as(store, fabric, "Sruly T (srulyt@microsoft.com)", "oid-other")
+    impostor = _as(store, fabric, "Alex Taylor (alex@fabrikam.com)", "oid-other")
     assert _mine(impostor) == []
 
 
@@ -168,7 +168,7 @@ def test_a_name_only_assignee_is_bound_when_they_connect_and_survives_a_rename()
 
 def test_the_tasks_tab_picks_people_and_filters_by_identity():
     store, fabric, _ = _lab()
-    fabric._actor, fabric.object_id = "srulyt@microsoft.com", GUEST_OID
+    fabric._actor, fabric.object_id = "alex@fabrikam.com", GUEST_OID
     widget = _stand_in()
 
     def factory(form):
@@ -184,7 +184,7 @@ def test_the_tasks_tab_picks_people_and_filters_by_identity():
     )
     controller.handle({"action": "plan"})
     people = {p["object_id"]: p for p in widget.tasks["people"]}
-    assert people[GUEST_OID]["value"] == "Sruly T \u00b7 srulyt@microsoft.com"
+    assert people[GUEST_OID]["value"] == "Alex Taylor \u00b7 alex@fabrikam.com"
     assert people["oid-vic"]["can_update_state"] is False
     ops = [op["op_id"] for op in controller.rows][:3]
 
@@ -202,12 +202,12 @@ def test_the_tasks_tab_picks_people_and_filters_by_identity():
     assert "can read the migration state but not save" in widget.status["message"]
     rows = {r["op_id"]: r for r in controller.rows}
     assert [rows[o]["assigned_to_me"] for o in ops] == [True, True, False]
-    assert rows[ops[0]]["assigned_upn"] == "srulyt@microsoft.com"
+    assert rows[ops[0]]["assigned_upn"] == "alex@fabrikam.com"
     assert (
         rows[ops[0]]["assignee_key"] == f"id:{identity_key(fakes.TENANT)}/{GUEST_OID}"
     )
     assert dict(widget.tasks["actors"]) == {
-        f"id:{identity_key(fakes.TENANT)}/{GUEST_OID}": "Sruly T (srulyt@microsoft.com)",
+        f"id:{identity_key(fakes.TENANT)}/{GUEST_OID}": "Alex Taylor (alex@fabrikam.com)",
         f"id:{identity_key(fakes.TENANT)}/oid-vic": "Vic (vic@contoso.com)",
     }
 

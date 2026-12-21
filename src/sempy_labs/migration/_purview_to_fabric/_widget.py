@@ -305,7 +305,7 @@ _GLANCE_CSS = """
 """
 
 _V2_CSS = r"""
-/* ---- v2 shell: header, journey rail, canvas (prototype .agent_cache/ux-v2) ---- */
+/* ---- Widget shell: header, journey rail, canvas ---- */
 .slls-pv2fab { max-width:1440px; min-height:640px; font-size:14px; line-height:1.45; container:pv2fab / inline-size; }
 .slls-pv2fab .slls-pv2fab-header { padding:14px 24px; background:var(--ui-bg); gap:10px; }
 .slls-pv2fab .slls-pv2fab-title { font-size:20px; letter-spacing:-.01em; }

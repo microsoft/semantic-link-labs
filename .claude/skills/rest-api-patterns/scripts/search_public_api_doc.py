@@ -21,7 +21,7 @@ Usage:
     python fabric_api_search.py "dataset" --source powerbi
 
 Requirements:
-    pip install -q --disable-pip-version-check rapidfuzz requests
+    pip install rapidfuzz requests
 """
 
 import argparse

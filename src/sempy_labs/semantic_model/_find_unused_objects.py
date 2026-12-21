@@ -775,7 +775,7 @@ def _render_find_unused_objects(
     except ImportError as e:
         raise ImportError(
             "The interactive 'find_unused_objects' widget requires the 'anywidget' "
-            "package. Install it with: pip install -q --disable-pip-version-check anywidget (or call with "
+            "package. Install it with: pip install anywidget (or call with "
             "visualize=False to get a pandas dataframe instead)."
         ) from e
 

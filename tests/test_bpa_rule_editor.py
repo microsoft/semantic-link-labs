@@ -1,6 +1,7 @@
 import ast
 from pathlib import Path
 
+
 ROOT = Path(__file__).parents[1]
 BPA_PATH = ROOT / "src/sempy_labs/semantic_model/_bpa.py"
 UI_COMPONENTS_PATH = ROOT / "src/sempy_labs/_ui_components.py"
@@ -28,7 +29,7 @@ def test_main_bpa_ui_shows_total_and_enabled_rule_counts():
     assert "function renderMainRuleCount()" in BPA_SOURCE
     assert 'mainRuleCount.textContent = "Rules loading\\u2026"' in BPA_SOURCE
     assert '`${plural(rules.length, "rule")} \\u2022 ${enabled} enabled`' in BPA_SOURCE
-    assert "`${enabled} of ${rules.length} BPA rules are enabled`" in BPA_SOURCE
+    assert '`${enabled} of ${rules.length} BPA rules are enabled`' in BPA_SOURCE
     assert "renderMainRuleCount();" in BPA_SOURCE
 
 
@@ -49,22 +50,19 @@ def test_rule_editor_uses_top_right_close_button():
     assert 'slls-bpa-rule-editor-close", ICON.close)' in BPA_SOURCE
     assert 'closeBtn.title = "Close rule editor"' in BPA_SOURCE
     rule_editor = BPA_SOURCE.split("function openRulesPanel()", 1)[1].split(
-        "// ------------------------------------------------------------------\n    // Screen switching",
-        1,
+        "// ------------------------------------------------------------------\n    // Screen switching", 1
     )[0]
     assert 'makeButton("Close", "")' not in rule_editor
 
 
 def test_rule_editor_deletes_rules_through_active_ruleset():
-    assert "trash: `__SLLS_ICON_TRASH__`" in BPA_SOURCE
+    assert 'trash: `__SLLS_ICON_TRASH__`' in BPA_SOURCE
     assert '.replace("__SLLS_ICON_TRASH__", _UI_ICONS["trash"])' in BPA_SOURCE
     assert '"trash": (' in UI_COMPONENTS_SOURCE
     assert 'remaining = (model.get("rules") || []).filter' in BPA_SOURCE
     assert 'deleteBtn.disabled = (model.get("rules") || []).length <= 1' in BPA_SOURCE
     assert '"At least one rule must remain"' in BPA_SOURCE
-    assert (
-        'ruleset: { source: "custom", rules: rulesetEntries(remaining) }' in BPA_SOURCE
-    )
+    assert 'ruleset: { source: "custom", rules: rulesetEntries(remaining) }' in BPA_SOURCE
     assert 'history: { label: `Deleted "${rule.name}"`' in BPA_SOURCE
     assert 'runAction("set_ruleset", {' in BPA_SOURCE
     assert "silent: true" in BPA_SOURCE
@@ -84,10 +82,7 @@ def test_rule_editor_prompts_download_after_rule_changes():
     assert "function markRulesChanged()" in BPA_SOURCE
     assert BPA_SOURCE.count("markRulesChanged();") >= 7
     assert 'exportBtn.setAttribute("data-rules-export", "")' in BPA_SOURCE
-    assert (
-        'exportBtn.classList.toggle("slls-bpa-rule-download-needed", rulesNeedExport)'
-        in BPA_SOURCE
-    )
+    assert 'exportBtn.classList.toggle("slls-bpa-rule-download-needed", rulesNeedExport)' in BPA_SOURCE
     assert 'button.classList.add("slls-bpa-rule-download-needed")' in BPA_SOURCE
     assert 'button.title = "Download your changed rules for future use"' in BPA_SOURCE
     assert BPA_SOURCE.count('button.setAttribute("aria-label", button.title)') == 2

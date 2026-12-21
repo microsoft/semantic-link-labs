@@ -17,7 +17,7 @@ from sempy_labs.migration._purview_to_fabric._state import MemoryStateStore
 from tests.purview_to_fabric import fakes
 from tests.purview_to_fabric.test_widget import _stand_in
 
-USER_CODE = "P2FT-ESTC"
+USER_CODE = "PV2F-TEST"
 SIGN_IN = "https://microsoft.com/devicelogin"
 
 

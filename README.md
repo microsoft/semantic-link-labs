@@ -99,7 +99,7 @@ for file_name, file_url in notebook_files.items():
 
 ## Install the library in a Fabric notebook
 ```python
-%pip install -q --disable-pip-version-check semantic-link-labs
+%pip install semantic-link-labs
 ```
 
 ## Once installed, run this code to import the library into your notebook
@@ -307,7 +307,7 @@ source venv/bin/activate
 ```
 12. Run the following code in the terminal to install the build module.
 ```
-pip install -q --disable-pip-version-check build
+pip install build
 ```
 
 #### Branching
@@ -331,7 +331,7 @@ python -m build
 2. Navigate to 'Resources' within the Explorer tab on the left pane. Do not use the 'Files' section.
 3. Upload the .whl file to the 'Resource' section.
 4. Click on the '...' next to the .whl file and click 'Copy relative path'.
-5. Enter '%pip install -q --disable-pip-version-check ""' into a notebook cell. Within the double quotes, paste the copied path from step 4.
+5. Enter '%pip install ""' into a notebook cell. Within the double quotes, paste the copied path from step 4.
 6. Run the notebook cell.
 
 #### Submitting a Pull Request (PR)
@@ -346,7 +346,7 @@ We use [black](github.com/psf/black) formatting as a code formatting standard. M
 
 Run this code to install black
 ```cli
-pip install -q --disable-pip-version-check black==25.1.0
+pip install black==25.1.0
 ```
 
 Run this code to format your code using black

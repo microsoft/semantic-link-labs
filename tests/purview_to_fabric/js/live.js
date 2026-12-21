@@ -25,7 +25,7 @@ module.exports = async function live() {
     send: (content) => { customs.push(content); queue.push({ action: "__custom", content }); },
   };
   const apply = (changed) => { for (const [k, v] of Object.entries(changed)) { traits[k] = v; (listeners["change:" + k] || []).forEach((f) => f()); } };
-  const mod = await import("file:///" + esm.path.replace(/\\/g, "/"));
+  const mod = await import(require("url").pathToFileURL(esm.path).href);
   const el = dom.window.document.getElementById("host");
   mod.default.render({ model, el });
   const frame = () => new Promise((r) => setTimeout(r, 30));
@@ -46,6 +46,6 @@ module.exports = async function live() {
   const click = async (n) => { n.dispatchEvent(new W.MouseEvent("pointerdown", { bubbles: true })); n.dispatchEvent(new W.MouseEvent("mousedown", { bubbles: true })); n.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle(); };
   const key = async (target, k, opts = {}) => { const e = new W.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, opts)); target.dispatchEvent(e); await settle(); return e; };
   const type = async (n, v) => { n.focus(); n.value = v; n.dispatchEvent(new W.Event("input", { bubbles: true })); await settle(); };
-  const close = () => { py.stdin.end(); py.kill(); };
+  const close = () => { py.stdin.end(); };
   return { dom, W, el, $: (s) => el.querySelector(s), $$: (s) => [...el.querySelectorAll(s)], model, traits, sent, customs, errors, step, settle, click, key, type, close, apply };
 };

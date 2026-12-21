@@ -1935,7 +1935,7 @@ def _visualize_dax_test(
     except ImportError as e:
         raise ImportError(
             "Visualizing 'test()' requires the 'anywidget' package. "
-            "Install it with: pip install -q --disable-pip-version-check anywidget"
+            "Install it with: pip install anywidget"
         ) from e
 
     from IPython.display import display
@@ -13128,7 +13128,7 @@ export default { render };
         if engine is None:
             widget.error_message = (
                 "Could not export to Excel: no Excel engine is installed. "
-                "Install 'openpyxl' (pip install -q --disable-pip-version-check openpyxl) and try again."
+                "Install 'openpyxl' (pip install openpyxl) and try again."
             )
             return
         try:
@@ -13173,7 +13173,7 @@ export default { render };
         if engine is None:
             widget.error_message = (
                 "Could not export to Excel: no Excel engine is installed. "
-                "Install 'openpyxl' (pip install -q --disable-pip-version-check openpyxl) and try again."
+                "Install 'openpyxl' (pip install openpyxl) and try again."
             )
             return
         try:

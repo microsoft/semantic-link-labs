@@ -3818,7 +3818,7 @@ def visualize_vertipaq(
         if picker_initial:
             raise ImportError(
                 "Selecting a semantic model requires the 'anywidget' package. "
-                "Install it with: pip install -q --disable-pip-version-check anywidget"
+                "Install it with: pip install anywidget"
             )
         display(HTML(static_html + static_scripts))
         return

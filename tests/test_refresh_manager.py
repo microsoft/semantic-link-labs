@@ -135,7 +135,9 @@ def test_fullscreen_and_theme_buttons_use_neutral_icon_style():
     assert "slls-rm-header-action" not in refresh_manager_module._WIDGET_JS
     assert "slls-rm-header-action" not in refresh_manager_module._WIDGET_CSS
     # The header controls are the shared ones from sempy_labs._ui_components.
-    assert 'class="sl-theme-btn" data-fullscreen' in (refresh_manager_module._WIDGET_JS)
+    assert 'class="sl-theme-btn" data-fullscreen' in (
+        refresh_manager_module._WIDGET_JS
+    )
     assert 'class="sl-theme-btn" data-theme' in refresh_manager_module._WIDGET_JS
     assert 'class="sl-change-btn" data-change-model' in (
         refresh_manager_module._WIDGET_JS
@@ -149,9 +151,9 @@ def test_fullscreen_and_theme_buttons_use_neutral_icon_style():
     assert "background:var(--ui-bg);color:var(--ui-text);display:inline-flex" in (
         refresh_manager_module._WIDGET_CSS
     )
-    iconbtn_rule = refresh_manager_module._WIDGET_CSS.split(".slls-rm-iconbtn {", 1)[
-        1
-    ].split("}", 1)[0]
+    iconbtn_rule = refresh_manager_module._WIDGET_CSS.split(
+        ".slls-rm-iconbtn {", 1
+    )[1].split("}", 1)[0]
     assert "--ui-text-secondary" not in iconbtn_rule
     assert "data-picker-ws" in refresh_manager_module._WIDGET_JS
     assert "data-change-model" in refresh_manager_module._WIDGET_JS
@@ -193,7 +195,7 @@ def test_widget_uses_shared_expand_and_collapse_icons():
 
 def test_objects_to_refresh_tables_are_sorted_alphabetically():
     assert (
-        ".sort((left,right)=>left.name.localeCompare(right.name,undefined,"
+        '.sort((left,right)=>left.name.localeCompare(right.name,undefined,'
         '{sensitivity:"base"}))' in refresh_manager_module._WIDGET_JS
     )
 
@@ -217,19 +219,13 @@ def test_refresh_history_can_cancel_active_refreshes():
     assert 'r.status==="Unknown"' in widget_js
     assert 'data-cancel-history="${esc(r.requestId)}"' in widget_js
     assert 'title="Cancel refresh" aria-label="Cancel refresh"' in widget_js
-    assert "${I.close}</button>" in widget_js
-    assert (
-        'dispatch("cancel_refresh",{request_id:cancel.dataset.cancelHistory})'
-        in widget_js
-    )
+    assert '${I.close}</button>' in widget_js
+    assert 'dispatch("cancel_refresh",{request_id:cancel.dataset.cancelHistory})' in widget_js
     cancel_handler = widget_js.split(
         'root.addEventListener("click",event=>{const cancel=', 1
     )[1].split("},true);", 1)[0]
     assert "event.stopPropagation()" in cancel_handler
-    assert (
-        "from sempy_labs._refresh_semantic_model import cancel_dataset_refresh"
-        in source
-    )
+    assert "from sempy_labs._refresh_semantic_model import cancel_dataset_refresh" in source
     assert "request_id=target_request_id" in source
     assert 'cancel_refresh(str(data.get("request_id") or "") or None)' in source
 
@@ -282,7 +278,9 @@ def test_widget_has_tools_style_schedule_controls():
     assert "function draw(){if(!savedPosition)keepPosition();" in (
         refresh_manager_module._WIDGET_JS
     )
-    assert 'root.querySelector(".slls-rm-body")' in (refresh_manager_module._WIDGET_JS)
+    assert 'root.querySelector(".slls-rm-body")' in (
+        refresh_manager_module._WIDGET_JS
+    )
     assert 'key:"body"' in refresh_manager_module._WIDGET_JS
     assert 'key==="body"?root.querySelector(".slls-rm-body"):node' in (
         refresh_manager_module._WIDGET_JS
@@ -450,9 +448,9 @@ def test_visualized_refresh_updates_live_regions_without_full_redraw():
     assert 'else updateLive("[data-live-status]",status);' in widget_js
     assert 'model.on("change:gantt_events",updateGantt)' in widget_js
     assert 'updateLive("[data-live-gantt]",gantt)' in widget_js
-    draw_observers = widget_js.split("const updateLive=(selector,render)=>", 1)[
-        1
-    ].split('model.on("change:refresh_status"', 1)[0]
+    draw_observers = widget_js.split(
+        'const updateLive=(selector,render)=>', 1
+    )[1].split('model.on("change:refresh_status"', 1)[0]
     assert '"refresh_status"' not in draw_observers
     assert '"gantt_events"' not in draw_observers
 

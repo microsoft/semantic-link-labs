@@ -4,7 +4,10 @@ from types import SimpleNamespace
 from typing import Optional
 from uuid import UUID
 
-SOURCE_PATH = Path(__file__).parents[1] / "src" / "sempy_labs" / "_clear_cache.py"
+
+SOURCE_PATH = (
+    Path(__file__).parents[1] / "src" / "sempy_labs" / "_clear_cache.py"
+)
 
 
 def _source() -> str:

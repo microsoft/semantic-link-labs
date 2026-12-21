@@ -2665,7 +2665,7 @@ def lakehouse_manager(
     except ImportError as e:
         raise ImportError(
             "The Lakehouse Manager requires the 'anywidget' package. "
-            "Install it with: pip install -q --disable-pip-version-check anywidget"
+            "Install it with: pip install anywidget"
         ) from e
 
     from IPython.display import display

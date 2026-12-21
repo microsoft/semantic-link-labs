@@ -250,7 +250,7 @@ try:
 except ImportError as e:
     raise ImportError(
         "The '<my_tool>' function requires the 'anywidget' package. "
-        "Install it with: pip install -q --disable-pip-version-check anywidget"
+        "Install it with: pip install anywidget"
     ) from e
 ```
 
@@ -418,7 +418,7 @@ def my_widget_function(
     except ImportError as e:
         raise ImportError(
             "The 'my_widget_function' function requires the 'anywidget' "
-            "package. Install it with: pip install -q --disable-pip-version-check anywidget"
+            "package. Install it with: pip install anywidget"
         ) from e
 
     from IPython.display import display

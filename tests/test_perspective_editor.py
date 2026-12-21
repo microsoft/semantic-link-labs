@@ -2,6 +2,7 @@ import ast
 from pathlib import Path
 from types import SimpleNamespace
 
+
 SOURCE_PATH = (
     Path(__file__).parents[1]
     / "src"
@@ -91,7 +92,7 @@ def test_perspective_editor_uses_table_kind_icons():
     ):
         assert f"{kind}: `__SLLS_ICON_{kind.upper()}__`" in source
         assert f'_UI_ICONS["{kind}"]' in source
-    assert "tblIcon.innerHTML = ICON_SVG[data.kind] || ICON_SVG.table;" in source
+    assert 'tblIcon.innerHTML = ICON_SVG[data.kind] || ICON_SVG.table;' in source
     assert '"kind": _perspective_table_kind(tom, table)' in source
 
 
@@ -136,9 +137,7 @@ def test_expand_and_collapse_all_are_icon_buttons():
 
 def test_perspective_editor_sorts_tables_alphabetically():
     source = _source()
-    tree = source[
-        source.index("function renderTree()") : source.index("function deepClone")
-    ]
+    tree = source[source.index("function renderTree()") : source.index("function deepClone")]
 
     assert "Object.keys(md).sort((left, right) =>" in tree
     assert 'left.localeCompare(right, undefined, { sensitivity: "base" })' in tree
@@ -151,27 +150,17 @@ def test_calculation_group_columns_are_controlled_by_table_selection():
             "function isObjDirty"
         )
     ]
-    tree = source[
-        source.index("function renderTree()") : source.index("function deepClone")
-    ]
+    tree = source[source.index("function renderTree()") : source.index("function deepClone")]
     payload = source[
-        source.index("function buildSavePayload()") : source.index(
-            "function send(action)"
-        )
+        source.index("function buildSavePayload()") : source.index("function send(action)")
     ]
 
     assert 'md[tbl].kind === "calculation_group"' in selection
     assert "normalizeCalculationGroups &&" in selection
-    assert "sel[tbl].columns[n] = selected;" in selection
-    assert (
-        'const lockedColumn = data.kind === "calculation_group" && t === "columns";'
-        in tree
-    )
-    assert "if (!lockedColumn) {" in tree
-    assert (
-        "Calculation group columns are controlled by the calculation group selection."
-        in tree
-    )
+    assert 'sel[tbl].columns[n] = selected;' in selection
+    assert 'const lockedColumn = data.kind === "calculation_group" && t === "columns";' in tree
+    assert 'if (!lockedColumn) {' in tree
+    assert "Calculation group columns are controlled by the calculation group selection." in tree
     assert 'out.push({ table: tbl, type: "table" });' in payload
     assert "buildSelectionFromMembers(cur, true)" in source
     assert "buildSelectionFromMembers(cur, false)" in source
@@ -197,7 +186,7 @@ def test_perspective_editor_uses_shared_searchable_model_picker():
 def test_perspective_editor_header_can_change_active_model():
     source = _source()
 
-    assert "changeModelBtn.innerHTML = ICON_SVG.swap;" in source
+    assert 'changeModelBtn.innerHTML = ICON_SVG.swap;' in source
     assert 'changeModelBtn.title = "Change model / workspace";' in source
     assert 'model.get("active_workspace_id")' in source
     assert 'model.get("active_dataset_id")' in source
@@ -232,18 +221,16 @@ def test_perspective_editor_dataset_is_optional_and_picker_state_is_synced():
 
 def test_perspective_editor_connect_replaces_state_and_writes_active_model():
     source = _source()
-    observer = source[
-        source.index("def _on_run(change)") : source.index("widget.observe")
-    ]
+    observer = source[source.index("def _on_run(change)") : source.index("widget.observe")]
 
     assert 'if action == "list_workspaces":' in observer
     assert 'if action == "list_datasets":' in observer
     assert 'if action == "connect":' in observer
-    assert "state = _collect_perspective_editor_state(" in observer
+    assert 'state = _collect_perspective_editor_state(' in observer
     assert 'widget.metadata = state["metadata"]' in observer
     assert 'widget.perspective_members = state["perspective_members"]' in observer
-    assert "widget.dataset_chosen = True" in observer
-    assert "widget.connect_done += 1" in observer
+    assert 'widget.dataset_chosen = True' in observer
+    assert 'widget.connect_done += 1' in observer
     assert 'dataset=model_ctx["dataset_id"]' in observer
     assert 'workspace=model_ctx["workspace_id"]' in observer
     assert "current_metadata = dict(widget.metadata or {})" in source

@@ -81,6 +81,4 @@ def test_lineage_fullscreen_button_exposes_its_current_state():
     source = _source()
 
     assert 'title="${isFullscreen() ? "Exit full screen" : "Full screen"}"' in source
-    assert (
-        'aria-label="${isFullscreen() ? "Exit full screen" : "Full screen"}"' in source
-    )
+    assert 'aria-label="${isFullscreen() ? "Exit full screen" : "Full screen"}"' in source
