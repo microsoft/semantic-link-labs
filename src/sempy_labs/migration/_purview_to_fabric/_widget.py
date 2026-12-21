@@ -8502,6 +8502,18 @@ def closeout_reports(session: Any, limit: int = 10) -> List[Dict[str, Any]]:
 LANDING_KINDS = ("create_mirror", "create_shortcut")
 
 
+def manual_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Run's manual tasks: work done by hand that is still in the plan. Work deferred
+    (Later) or hidden, by the policy, a decision or a review, is no manual task."""
+
+    return [
+        r
+        for r in rows
+        if (r.get("kind") == "guided_landing" or bool(r.get("checklist")))
+        and _policy.out_bucket(r, _review_out(r)) is None
+    ]
+
+
 def manual_done(row: Dict[str, Any]) -> bool:
     """A manual task is done once acknowledged, or once every step is recorded."""
 
@@ -8892,9 +8904,8 @@ class MigrationController(
         if name == "manual":
             rows = [
                 r
-                for r in self.rows
-                if (r.get("kind") == "guided_landing" or bool(r.get("checklist")))
-                and _matches_query(r, _OP_SEARCHED, query)
+                for r in manual_rows(self.rows)
+                if _matches_query(r, _OP_SEARCHED, query)
             ]
             show = params.get("show") or ""
             if show in ("todo", "done"):
@@ -8943,11 +8954,7 @@ class MigrationController(
             page.update(getattr(self, "_activity_facets", None) or {})
             page["all_total"] = len(self._lists.get("activity") or [])
         if name == "manual":
-            every = [
-                r
-                for r in self.rows
-                if r.get("kind") == "guided_landing" or bool(r.get("checklist"))
-            ]
+            every = manual_rows(self.rows)
             page["todo"] = sum(1 for r in every if not manual_done(r))
             page["done"] = len(every) - page["todo"]
             page["mine"] = sum(1 for r in every if r.get("assigned_to_me"))

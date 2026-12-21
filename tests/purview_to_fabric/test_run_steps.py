@@ -78,3 +78,33 @@ def test_results_show_landing_and_filter_created_but_not_ready():
     c.handle({"action": "view", "view": "outcomes", "landing": "not_ready"})
     assert [r["op_id"] for r in w.view_outcomes["rows"]] == [landed[0]["op_id"]]
     assert w.view_outcomes["not_ready"] == 1
+
+
+def test_mirrors_deferred_by_an_accepted_suggestion_are_no_manual_tasks():
+    # Live round 3: an agent's "Defer unreachable mirrors", accepted by the owner,
+    # still left those mirrors (and their start) in Run's manual tasks and Verify.
+    from sempy_labs.migration._purview_to_fabric._agent import PurviewToFabricSession
+
+    c, w, _ = happy_path.controller()
+    c.handle({"action": "view", "view": "manual", "show": ""})
+    before = {r["op_id"] for r in w.view_manual["rows"]}
+    mirror = next(op for op in before if op.startswith("mirror|azuresqldatabase|"))
+    agent = PurviewToFabricSession(c.session, agent="GitHub Copilot")
+    agent.propose(
+        [{"intent": "review", "op_id": mirror, "value": {"status": "deferred"}}],
+        rationale="The source is not reachable yet.",
+    )
+    c.handle({"action": "poll_reviews"})
+    row = w.view_suggestions["rows"][0]
+    c.handle(
+        {
+            "action": "suggestion_accept",
+            "items": [f"{row['proposal_id']}|{row['change_id']}"],
+        }
+    )
+    c.handle({"action": "view", "view": "manual", "show": ""})
+    after = {r["op_id"] for r in w.view_manual["rows"]}
+    start = mirror.replace("mirror|", "mirror_start|", 1)
+    assert start in before
+    assert after == before - {mirror, start}
+    assert w.view_manual["todo"] + w.view_manual["done"] == len(after)
