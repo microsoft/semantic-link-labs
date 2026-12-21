@@ -1887,11 +1887,19 @@ def test_listing_one_deferred_or_hidden_reason_lists_exactly_its_operations():
     assert not widget.view_groups["params"].get("out_rule")
 
 
-def test_every_action_reports_its_phases():
+def test_every_action_reports_its_phases(monkeypatch):
     """Support diagnostics: each action's per-phase timings are kept on the widget and
     add up to its total; store calls are timed as phases."""
 
     ctl, widget, _ = _adopted()
+    from itertools import count
+
+    from sempy_labs.migration._purview_to_fabric import _timings
+
+    ticks = count()
+    monkeypatch.setattr(
+        _timings, "time", SimpleNamespace(perf_counter=lambda: next(ticks) / 100)
+    )
     ctl.handle({"action": "policy_adopt", "profile": "conservative"})
     last = widget.timings["last"]
     assert last["action"] == "policy_adopt"
@@ -1901,8 +1909,6 @@ def test_every_action_reports_its_phases():
     assert abs(sum(p["seconds"] for p in own) - last["seconds"]) < 0.05
     assert widget.timings["text"].startswith("policy_adopt ")
     assert widget.timings["recent"][0] is last
-    from sempy_labs.migration._purview_to_fabric import _timings
-
     assert _timings.recent()[0] is last
     assert "policy.eval" in _timings.report(1)
 

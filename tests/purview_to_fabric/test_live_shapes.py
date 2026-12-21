@@ -1082,9 +1082,10 @@ def test_state_writes_and_fabric_calls_print_nothing(monkeypatch, capsys, tmp_pa
     (seen live: resolving the lakehouse on every write cost 4-17 s per save)."""
 
     import sempy_labs._helper_functions as helpers
-    from deltalake import DeltaTable
     from sempy_labs.migration._purview_to_fabric import _contract as contract
     from sempy_labs.migration._purview_to_fabric._state import LakehouseStateStore
+
+    DeltaTable = pytest.importorskip("deltalake").DeltaTable
 
     def resolve(*_args, **_kwargs):
         raise AssertionError("a state write must not resolve the lakehouse again")
