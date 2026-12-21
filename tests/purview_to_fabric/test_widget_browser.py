@@ -73,6 +73,14 @@ def test_explore_inspector_preselects_the_destination_and_records_overrides():
     )
 
 
+def test_inspector_redraws_do_not_keep_old_pickers_registered():
+    _run(
+        "inspector_picker_cleanup.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py")
+        + ":inspector_destination",
+    )
+
+
 def test_connect_pickers_send_ids_in_a_fresh_notebook():
     _run(
         "connect_pickers.js",

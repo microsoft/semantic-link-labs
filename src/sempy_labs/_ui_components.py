@@ -1638,7 +1638,8 @@ SEARCH_SELECT_CSS: str = """\
 # picker. ``options`` accepts ``placeholder``, ``searchPlaceholder``,
 # ``ariaLabel``, ``emptyLabel`` and ``onChange``; the returned controller
 # exposes ``el``, ``value``, ``label``, ``focus()``, ``setOptions(items, value)``,
-# ``setEmptyLabel(text)`` and ``setDisabled(flag)``. Items are
+# ``setEmptyLabel(text)``, ``setDisabled(flag)`` and ``destroy()`` (for a picker
+# that has been removed from the page). Items are
 # ``{value, label}``; for a hierarchy, an item's ``depth`` (> 0) indents it
 # under the item before it, showing its ``short`` label (the full ``label`` is
 # shown when filtering and on the button).
@@ -1826,6 +1827,8 @@ function createSearchSelect(config) {
         setEmptyLabel(text) { emptyLabel = text; renderValue(); renderList(); },
         setPlaceholder(text) { placeholder = text; renderValue(); },
         setDisabled(flag) { disabled = !!flag; if (disabled) close(); renderValue(); },
+        // Unregisters a picker that is no longer shown, so redraws do not keep it alive.
+        destroy() { close(); __sllsSsOpen.delete(close); },
     };
 }
 """

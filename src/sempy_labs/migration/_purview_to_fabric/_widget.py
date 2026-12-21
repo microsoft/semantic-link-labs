@@ -2903,7 +2903,11 @@ function render({ model, el }) {
         }
         return picker;
     }
+    // Inspector pickers still registered with the shared kit; ones whose mount left the
+    // page on a redraw are destroyed so they are not kept alive.
+    let inspPickers = [];
     function mountInspPickers(scope) {
+        inspPickers = inspPickers.filter((p) => p.el.isConnected || (p.destroy(), false));
         (scope || root).querySelectorAll("[data-insp-pick]").forEach((m) => {
             if (m.firstChild) return;
             const aspect = m.dataset.inspPick, opId = m.dataset.op;
@@ -2937,6 +2941,7 @@ function render({ model, el }) {
             picker.setOptions(items, selected ? selected.value : cur);
             picker.setDisabled(!!model.get("busy"));
             m.appendChild(picker.el);
+            inspPickers.push(picker);
         });
     }
     // ---------------------------------------------------------------- Create a Fabric connection (FR-82)
