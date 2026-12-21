@@ -541,3 +541,26 @@ def test_a_given_credential_is_asked_once_per_scope():
     reused.get_token("short")  # expires within 5 minutes: asked again
     reused.get_token("pbi", claims="x")  # anything special is passed through
     assert len(asked) == 5 and asked[-1] == (("pbi",), {"claims": "x"})
+
+
+def test_rejecting_a_suggestion_that_is_already_closed_says_nothing_was_rejected():
+    # Live round 2: a second click on a closed proposal read "Rejected 0 suggestion(s)".
+    agent, controller, widget, store, fabric = _shared()
+    agent.plan()
+    ready = agent.query("operations", filters={"status": "ready"})["rows"]
+    agent.propose(
+        [{"intent": "wave", "op_id": ready[0]["op_id"], "value": "Wave 1"}],
+        rationale="Batch the first ready change.",
+        title="Waves",
+    )
+    _connect(controller)
+    row = widget.view_suggestions["rows"][0]
+    reject = {
+        "action": "suggestion_reject",
+        "items": [f"{row['proposal_id']}|{row['change_id']}"],
+    }
+    controller.handle(reject)
+    assert widget.status["message"].startswith("Rejected 1 suggestion(s)")
+    controller.handle(reject)
+    assert "Rejected 0" not in widget.status["message"]
+    assert widget.status["message"].startswith("Nothing was rejected")

@@ -9270,8 +9270,22 @@ class MigrationController(
             session, items, reason=(data.get("reason") or "").strip() or None
         )
         self._republish_annotations()
+        if not result["rejected"]:
+            # e.g. a second click on a suggestion that was already closed.
+            self._status(
+                "Nothing was rejected: the selected suggestion is no longer waiting "
+                "for review. The plan is unchanged.",
+                "info",
+            )
+            return
+        skipped = len(result["not_rejected"])
         self._status(
-            f"Rejected {result['rejected']} suggestion(s); the plan is unchanged.",
+            f"Rejected {result['rejected']} suggestion(s); the plan is unchanged."
+            + (
+                f" {skipped} no longer waited for review and were left as they are."
+                if skipped
+                else ""
+            ),
             "success",
         )
 
