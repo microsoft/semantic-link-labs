@@ -126,6 +126,14 @@ def friendly_upn(upn: Optional[str]) -> Optional[str]:
     return f"{head}@{domain}" if sep and head else upn
 
 
+def is_person(principal: Dict[str, Any]) -> bool:
+    """A user or a group, who can be asked to decide or run work; not a service
+    principal or managed identity (an Azure SQL server's identity holds a workspace
+    role so it can replicate, but it is nobody to hand work to)."""
+
+    return str(principal.get("type") or "User") in ("User", "Group")
+
+
 def principal_label(principal: Dict[str, Any]) -> str:
     """Display text of an assignee: its name and user principal name (or kind)."""
 

@@ -980,3 +980,23 @@ def test_the_handoff_message_uses_the_role_on_the_migration_workspace():
     status = _hand_to_the_writer(MemoryStateStore(), fabric)
     assert "No role on the migration workspace is recorded" in status["message"]
     assert "Contributor role" not in status["message"]
+
+
+def test_managed_identities_are_not_offered_as_people():
+    """Live round 4: the handoff offered the SQL server's managed identity (a
+    Contributor so it can replicate) as someone to hand the work to."""
+
+    store, fabric = MemoryStateStore(), _fabric()
+    identity = {
+        "object_id": "oid-sql-mi",
+        "type": "ServicePrincipal",
+        "name": "contoso-sql",
+        "upn": None,
+        "role": "Contributor",
+    }
+    for ws in (fakes.WS_SALES, fakes.WORKSPACE_ID):
+        fabric.principals.setdefault(ws, []).append(dict(identity))
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    assert not [w for w in group["writers"] if "contoso-sql" in w]
+    assert "oid-sql-mi" not in {p["object_id"] for p in adi._people()["people"]}

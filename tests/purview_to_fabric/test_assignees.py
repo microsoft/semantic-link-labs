@@ -75,14 +75,13 @@ def test_people_are_the_migration_workspace_role_holders():
         GUEST_OID,
         "oid-team",
         "oid-vic",
-        "oid-robot",
-    }
+    }  # not the service principal "oid-robot": nobody to assign work to
     # AC-42.10: the tenant is a key; the object ID stays clear for matching.
     assert all(p["tenant_id"] == identity_key(fakes.TENANT) for p in people.values())
     assert people[GUEST_OID]["can_update_state"] is True
     assert people["oid-vic"]["can_update_state"] is False  # Viewer: reads, cannot save
-    # People first, then groups and service principals.
-    assert [p["type"] for p in adi.people()["people"]][-2:] != ["User", "User"]
+    # People first, then groups.
+    assert [p["type"] for p in adi.people()["people"]][-1] == "Group"
 
 
 def test_a_people_list_that_cannot_be_read_falls_back_to_typed_names():

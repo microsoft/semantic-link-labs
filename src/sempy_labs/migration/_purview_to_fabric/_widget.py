@@ -57,6 +57,7 @@ from sempy_labs.migration._purview_to_fabric._delegation import (
     assignment_of,
     friendly_upn,
     op_scope,
+    is_person,
     principal_label,
     person_text,
     readiness_markdown as render_readiness,
@@ -9751,6 +9752,7 @@ class MigrationController(
             p
             for p in rows
             if str(p.get("role") or "").casefold() in ("admin", "member", "contributor")
+            and is_person(p)
         ]
         self._offer_people(can_write)
         writers = [person_text(dict(p, tenant_id=None)) for p in can_write]

@@ -28,6 +28,7 @@ from sempy_labs.migration._purview_to_fabric._delegation import (
     CONTINUITY_CHECKS,
     CONTINUITY_STATUSES,
     continuity_subject,
+    is_person,
     principal_label,
     readiness_markdown as render_readiness,
     retirement_readiness as build_readiness,
@@ -3863,7 +3864,8 @@ class MigrationSession:
         workspace (a delegate must be able to read the migration state).
 
         Returns ``{"people": [...], "problem": str | None}``. Each entry has
-        ``object_id``, ``tenant_id``, ``type`` (User, Group, ServicePrincipal...),
+        ``object_id``, ``tenant_id``, ``type`` (User or Group: service principals and
+        managed identities are nobody to assign work to),
         ``name``, ``upn``, ``role`` and ``can_update_state``. Listing people grants
         nothing; Fabric and the state storage still decide what each can do.
         """
@@ -3890,7 +3892,7 @@ class MigrationSession:
                 can_update_state=row.get("role") in ("Admin", "Member", "Contributor"),
             )
             for row in self.entra_named(rows)
-            if row.get("object_id")
+            if row.get("object_id") and is_person(row)
         ]
         people.sort(
             key=lambda p: (p.get("type") != "User", principal_label(p).casefold())
