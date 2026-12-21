@@ -5,6 +5,7 @@ grants access: Fabric and the state storage enforce who can read or change
 what, and an assignment, a wave or a filtered view never authorizes a write.
 """
 
+import re
 from typing import Any, Dict, Iterable, List, Optional
 
 from sempy_labs.migration._purview_to_fabric._redaction import plain_detail
@@ -207,13 +208,44 @@ def assigned_to(op: Dict[str, Any], identity: Dict[str, Any]) -> bool:
     return assignment_matches(assignment, identity)
 
 
+_UPN = re.compile(r"[^\s\u00b7()<>,;\"']+@[^\s\u00b7()<>,;\"']+\.[^\s\u00b7()<>,;\"']+")
+
+
+def upn_in(text: Optional[str]) -> Optional[str]:
+    """The user principal name (or email) in an assignee's text, if it has one: the
+    whole text, or the address in a picked person's ``"Name \u00b7 upn"`` label."""
+
+    found = _UPN.findall(str(text or ""))
+    return found[-1] if found else None
+
+
+def _sign_in_names(identity: Dict[str, Any]) -> set:
+    names = set()
+    for value in (identity.get("name"), identity.get("upn")):
+        if value and "@" in str(value):
+            names.add(str(value).casefold())
+            names.add(str(friendly_upn(str(value))).casefold())
+    return names
+
+
 def assignment_matches(assignment: Dict[str, Any], identity: Dict[str, Any]) -> bool:
-    """See :func:`assigned_to`; ``assignment`` as returned by :func:`assignment_of`."""
+    """See :func:`assigned_to`; ``assignment`` as returned by :func:`assignment_of`.
+
+    A picked person is matched by tenant and object ID; one without an object ID by
+    user principal name. A typed assignee is matched by the user principal name in
+    its text, or by the exact sign-in name; never by a display name alone.
+    """
 
     principal = assignment["principal"]
-    if principal:
-        return (principal.get("type") or "User") != "Group" and same_identity(
-            principal, identity
+    if principal and (principal.get("type") or "User") == "Group":
+        return False
+    if principal and principal.get("object_id"):
+        return same_identity(principal, identity)
+    mine = _sign_in_names(identity)
+    upn = upn_in((principal or {}).get("upn")) or upn_in(assignment["actor"])
+    if upn:
+        return bool(mine) and (
+            upn.casefold() in mine or str(friendly_upn(upn)).casefold() in mine
         )
     return _same(assignment["actor"], identity.get("name"))
 

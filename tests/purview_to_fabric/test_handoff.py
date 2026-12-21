@@ -797,3 +797,105 @@ def test_a_review_poll_keeps_what_an_open_hand_off_form_suggests():
     adi._review_token = object()
     adi.handle({"action": "poll_reviews"})
     assert aw.tasks["handoff"]["suggest"] == suggest
+
+
+def test_a_handoff_to_someone_who_can_write_reaches_them_outside_the_people_list():
+    """Seen live: Ren could write to the destination but had no role on the
+    migration workspace. Picking him from "can write" stored only his label, so the
+    request never reached him and nobody could run the work."""
+
+    store, fabric = MemoryStateStore(), _fabric()
+    fabric.principals[fakes.WORKSPACE_ID] = [
+        p for p in fabric.principals[fakes.WORKSPACE_ID] if p["upn"] != REN
+    ]
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    (writer,) = group["writers"]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": writer,
+            "label": f"{group['count']} operations in Sales EMEA",
+        }
+    )
+    assert aw.status["kind"] == "success"
+    record = proposals.asks(adi.session.state)[0]
+    assert record["ask"]["assignee"]["principal"]["object_id"] == "oid-ren"
+
+    ren, rw = _person(store, fabric, REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert asked["ready"] == asked["total"] > 0
+    assert len(rw.home["asks"]["inbox"]) == 1
+
+
+def test_a_request_stored_with_a_picked_label_only_still_reaches_that_person():
+    """The live lab record: the label "Name · upn" without an identity. It is matched
+    by the address in it, so the stranded work reaches the person."""
+
+    store, fabric = MemoryStateStore(), _fabric()
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    (group,) = aw.tasks["handoff"]["blocked"]
+    label = "P2F Ren (migration operator) \u00b7 ren@contoso.com"
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": label,
+            "label": "Sales EMEA",
+        }
+    )
+    record = proposals.asks(adi.session.state)[0]
+    assert record["ask"]["assignee"] == {"actor": label, "principal": None}
+
+    ren, rw = _person(store, fabric, REN)
+    (asked,) = rw.tasks["handoff"]["for_me"]
+    assert asked["ready"] == asked["total"] > 0
+
+
+def test_a_handoff_to_a_name_nobody_signs_in_with_is_refused():
+    store, fabric = MemoryStateStore(), _fabric()
+    adi, aw = _person(store, fabric, ADI, inventory=True)
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": fakes.WS_SALES,
+            "person": "Ren Tanaka",
+            "label": "Sales EMEA",
+        }
+    )
+    assert aw.status["kind"] == "error"
+    assert "could not be matched to a person" in aw.status["message"]
+    assert proposals.asks(adi.session.state) == []
+    assert aw.tasks["handoff"]["blocked"][0]["request"] is None
+    with pytest.raises(ValueError, match="could not be matched"):
+        proposals.ask_person(
+            adi.session, "worklist|x", {"actor": "Ren Tanaka"}, mode="decide"
+        )
+
+
+@pytest.mark.parametrize(
+    "actor, matches",
+    [
+        ("ren@contoso.com", True),
+        ("Ren Tanaka \u00b7 REN@contoso.com", True),
+        ("Ren Tanaka (ren@contoso.com)", True),
+        ("Ren Tanaka", False),
+        ("Adi \u00b7 adi@contoso.com", False),
+    ],
+)
+def test_requests_are_matched_by_identity_or_address_never_by_a_name_alone(
+    actor, matches
+):
+    from sempy_labs.migration._purview_to_fabric._delegation import (
+        assignment_matches,
+    )
+
+    ren = {"tenant_id": "t", "object_id": "oid-ren", "name": "ren@contoso.com"}
+    assert assignment_matches({"actor": actor, "principal": None}, ren) is matches
+    guest = {"object_id": "g", "name": "ren_contoso.com#EXT#@fabrikam.onmicrosoft.com"}
+    # A B2B guest signs in as ren_contoso.com#EXT#@...: the same person.
+    assert assignment_matches({"actor": actor, "principal": None}, guest) is matches

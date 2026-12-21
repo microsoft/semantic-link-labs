@@ -1111,3 +1111,27 @@ def plan_preparation_fails():
 
     ctl.session.plan_from_saved = fail
     return ctl, widget, fabric
+
+
+def ren_with_a_handoff_and_a_review_request():
+    """Live round 2: Adi hands Ren the Sales work by a picked label only (no identity),
+    and an agent asks for a review. Ren's "waiting for you" must count what Requests
+    lists, and the hand off must be listed."""
+    from sempy_labs.migration._purview_to_fabric._agent import PurviewToFabricSession
+
+    adi, widget, fabric = adi_cannot_write()
+    group = widget.tasks["handoff"]["blocked"][0]
+    adi.handle(
+        {
+            "action": "ask",
+            "mode": "run",
+            "run_ws": group["workspace_id"],
+            "person": "P2F Ren (migration operator) \u00b7 ren@contoso.com",
+            "label": f"{group['count']} operations in Sales",
+        }
+    )
+    agent = PurviewToFabricSession(adi.session, agent="GitHub Copilot")
+    agent.request_review("Please review the Sales hand off.")
+    return controller(
+        store=adi.session.store, fabric=fabric, actor="ren@contoso.com", plan=True
+    )

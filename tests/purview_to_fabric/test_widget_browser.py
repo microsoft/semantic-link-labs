@@ -96,6 +96,14 @@ def test_every_entry_point_opens_the_agent_proposals(factory, proposals):
     )
 
 
+def test_waiting_for_you_counts_what_requests_lists():
+    _run(
+        "requests_count.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py")
+        + ":ren_with_a_handoff_and_a_review_request",
+    )
+
+
 def test_plan_progress_percentage_matches_its_numbers():
     _run(
         "plan_progress.js",

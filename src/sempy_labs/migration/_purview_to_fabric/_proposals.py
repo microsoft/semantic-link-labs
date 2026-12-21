@@ -22,6 +22,7 @@ from sempy_labs.migration._purview_to_fabric._delegation import (
     assignment_matches,
     assignment_of,
     principal_label,
+    upn_in,
 )
 from sempy_labs.migration._purview_to_fabric._planning import (
     DONE,
@@ -1409,6 +1410,7 @@ def ask_person(
     actor = assignee.get("actor") or (principal_label(principal) if principal else None)
     if not actor:
         raise ValueError("Say who is asked.")
+    _require_reachable(actor, principal)
     if mode == "review" and value is None:
         raise ValueError("A review needs the choice to review.")
     op_ids = [str(o) for o in op_ids or []]
@@ -1556,6 +1558,20 @@ def resolve_ask(
     return record
 
 
+def _require_reachable(actor: str, principal: Optional[Dict[str, Any]]) -> None:
+    """Refuse a request nobody can receive.
+
+    Requests are matched by tenant and object ID, or by user principal name; a
+    display name alone never matches anyone, so the work would be stranded.
+    """
+
+    if not (principal and principal.get("object_id")) and not upn_in(actor):
+        raise ValueError(
+            f"'{actor}' could not be matched to a person, so nothing was handed off. "
+            "Pick them from the list, or type their email (user principal name)."
+        )
+
+
 def _assignee(
     session: Any, assignee: Dict[str, Any]
 ) -> Tuple[str, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
@@ -1565,6 +1581,7 @@ def _assignee(
     actor = assignee.get("actor") or (principal_label(principal) if principal else None)
     if not actor:
         raise ValueError("Say who is asked.")
+    _require_reachable(actor, principal)
     identity = None
     if principal:
         identity = {

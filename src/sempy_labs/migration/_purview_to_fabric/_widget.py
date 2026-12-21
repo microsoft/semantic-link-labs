@@ -59,6 +59,7 @@ from sempy_labs.migration._purview_to_fabric._delegation import (
     principal_label,
     person_text,
     readiness_markdown as render_readiness,
+    upn_in,
     wave_summaries,
 )
 from sempy_labs.migration._purview_to_fabric._outcomes import (
@@ -5629,6 +5630,10 @@ function render({ model, el }) {
     const AGENT_NOTE = "An AI agent (Fabric Copilot in this notebook, or a coding agent using Python) can read the inventory and plan and suggest or make changes for your review. Approving and executing stay with you.";
     const INTENT_LABEL = { include: "Include", choice: "Choice", value: "Value", description: "Description", input: "Input", match: "Match", wave: "Wave", priority: "Priority", assign: "Assignment", note: "Note" };
     const pendingReviews = () => { const sg = model.get("suggestions") || {}; return (sg.open_total || 0) + (sg.review_total || 0); };
+    // What Requests > Asked of you lists: the open requests addressed to this person
+    // (matched as the notebook matches them) and the suggestions waiting for review.
+    // The rail's "waiting for you" counts exactly these.
+    const requestsWaiting = (ak) => ((ak || {}).inbox || []).length + pendingReviews();
     const who = (x) => `${esc(x.author || "someone")}${x.agent ? ` <span class="slls-pv2fab-muted">via ${esc(x.agent)}${x.model ? ` (${esc(x.model)})` : ""}</span>` : x.via === "python" ? ' <span class="slls-pv2fab-muted">via Python</span>' : ""}`;
     function commentsBlock(op) {
         const list = (op.comments || []).map((c) => `<div class="slls-pv2fab-note">${who(c)} <span class="slls-pv2fab-muted">${esc(c.created_at)}</span><div>${esc(c.text)}</div></div>`).join("");
@@ -5700,9 +5705,12 @@ function render({ model, el }) {
         const outbox = (ak.outbox || []).filter((a) => a.mode !== "run" || !(hfData().by_me || []).length);
         const empty = (text) => `<div class="pv2fab-quiet">${I.check}<span>${esc(text)}</span></div>`;
         const list = (items, inb) => items.length ? `<ul class="pv2fab-reqs">${items.map((a) => askRow(a, inb)).join("")}</ul>` : "";
-        const sgN = (model.get("suggestions") || {}).open_total || 0;
-        const sugLine = sgN ? `<div class="gl-homeask" data-testid="req-suggestions-line">${I.sync}<span><b>${esc(num(sgN))} suggested change${sgN === 1 ? "" : "s"}</b> from agents or colleagues wait for your review.</span><button class="slls-pv2fab-btn primary" data-home-go="decide" data-home-queue="suggestions" data-testid="req-suggestions">Review</button></div>` : "";
-        const inCard = card(I.users, `Asked of you${inbox.length + (sgN ? 1 : 0) ? ` \u00b7 ${num(inbox.length + (sgN ? 1 : 0))}` : ""}`, (sugLine + list(inbox, true)) || empty("Nothing is waiting for you."));
+        const sgAll = model.get("suggestions") || {};
+        const sgN = sgAll.open_total || 0, rvN = sgAll.review_total || 0;
+        const sugWhat = [sgN ? `${num(sgN)} suggested change${sgN === 1 ? "" : "s"}` : "", rvN ? `${num(rvN)} review request${rvN === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+        const sugLine = sgN + rvN ? `<div class="gl-homeask" data-testid="req-suggestions-line">${I.sync}<span><b>${esc(sugWhat)}</b> from agents or colleagues wait for your review.</span><button class="slls-pv2fab-btn primary" data-home-go="decide" data-home-queue="suggestions" data-testid="req-suggestions">Review</button></div>` : "";
+        const waiting = requestsWaiting(ak);
+        const inCard = card(I.users, `Asked of you${waiting ? ` \u00b7 ${num(waiting)}` : ""}`, (sugLine + list(inbox, true)) || empty("Nothing is waiting for you."));
         const handOut = handedOutHtml();
         const backToReq = ((hfData().for_me || []).length || (hfData().done_for_me || []).length || s.runLatched) && s.fullTool ? `<p class="pv2fab-fine"><button class="slls-pv2fab-link" data-run-back data-testid="run-back">Back to your requests</button></p>` : "";
         const outCard = handOut + card(I.users, `You asked${outbox.length ? ` \u00b7 ${num(outbox.filter((a) => a.open).length)} waiting` : ""}`, list(outbox, false) || `<p class="slls-pv2fab-hint">Use <b>Ask someone\u2026</b> on an open decision to hand it to a colleague. Their answer is recorded under their name.</p>`);
@@ -5741,7 +5749,7 @@ function render({ model, el }) {
         const people = t.people || [];
         const personNote = (p) => p.type === "Group" ? "group: membership is not checked" : p.type && p.type !== "User" ? String(p.type).toLowerCase() : !p.can_update_state ? `${p.role || "no role"}: can read, cannot approve or run` : p.role || "";
         const picked = people.find((p) => [p.value, p.upn, p.object_id].some((v) => v && String(v).toLowerCase() === String(s.org.actor || "").trim().toLowerCase()));
-        const pickHint = !String(s.org.actor || "").trim() ? "" : picked ? `<span class="slls-pv2fab-muted">${esc(personNote(picked))}</span>` : `<span class="slls-pv2fab-muted">Not in the people list: matched by name until that person connects.</span>`;
+        const pickHint = !String(s.org.actor || "").trim() ? "" : picked ? `<span class="slls-pv2fab-muted">${esc(personNote(picked))}</span>` : `<span class="slls-pv2fab-muted">Not in the people list: matched when someone signs in with exactly that name or email.</span>`;
         const org = `<div class="pv2fab-bulkset${selectedCount ? " on" : ""}"><div class="pv2fab-bulkset-h">${selectedCount ? `With ${esc(num(selectedCount))} selected` : "Select changes to assign them, put them in a wave or set their priority"}</div><div class="slls-pv2fab-toolbar">
             <span class="pv2fab-combo-w18">${personCombo({ id: "org", attr: 'data-org="actor"', label: "Assignee", placeholder: "Assignee: type a name or email", value: s.org.actor, people, note: personNote })}</span>
             <select class="slls-pv2fab-input" style="width:auto" data-org="scope" aria-label="Assigned scope">${option("", "No scope", s.org.scope || "")}${scopes.map(([id, name]) => option(id, name || id, s.org.scope || "")).join("")}</select>
@@ -6255,7 +6263,7 @@ function render({ model, el }) {
         }
         if (step === "run") { const n = st.to_approve != null ? st.to_approve : st.ready != null ? st.ready : h.to_approve; return st.approved ? ["", num(st.approved), `${num(st.approved)} approved`] : n ? ["", num(n), `${num(n)} ready to approve`] : null; }
         if (step === "requests" && runMode()) { const n = (hfData().for_me || []).length; return n ? ["attention", num(n), `${num(n)} request${n === 1 ? "" : "s"} for you`] : null; }
-            if (step === "requests") { const nt = (model.get("suggestions") || {}).notice || {}; const n = (ak.for_me || 0) + (ak.run_for_me || 0) + pendingReviews() + (nt.id && s.noticeSeen !== nt.id ? nt.requests || 0 : 0); return n ? ["attention", num(n), `${num(n)} waiting for you`] : null; }
+            if (step === "requests") { const n = requestsWaiting(ak); return n ? ["attention", num(n), `${num(n)} waiting for you`] : null; }
         if (step === "policy" && s.polDirty) return ["attention", "\u2022", "Unsaved changes"];
         return null;
     }
@@ -8635,6 +8643,10 @@ class MigrationController(
         self._scope_names: Dict[str, Optional[str]] = {}
         self._busy_depth = 0
         self._people_cache: Optional[Dict[str, Any]] = None
+        # People the person picker offered besides the migration workspace's (who can
+        # write to a destination, Microsoft Entra search results), by object ID, so a
+        # pick from them is recorded with its identity.
+        self._offered_people: Dict[str, Dict[str, Any]] = {}
         self._plan_directory_names: Dict[str, Any] = {}
         # Every operation row of the published plan; the browser gets pages of it.
         self.rows: List[Dict[str, Any]] = []
@@ -8738,7 +8750,13 @@ class MigrationController(
         wanted = text.strip().casefold()
         if not wanted:
             return None
-        people = self._people()["people"]
+        people = list(self._people()["people"])
+        listed = {str(p.get("object_id") or "").casefold() for p in people}
+        people += [
+            p
+            for key, p in getattr(self, "_offered_people", {}).items()
+            if key not in listed
+        ]
         for person in people:
             values = (
                 principal_label(person),
@@ -8755,7 +8773,42 @@ class MigrationController(
                 return person
         # A display name alone picks a person only when it is unambiguous.
         named = [p for p in people if str(p.get("name") or "").casefold() == wanted]
-        return named[0] if len(named) == 1 else None
+        if len(named) == 1:
+            return named[0]
+        return self._person_by_upn(upn_in(text))
+
+    def _person_by_upn(self, upn: Optional[str]) -> Optional[Dict[str, Any]]:
+        """The Microsoft Entra person with exactly this user principal name, when the
+        directory can be searched; None otherwise (the address is then kept as typed,
+        and the request is matched by it)."""
+
+        if not upn or self.session is None:
+            return None
+        try:
+            found = self.session.fabric.search_people(upn) or {}
+        except Exception:  # noqa: BLE001 - the typed address is kept instead
+            return None
+        wanted = upn.casefold()
+        exact = [
+            p
+            for p in found.get("people") or []
+            if p.get("object_id")
+            and wanted
+            in {
+                str(p.get("upn") or "").casefold(),
+                str(friendly_upn(p.get("upn")) or "").casefold(),
+            }
+        ]
+        if len(exact) != 1:
+            return None
+        self._offer_people(exact)
+        return exact[0]
+
+    def _offer_people(self, people: List[Dict[str, Any]]) -> None:
+        offered = self.__dict__.setdefault("_offered_people", {})
+        for person in people:
+            if person.get("object_id"):
+                offered[str(person["object_id"]).casefold()] = person
 
     def _status(self, message: str, kind: str = "info") -> None:
         self.widget.status = {"message": message, "kind": kind}
@@ -9231,7 +9284,10 @@ class MigrationController(
         its operations are assigned to them and a review request records the note."""
 
         from sempy_labs.migration._purview_to_fabric._glance_ui import ASK_PREFIX
-        from sempy_labs.migration._purview_to_fabric._proposals import ask_person
+        from sempy_labs.migration._purview_to_fabric._proposals import (
+            _require_reachable,
+            ask_person,
+        )
 
         session = self._require_session()
         row_id = str(data.get("row") or "")
@@ -9359,6 +9415,11 @@ class MigrationController(
             # The selection's count, before what is kept back is left out and open
             # prerequisites are added: the request names what is handed off.
             label = f"{len(ops):,} selected change{'' if len(ops) == 1 else 's'}"
+        try:
+            _require_reachable(text, person)
+        except ValueError as exc:
+            self._status(str(exc), "error")
+            return
         record, plan = ask_person(
             session,
             ASK_PREFIX + row_id,
@@ -9395,8 +9456,8 @@ class MigrationController(
             )
         elif person is None:
             note = (
-                f" '{text}' is not in the people list; it is matched by name until "
-                "that person connects."
+                f" '{text}' is not in the people list; the request is matched by that "
+                "address when the person connects."
             )
         self._status(
             f"Asked {who} to "
@@ -9540,11 +9601,13 @@ class MigrationController(
             rows = self.session.entra_named(rows)
         except Exception:  # noqa: BLE001 - names are display only
             pass
-        writers = [
-            person_text(dict(p, tenant_id=None))
+        can_write = [
+            p
             for p in rows
             if str(p.get("role") or "").casefold() in ("admin", "member", "contributor")
         ]
+        self._offer_people(can_write)
+        writers = [person_text(dict(p, tenant_id=None)) for p in can_write]
         cache[workspace_id] = (time.monotonic(), writers)
         return writers
 
@@ -10285,6 +10348,7 @@ class MigrationController(
             found = session.fabric.search_people(text) or {}
         except Exception as exc:
             found = {"people": [], "problem": safe_detail(str(exc), 200)}
+        self._offer_people(found.get("people") or [])
         known = {
             str(p.get("object_id") or "").casefold() for p in self._people()["people"]
         }
@@ -10310,7 +10374,10 @@ class MigrationController(
         """Hand each workspace's changes to its suggested owner (one request each)."""
 
         from sempy_labs.migration._purview_to_fabric._glance_ui import ASK_PREFIX
-        from sempy_labs.migration._purview_to_fabric._proposals import ask_person
+        from sempy_labs.migration._purview_to_fabric._proposals import (
+            _require_reachable,
+            ask_person,
+        )
 
         session = self._require_session()
         rows = self._handoff_rows(data)
@@ -10325,6 +10392,11 @@ class MigrationController(
                 skipped += g["count"]
                 continue
             person = self._resolve_assignee(g["suggested"])
+            try:
+                _require_reachable(g["suggested"], person)
+            except ValueError:
+                skipped += g["count"]
+                continue
             # Open prerequisites go with the first request whose changes need them.
             op_ids = [
                 o for o in self._with_prerequisites(g["op_ids"])[0] if o not in given
@@ -10358,13 +10430,21 @@ class MigrationController(
         )
 
     def ask_reassign(self, data: Dict[str, Any]) -> None:
-        from sempy_labs.migration._purview_to_fabric._proposals import reassign_ask
+        from sempy_labs.migration._purview_to_fabric._proposals import (
+            _require_reachable,
+            reassign_ask,
+        )
 
         text = str(data.get("person") or "").strip()
         if not text:
             self._status("Choose who to give it to.", "error")
             return
         person = self._resolve_assignee(text)
+        try:
+            _require_reachable(text, person)
+        except ValueError as exc:
+            self._status(str(exc), "error")
+            return
         _, plan = reassign_ask(
             self._require_session(),
             str(data.get("ask_id") or ""),
@@ -12305,6 +12385,7 @@ class MigrationController(
             self.widget.device_code = {}
         self.session = None
         self._people_cache = None
+        self._offered_people = {}
         self._plan_directory_names.clear()
         self._noticed = None
         self._glance_reset()
@@ -13590,8 +13671,8 @@ class MigrationController(
                 )
             elif text and person is None:
                 note = (
-                    f" '{text}' is not in the people list; it is matched by name until "
-                    "that person connects and is then bound to their identity."
+                    f" '{text}' is not in the people list; it is matched when someone signs "
+                    "in with exactly that name or email (user principal name)."
                 )
         elif field == "wave":
             plan = session.set_wave(op_ids, (data.get("wave") or "").strip() or None)
