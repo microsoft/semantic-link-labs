@@ -297,14 +297,15 @@ def test_work_with_decisions_still_open_is_handed_over_with_what_is_left():
     adi, aw, _ = happy_path.adi_leaves_decisions()
     (group,) = aw.tasks["handoff"]["blocked"]
     assert group["workspace"] == "Sales" and group["count"] == 9
-    assert (group["ready"], group["decide"], group["waits"]) == (0, 5, 4)
-    assert group["open"] == {"connection": 5, "guided": 1}
+    # The mirror's start has its own step done by hand (the source server's access).
+    assert (group["ready"], group["decide"], group["waits"]) == (0, 6, 3)
+    assert group["open"] == {"connection": 5, "guided": 2}
     needs = {
         o["kind"]: o["run_blocked"]["need"]
         for o in adi.session.plan()["operations"]
         if o.get("run_blocked")
     }
-    assert needs["create_shortcut"] == "decide" and needs["start_mirror"] == "waits"
+    assert needs["create_shortcut"] == "decide" and needs["start_mirror"] == "decide"
 
 
 def test_a_reopened_migration_shows_the_handoff_on_run():
@@ -314,7 +315,7 @@ def test_a_reopened_migration_shows_the_handoff_on_run():
     )
     again.handle({"action": "plan"})
     (group,) = w2.tasks["handoff"]["blocked"]
-    assert group["count"] == 9 and group["decide"] == 5
+    assert group["count"] == 9 and group["decide"] == 6
 
 
 def test_ren_decides_what_is_left_and_runs_it_and_adi_sees_the_progress():
@@ -324,7 +325,7 @@ def test_ren_decides_what_is_left_and_runs_it_and_adi_sees_the_progress():
         store=adi.session.store, fabric=fabric, actor=REN
     )
     (asked,) = rw.tasks["handoff"]["for_me"]
-    assert (asked["total"], asked["ready"], asked["decide"]) == (9, 0, 5)
+    assert (asked["total"], asked["ready"], asked["decide"]) == (9, 0, 6)
     assert asked["open"] == ["connection", "guided"]
     # The decisions lead Ren's Worklist (they are assigned to him).
     worklist = rw.decide["worklist"]

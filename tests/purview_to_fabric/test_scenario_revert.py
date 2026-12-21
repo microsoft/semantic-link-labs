@@ -91,6 +91,7 @@ def _prepare_sql(session):
     session.decide(SQL, "connection", fakes.CONN_SQL)
     for key in sc.SQL_PREREQS:
         session.decide(SQL, f"prereq:{key}", True)
+    session.decide(START, "prereq:source_access", True)
 
 
 def _prepare_lake(session):

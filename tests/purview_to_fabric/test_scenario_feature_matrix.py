@@ -849,9 +849,11 @@ def _decide(session, op_id, **aspects):
 
 
 def _complete_checklist(session, op_id):
-    op = _ops(session)[op_id]
-    for item in op["checklist"]:
-        session.decide(op_id, f"prereq:{item['key']}", True)
+    ops = _ops(session)
+    start = op_id.replace("mirror|", "mirror_start|", 1)
+    for one in (op_id, start):
+        for item in (ops.get(one) or {}).get("checklist") or []:
+            session.decide(one, f"prereq:{item['key']}", True)
 
 
 def _undo_everything(session, task_ids):

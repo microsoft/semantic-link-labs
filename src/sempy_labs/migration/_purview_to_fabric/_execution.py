@@ -71,6 +71,14 @@ class PersistenceError(Exception):
         self.last_operation = last_operation
 
 
+# A mirror created through the API is "Initializing" for a while; Fabric refuses to
+# start it until then (OperationNotAllowedInCurrentStatus).
+MIRROR_START_WAIT_SECONDS = 120.0
+MIRROR_START_POLL_SECONDS = 5.0
+_MIRROR_NOT_STARTABLE_YET = ("Initializing",)
+_MIRROR_ALREADY_STARTED = ("Starting", "Running", "Paused")
+
+
 class ExecutionControl:
     """Pause/cancel flags checked between operations (FR-18)."""
 
@@ -111,8 +119,10 @@ class Executor:
         plan_revision: Optional[int] = None,
         approval_ids: Optional[Dict[str, str]] = None,
         approved_organizations: Optional[Dict[str, Optional[str]]] = None,
+        progress: Optional[Callable[[str], None]] = None,
     ):
         self.state = state
+        self.progress = progress
         self.store = store
         self.fabric = fabric
         self.session_id = session_id
@@ -474,7 +484,17 @@ class Executor:
                     "The mirrored database is still being provisioned; its identity is not "
                     "verified yet. Run Execute again later."
                 )
-            self.fabric.start_mirroring(dest["workspace_id"], dest["item"])
+            status = self._mirror_startable(dest["workspace_id"], dest["item"])
+            if status in _MIRROR_ALREADY_STARTED:
+                return {"id": dest["item"], "noop": True}
+            try:
+                self.fabric.start_mirroring(dest["workspace_id"], dest["item"])
+            except FabricOperationError as exc:
+                if "OperationNotAllowedInCurrentStatus" not in str(
+                    getattr(exc, "detail", "") or exc
+                ):
+                    raise
+                raise _Conflict(_STILL_INITIALIZING) from exc
             return {"id": dest["item"]}
         # create_shortcut
         target = dest["target"]
@@ -514,6 +534,26 @@ class Executor:
                 + "; it is kept, not overwritten."
             )
         return {"id": shortcut_id}
+
+    def _mirror_startable(self, workspace_id: str, item_id: str) -> Optional[str]:
+        """Wait (bounded) while the new mirror is still initializing; its status."""
+
+        deadline = self.clock() + MIRROR_START_WAIT_SECONDS
+        while True:
+            status = (
+                self.fabric.get_mirroring_status(workspace_id, item_id) or {}
+            ).get("status")
+            left = deadline - self.clock()
+            if status not in _MIRROR_NOT_STARTABLE_YET:
+                return status
+            if left <= 0:
+                raise _Conflict(_STILL_INITIALIZING)
+            if self.progress is not None:
+                self.progress(
+                    "waiting for the new mirrored database to finish initializing "
+                    f"(up to {left:.0f} s more)"
+                )
+            self.sleep(min(MIRROR_START_POLL_SECONDS, left))
 
     def _dispatch_undo(
         self, op: Dict[str, Any], dest: Dict[str, Any]
@@ -1324,6 +1364,12 @@ def _applied_detail(result: Any, op: Optional[Dict[str, Any]] = None) -> str:
                 "and keep it after undo."
             )
     return "Applied."
+
+
+_STILL_INITIALIZING = (
+    "The mirrored database is still initializing in Fabric, so replication was not "
+    "started yet. Run Execute again in a few minutes."
+)
 
 
 class _Conflict(Exception):

@@ -28,6 +28,7 @@ from sempy_labs.migration._purview_to_fabric._fabric import (
 from sempy_labs.migration._purview_to_fabric._planning import (
     BLOCKED,
     DONE,
+    DEFERRED,
     NEEDS_DECISION,
     PHASE_ASSOCIATIONS,
     PHASE_DEFINITIONS,
@@ -66,11 +67,13 @@ MIRROR_FAMILIES: Dict[str, Dict[str, Any]] = {
         "type": "AzureSqlDatabase",
         "layout": "db_schema_table",
         "prereqs": _COMMON_SQL,
+        "source_identity": True,
     },
     "Azure SQL Managed Instance": {
         "type": "AzureSqlMI",
         "layout": "db_schema_table",
         "prereqs": _COMMON_SQL,
+        "source_identity": True,
     },
     "SQL Server": {
         "type": "MSSQL",
@@ -244,6 +247,13 @@ def logical_segments(segments: List[str]) -> List[str]:
     ):
         return segments[1::2]
     return segments
+
+
+def source_server(host: Optional[str]) -> str:
+    """An Azure SQL server's (or managed instance's) name: its system-assigned managed
+    identity has the same name (``contoso.database.windows.net`` -> ``contoso``)."""
+
+    return str(host or "").split(".")[0]
 
 
 def mirror_location(
@@ -1498,6 +1508,162 @@ class LandingPlanner:
         if self.p._applied_id(op["op_id"]):
             # Replication was started once; a table-scope change does not start it again.
             op["status"] = DONE
+        elif MIRROR_FAMILIES[unit["source"]].get("source_identity"):
+            self._plan_source_access(mirror_op, op, unit)
+
+    def _plan_source_access(self, mirror_op, start_op, unit) -> None:
+        """The source server's managed identity needs Read and Write on the mirrored
+        database to write replicated data to OneLake. The Fabric portal grants it when
+        it creates a mirror; a mirror created through the REST API does not, and its
+        replication then stays at 0 rows (SQL error 22736 on the source). Fabric has no
+        API for item permissions, so it is granted as Contributor on the workspace when
+        this person may grant it, and is otherwise a step done by hand before the start.
+        """
+
+        from sempy_labs.migration._purview_to_fabric._access import (
+            workspace_grant_permission,
+        )
+
+        server = source_server(unit["host"])
+        workspace_id = (mirror_op.get("destination") or {}).get("workspace_id")
+        found, error = self.p._read(
+            f"managed_identity|{server}",
+            lambda: self.p.fabric.find_managed_identity(server),
+        )
+        found = found if error is None and isinstance(found, dict) else {}
+        object_id = found.get("object_id")
+        why = found.get("problem") or (
+            "its managed identity could not be looked up" if error else None
+        )
+        if object_id and isinstance(workspace_id, str):
+            rows, error = self.p._read(
+                "access_roles|" + workspace_id,
+                lambda: self.p.fabric.list_workspace_principals(workspace_id),
+            )
+            role = next(
+                (
+                    r.get("role")
+                    for r in rows or []
+                    if str(r.get("object_id")).casefold() == object_id.casefold()
+                ),
+                None,
+            )
+            if role in ("Admin", "Member", "Contributor"):
+                return  # It can already write there.
+            permission, perm_error = self.p._read(
+                "access_admin|" + workspace_id,
+                lambda: workspace_grant_permission(self.p.fabric, workspace_id),
+            )
+            if error is not None:
+                why = "the workspace's roles cannot be read"
+            elif role is not None:
+                why = f"'{server}' already has the {role} role in the workspace"
+            elif perm_error is not None or permission != "authorized":
+                why = "granting workspace access needs the Workspace Admin role"
+        elif object_id and not workspace_id:
+            why = "the target workspace is not chosen yet"
+        if object_id and not why:
+            self._plan_source_grant(mirror_op, start_op, unit, server, object_id)
+            return
+        self._source_access_step(start_op, server, why)
+
+    def _source_access_step(self, start_op, server, why) -> None:
+        """Done by hand: recorded on the start, which waits for it (a manual task)."""
+
+        open_items = self._checklist(
+            start_op,
+            [
+                (
+                    "source_access",
+                    f"'{server}' (the source server's managed identity) has Read and "
+                    "Write on the mirrored database: in Fabric, open the mirrored "
+                    f"database, select Manage permissions, add '{server}' and allow Read "
+                    "and Write (or give it the Contributor role on the workspace). A "
+                    "mirror created through the API does not get this automatically.",
+                )
+            ],
+        )
+        if why:
+            start_op["warnings"].append(f"Not granted by this tool: {why}.")
+        if open_items:
+            _block(
+                start_op,
+                NEEDS_DECISION,
+                "Guided setup pending: "
+                + "; ".join(open_items)
+                + " Record it once done; without it replication stays at 0 rows.",
+            )
+
+    def _plan_source_grant(self, mirror_op, start_op, unit, server, object_id):
+        """Contributor on the workspace for the source server's managed identity: a
+        visible, undoable access grant the start waits for (never Automatic)."""
+
+        op_id = f"mirror_access|{unit['key']}"
+        workspace_id = mirror_op["destination"]["workspace_id"]
+        principal = {"id": object_id, "type": "ServicePrincipal"}
+        after = {
+            "principals": [dict(principal, name=server)],
+            "role": "Contributor",
+        }
+        op = _op(
+            op_id,
+            "assign_workspace_role",
+            PHASE_DATA,
+            f"Let '{server}' write the mirror of '{unit['database'] or unit['host']}'",
+            source_keys=list(mirror_op["source_keys"]),
+            source_label=mirror_op["source_label"],
+            destination={
+                "workspace_id": workspace_id,
+                "role": "Contributor",
+                "principals": [principal],
+            },
+            destination_label=mirror_op["destination_label"],
+            after=after,
+            depends_on=list(mirror_op.get("depends_on") or []),
+            fabric_role="Contributor",
+            requires="Workspace Admin",
+            choice_aspect="grant",
+        )
+        op["principal_labels"] = {object_id: f"{server} (managed identity)"}
+        # A source the policy keeps in Purview needs no access for its mirror.
+        op["landing_source"] = unit["source"]
+        op["choices"] = [
+            {"value": "grant", "label": f"Contributor: {server} (managed identity)"},
+            {"value": "defer", "label": "Skip · I grant it myself"},
+        ]
+        op["warnings"].append(
+            "Mirroring needs the source server's managed identity to have Read and Write "
+            "on the mirrored database; the Fabric portal grants it, the API does not. "
+            "Fabric has no API for item permissions, so this grants Contributor on the "
+            "workspace. Undo removes only this assignment."
+        )
+        choice = self.p.decisions.get(op_id, "grant")
+        op["choice"] = choice
+        op["inputs"] = [
+            {
+                "aspect": "grant",
+                "kind": "choice",
+                "label": "Access decision",
+                "value": choice,
+            }
+        ]
+        self.p._apply_edits(op)
+        self.p.ops.append(op)
+        if self.p._applied_after(op_id) == op["after"]:
+            op["status"] = DONE
+        elif choice == "defer":
+            _block(op, DEFERRED, "Skipped by decision; no access is granted.")
+            self._source_access_step(start_op, server, None)
+            return
+        elif choice != "grant":
+            _block(
+                op,
+                NEEDS_DECISION,
+                f"Choose whether to give '{server}' Contributor on the workspace; without "
+                "Read and Write on the mirror, replication stays at 0 rows. Access is "
+                "never Automatic.",
+            )
+        start_op["depends_on"] = sorted(set(start_op["depends_on"]) | {op_id})
 
     def _existing_mirrors(self, unit, workspace_id) -> List[Dict[str, Any]]:
         """Mirrored databases that already represent this physical source (AC-07.2)."""
@@ -1881,8 +2047,42 @@ def _unknown(what: str, exc: Exception) -> Dict[str, Any]:
     }
 
 
-def mirror_readiness(fabric, workspace_id: str, item_id: str) -> Dict[str, Any]:
-    """Readiness of a mirror, reported separately from its creation (AC-24.1, AC-24.3)."""
+def source_identity_server(mirror_key: str) -> Optional[str]:
+    """The source server whose managed identity must write a mirror's data, for the
+    sources that need it (``mirror|azuresqldatabase|<host>|<db>``), else None."""
+
+    parts = str(mirror_key or "").split("|")
+    if len(parts) < 3:
+        return None
+    needs = {
+        f["type"].lower() for f in MIRROR_FAMILIES.values() if f.get("source_identity")
+    }
+    return source_server(parts[2]) if parts[1] in needs else None
+
+
+def source_identity_hint(server: str) -> str:
+    return (
+        f"The usual cause: '{server}' (the source server's managed identity) has no Read "
+        "and Write on the mirrored database, so the source cannot write to OneLake (SQL "
+        "error 22736, 'Error occurred while interacting with landing zone', on the "
+        "source). A mirror created through the API does not get it automatically: in "
+        f"Fabric, open the mirrored database, select Manage permissions and give '{server}' "
+        "Read and Write, or give it the Contributor role on the workspace."
+    )
+
+
+def mirror_readiness(
+    fabric,
+    workspace_id: str,
+    item_id: str,
+    started: bool = False,
+    source_identity: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Readiness of a mirror, reported separately from its creation (AC-24.1, AC-24.3).
+
+    ``started``: replication was started by this migration. ``source_identity``: the
+    source server whose managed identity writes the replicated data; when replication
+    was started but has not moved, missing access for it is named as the usual cause."""
 
     try:
         item = fabric.get_item(workspace_id, item_id)
@@ -1922,20 +2122,33 @@ def mirror_readiness(fabric, workspace_id: str, item_id: str) -> Dict[str, Any]:
         state = "ready"
     else:
         state = "initializing"
-    return {
+    detail = {
+        "ready": "Replicating.",
+        "initializing": "Created and starting; tables are not replicated yet.",
+        "not_started": "Created; replication has not started.",
+        "stopped": "Replication is stopped.",
+        "failed": "Replication failed; the created mirror remains.",
+    }[state]
+    found = {
         "state": state,
         "status": current,
         "error": status.get("error"),
         "tables": tables,
         "failed_tables": failed,
-        "detail": {
-            "ready": "Replicating.",
-            "initializing": "Created and starting; tables are not replicated yet.",
-            "not_started": "Created; replication has not started.",
-            "stopped": "Replication is stopped.",
-            "failed": "Replication failed; the created mirror remains.",
-        }[state],
+        "detail": detail,
     }
+    if started and state in ("not_started", "initializing", "failed"):
+        if state == "not_started":
+            found["detail"] = "Started, but no rows have replicated yet."
+        reason = status.get("error")
+        if isinstance(reason, dict):
+            reason = reason.get("message") or reason.get("errorCode")
+        if reason:
+            found["detail"] += f" Fabric reports: {reason}."
+        if source_identity:
+            found["likely_cause"] = "source_identity"
+            found["detail"] += " " + source_identity_hint(source_identity)
+    return found
 
 
 def shortcut_readiness(fabric, destination: Dict[str, Any]) -> Dict[str, Any]:

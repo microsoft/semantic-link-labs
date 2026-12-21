@@ -45,6 +45,9 @@ def _prepare_mirror(session):
     session.decide(SQL, "connection", fakes.CONN_SQL)
     for key in ("identity", "grants", "network", "target_protection"):
         session.decide(SQL, f"prereq:{key}", True)
+    session.decide(
+        SQL.replace("mirror|", "mirror_start|", 1), "prereq:source_access", True
+    )
 
 
 def _run(session, op_ids):

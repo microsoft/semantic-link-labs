@@ -846,6 +846,13 @@ class FabricAdapter:
             "problem": "Microsoft Entra people search is not available here",
         }
 
+    def find_managed_identity(self, name: str) -> Dict[str, Any]:
+        """The managed identity (an Entra service principal) named ``name``, such as
+        an Azure SQL server's system-assigned identity: ``{"object_id", "name"}``, or
+        ``{"problem": why}`` when it cannot be found exactly once."""
+
+        return {"problem": "Microsoft Graph is not available to find it"}
+
     def add_workspace_role(
         self, workspace_id: str, role: str, principal: Dict[str, Any]
     ) -> Dict[str, Any]:
@@ -1915,6 +1922,44 @@ class SemanticLinkFabricAdapter(FabricAdapter):
                 .replace("Group.Read.All", "User.ReadBasic.All"),
             }
         return {"people": found[:limit], "problem": None}
+
+    def find_managed_identity(self, name):
+        from urllib.parse import quote
+
+        name = str(name or "").strip().replace("'", "''")
+        if not name:
+            return {"problem": "No source server name is known"}
+        send, via = self._graph_route()
+        if send is None:
+            return {"problem": via}
+        try:
+            found = self._call(
+                lambda: send(
+                    "get",
+                    "servicePrincipals?$filter="
+                    + quote(
+                        f"servicePrincipalType eq 'ManagedIdentity' and displayName eq '{name}'",
+                        safe="'=",
+                    )
+                    + "&$select=id,displayName&$count=true",
+                )
+            )
+        except FabricOperationError as exc:
+            return {
+                "problem": graph_problem(exc, via)
+                .replace("group lookup", "managed identity lookup")
+                .replace("Group.Read.All", "Application.Read.All")
+            }
+        rows = [r for r in (found or {}).get("value") or [] if r.get("id")]
+        if len(rows) != 1:
+            return {
+                "problem": (
+                    f"No managed identity named '{name}' was found in Microsoft Entra"
+                    if not rows
+                    else f"{len(rows)} managed identities are named '{name}'"
+                )
+            }
+        return {"object_id": rows[0]["id"], "name": rows[0].get("displayName") or name}
 
     def resolve_access_principals(self, identities):
         from urllib.parse import quote

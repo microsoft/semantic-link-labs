@@ -81,6 +81,7 @@ def test_adi_to_ren_journey_offline():
     ren.decide(SQL, "connection", fakes.CONN_SQL)
     for key in ("identity", "grants", "network", "target_protection"):
         ren.decide(SQL, f"prereq:{key}", True)
+    ren.decide(START, "prereq:source_access", True)
     ren.approve([SQL, START])
     ren.execute(max_ops=1)  # interrupted after the first write
     assert len(_writes(fabric, "create_mirror")) == 1

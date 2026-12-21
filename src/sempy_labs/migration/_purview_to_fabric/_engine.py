@@ -58,6 +58,7 @@ from sempy_labs.migration._purview_to_fabric._landing import (
     SHORTCUTS_UNREADABLE,
     mirror_readiness,
     shortcut_readiness,
+    source_identity_server,
 )
 from sempy_labs.migration._purview_to_fabric._matching import (
     MATCHED,
@@ -1520,8 +1521,13 @@ class MigrationSession:
                 continue
             destination = target["destination"]
             if base.startswith("mirror|"):
+                start = state.get("tasks", "mirror_start|" + base.split("|", 1)[1])
                 readiness = mirror_readiness(
-                    self.fabric, destination["workspace_id"], destination["item_id"]
+                    self.fabric,
+                    destination["workspace_id"],
+                    destination["item_id"],
+                    started=(start or {}).get("status") == contract.APPLIED,
+                    source_identity=source_identity_server(base),
                 )
             elif base.startswith("shortcut|"):
                 readiness = shortcut_readiness(self.fabric, destination)
@@ -4700,7 +4706,11 @@ class MigrationSession:
             operations = [op for op in operations if op.get("wave") == wave]
         try:
             return self._run_operations(
-                operations, max_ops, "execution", plan_revision=plan.get("revision")
+                operations,
+                max_ops,
+                "execution",
+                plan_revision=plan.get("revision"),
+                progress=progress,
             )
         finally:
             self.read_cache.invalidate(
@@ -4755,6 +4765,7 @@ class MigrationSession:
         max_ops: Optional[int],
         event: str,
         plan_revision: Optional[int] = None,
+        progress: Optional[Callable[[str], None]] = None,
     ) -> Dict[str, Any]:
         state = self._require_connected()
         conflicts = [
@@ -4780,6 +4791,7 @@ class MigrationSession:
                 for k, v in approvals.items()
                 if "organization" in v
             },
+            progress=progress,
         )
         try:
             summary = executor.run(

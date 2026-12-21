@@ -31,7 +31,7 @@ const live = require("./live.js");
     out(/just now/.test(shown) && !/23 min ago/.test(shown), "a skewed browser clock still says just now: " + (shown.match(/(just now|\d+ min ago)/) || [""])[0]);
   }  out(/shortcut/i.test(text('[data-testid="req-kinds"]')), "a summary by kind: " + text('[data-testid="req-kinds"]'));
   out(!!$('[data-testid="req-perm"]'), "their own permission check: " + text('[data-testid="req-perm"]').trim());
-  out(/1 still needs a decision/.test(text('[data-testid="req-step-decide"]')) && !!$('[data-testid="req-decide"]'), "a Decide first step: " + text('[data-testid="req-step-decide"]').trim().slice(0, 80));
+  out(/2 still need a decision/.test(text('[data-testid="req-step-decide"]')) && !!$('[data-testid="req-decide"]'), "a Decide first step: " + text('[data-testid="req-step-decide"]').trim().slice(0, 80));
   out($$('[data-testid="req-change"]').length === 9, "a read-only list of the 9 changes");
   {
     const original = JSON.parse(JSON.stringify(t.traits.tasks));

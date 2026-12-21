@@ -274,6 +274,10 @@ class FakeFabric(FabricAdapter):
         self.mirrors = {}
         self.mirror_provisioning_reads = 0
         self.mirror_stopping_reads = 0
+        # Status reads a new mirror stays "Initializing" (None: always).
+        self.mirror_initializing_reads = 0
+        # Managed identities in Entra, by name ({name: object_id}).
+        self.managed_identities = {}
         self.mirror_table_failures = set()
         self.shortcuts = {}
         # Data at shortcut targets; undo must never touch it (NFR-06).
@@ -902,6 +906,9 @@ class FakeFabric(FabricAdapter):
         self._maybe_fail("create_mirror")
         item_id = self.add_mirror(workspace_id, name, definition, status="Initialized")
         self.mirrors[item_id]["pending_reads"] = self.mirror_provisioning_reads
+        if self.mirror_initializing_reads != 0:
+            self.mirrors[item_id]["status"] = "Initializing"
+            self.mirrors[item_id]["initializing_reads"] = self.mirror_initializing_reads
         self._maybe_fail("create_mirror_after")
         return {"id": item_id}
 
@@ -912,6 +919,11 @@ class FakeFabric(FabricAdapter):
     def start_mirroring(self, workspace_id, item_id):
         self.writes.append(("start_mirroring", item_id))
         self._maybe_fail("start_mirroring")
+        if self.mirrors[item_id]["status"] == "Initializing":
+            raise FabricOperationError(
+                "failed",
+                "OperationNotAllowedInCurrentStatus: the mirrored database is Initializing",
+            )
         self.mirrors[item_id]["status"] = "Running"
 
     def stop_mirroring(self, workspace_id, item_id):
@@ -921,8 +933,20 @@ class FakeFabric(FabricAdapter):
         mirror["stopping_reads"] = self.mirror_stopping_reads
         mirror["status"] = "Stopping" if self.mirror_stopping_reads else "Stopped"
 
+    def find_managed_identity(self, name):
+        if name in self.managed_identities:
+            return {"object_id": self.managed_identities[name], "name": name}
+        return {"problem": f"No managed identity named '{name}' was found"}
+
     def get_mirroring_status(self, workspace_id, item_id):
         mirror = self.mirrors[item_id]
+        if mirror["status"] == "Initializing":
+            left = mirror.get("initializing_reads")
+            if left is not None:
+                if left <= 0:
+                    mirror["status"] = "Initialized"
+                else:
+                    mirror["initializing_reads"] = left - 1
         if mirror["status"] == "Stopping":
             if mirror.get("stopping_reads", 0) <= 0:
                 mirror["status"] = "Stopped"

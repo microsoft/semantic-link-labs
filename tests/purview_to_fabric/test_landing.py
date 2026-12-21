@@ -38,6 +38,9 @@ def _prepare_sql(session, prereqs=SQL_PREREQS):
     session.decide(SQL, "connection", fakes.CONN_SQL)
     for key in prereqs:
         session.decide(SQL, f"prereq:{key}", True)
+    # The source server's identity is given access to the mirror by hand (it cannot be
+    # looked up in this fake tenant).
+    session.decide(START, "prereq:source_access", True)
 
 
 def _prepare_shortcut(session, op_id):
@@ -666,3 +669,129 @@ def test_reused_landings_are_never_deleted():
     session.approve_undo()
     session.execute_undo()
     assert existing in fabric.mirrors
+
+
+# Live round 2: a mirror created through the API stays "Initializing" for a while,
+# and its source server's managed identity gets no access to it ----------------------
+def test_the_start_waits_while_the_new_mirror_is_initializing(monkeypatch):
+    from sempy_labs.migration._purview_to_fabric import _execution
+
+    monkeypatch.setattr(_execution, "MIRROR_START_POLL_SECONDS", 0)
+    fabric = fakes.FakeFabric()
+    fabric.mirror_initializing_reads = 3
+    session, _, _ = _session(fabric)
+    _prepare_sql(session)
+    session.approve([SQL, START])
+    said = []
+    session.execute(progress=said.append)
+    session.execute(progress=said.append)
+    assert session.state.get("tasks", START)["status"] == contract.APPLIED
+    assert len(_writes(fabric, "start_mirroring")) == 1
+    assert any("finish initializing" in s for s in said)
+
+
+def test_a_mirror_still_initializing_after_the_wait_is_started_on_the_next_run(
+    monkeypatch,
+):
+    from sempy_labs.migration._purview_to_fabric import _execution
+
+    monkeypatch.setattr(_execution, "MIRROR_START_WAIT_SECONDS", 0)
+    fabric = fakes.FakeFabric()
+    fabric.mirror_initializing_reads = None  # until the test says otherwise
+    session, _, _ = _session(fabric)
+    _prepare_sql(session)
+    session.approve([SQL, START])
+    session.execute()
+    session.execute()
+    task = session.state.get("tasks", START)
+    assert task["status"] != contract.APPLIED and not _writes(fabric, "start_mirroring")
+    assert "still initializing" in task["outcomes"][-1]["detail"]
+    for mirror in fabric.mirrors.values():
+        mirror["status"] = "Initialized"
+    session.execute()
+    assert session.state.get("tasks", START)["status"] == contract.APPLIED
+
+
+class _GrantingFabric(fakes.FakeFabric):
+    def add_workspace_role(self, workspace_id, role, principal):
+        row = dict(
+            object_id=principal["id"],
+            type=principal["type"],
+            role=role,
+            assignment_id="assignment-" + principal["id"],
+            name=principal["id"],
+        )
+        self.principals.setdefault(workspace_id, []).append(row)
+        self.writes.append(("add_workspace_role", workspace_id, principal["id"], role))
+        return {"id": row["assignment_id"]}
+
+    def remove_workspace_role(self, workspace_id, assignment_id):
+        self.principals[workspace_id] = [
+            p
+            for p in self.principals.get(workspace_id, [])
+            if p.get("assignment_id") != assignment_id
+        ]
+        self.writes.append(("remove_workspace_role", workspace_id, assignment_id))
+
+
+ACCESS = "mirror_access|azuresqldatabase|contoso.database.windows.net|sales"
+
+
+def test_a_workspace_admin_grants_the_source_server_access_before_the_start():
+    fabric = _GrantingFabric()
+    fabric.managed_identities["contoso"] = "oid-contoso-sami"
+    session, _, _ = _session(fabric)
+    session.decide(SQL, "connection", fakes.CONN_SQL)
+    for key in SQL_PREREQS:
+        session.decide(SQL, f"prereq:{key}", True)
+    grant, start = _op(session, ACCESS), _op(session, START)
+    assert grant["kind"] == "assign_workspace_role"
+    assert grant["destination"]["principals"] == [
+        {"id": "oid-contoso-sami", "type": "ServicePrincipal"}
+    ]
+    assert grant["destination"]["role"] == "Contributor"
+    assert grant["status"] == "needs_decision"  # access is never Automatic
+    assert ACCESS in start["depends_on"] and not start["checklist"]
+
+    session.decide(ACCESS, "grant", "grant")
+    session.approve([SQL, ACCESS, START])
+    for _ in range(3):
+        session.execute()
+    assert _writes(fabric, "add_workspace_role") == [
+        ("add_workspace_role", fakes.WORKSPACE_ID, "oid-contoso-sami", "Contributor")
+    ]
+    assert session.state.get("tasks", START)["status"] == contract.APPLIED
+
+    plan = session.plan_undo([ACCESS])
+    undo = [o for o in plan["operations"] if o["kind"] == "remove_workspace_role"]
+    assert len(undo) == 1
+
+
+def test_without_workspace_admin_the_access_is_a_step_done_by_hand():
+    fabric = fakes.FakeFabric()
+    fabric.managed_identities["contoso"] = "oid-contoso-sami"
+    fabric.principals[fakes.WORKSPACE_ID][0]["role"] = "Contributor"
+    session, _, _ = _session(fabric)
+    session.decide(SQL, "connection", fakes.CONN_SQL)
+    for key in SQL_PREREQS:
+        session.decide(SQL, f"prereq:{key}", True)
+    assert ACCESS not in {o["op_id"] for o in session.plan()["operations"]}
+    start = _op(session, START)
+    (step,) = start["checklist"]
+    assert step["key"] == "source_access" and not step["done"]
+    assert "Manage permissions" in step["label"] and "'contoso'" in step["label"]
+    assert start["status"] == "needs_decision"
+    assert any("Workspace Admin" in w for w in start["warnings"])
+    session.decide(START, "prereq:source_access", True)
+    assert _op(session, START)["status"] == "ready"
+
+
+def test_a_started_mirror_that_does_not_replicate_names_the_source_server_access():
+    fabric = fakes.FakeFabric()
+    session, fabric, _ = _mirrored(fabric)
+    for mirror in fabric.mirrors.values():
+        mirror["status"] = "Initialized"  # started, but nothing moved
+    readiness = {r["task_id"]: r for r in session.landing_readiness()}[SQL]
+    assert readiness["likely_cause"] == "source_identity"
+    assert readiness["detail"].startswith("Started, but no rows have replicated yet.")
+    assert "'contoso'" in readiness["detail"] and "22736" in readiness["detail"]
