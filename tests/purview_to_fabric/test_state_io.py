@@ -683,3 +683,55 @@ def test_each_delta_table_is_opened_once_per_store(tmp_path, monkeypatch):
         (d.get("destination") or {}).get("value", {}).get("actor") == "a@x.com"
         for d in decisions
     )
+
+
+@pytest.mark.parametrize(
+    "owner,mode",
+    [(7, 0o40700), (8, 0o40755), (8, 0o120777)],
+    ids=["another_owner", "group_readable", "symlink"],
+)
+def test_disk_cache_is_off_unless_its_folder_is_private(
+    monkeypatch, tmp_path, owner, mode
+):
+    from sempy_labs.migration._purview_to_fabric import _state
+
+    folder = str(tmp_path / "kept")
+    real = os.lstat
+    monkeypatch.setattr(_state, "_disk_cache_folder", lambda: folder)
+    monkeypatch.setattr(os, "getuid", lambda: 8, raising=False)
+    monkeypatch.setattr(
+        os,
+        "lstat",
+        lambda p, *a, **k: (
+            SimpleNamespace(st_uid=owner, st_mode=mode)
+            if os.path.normcase(str(p)) == os.path.normcase(folder)
+            else real(p, *a, **k)
+        ),
+    )
+    cache = _state._DiskCache("table", "migration")
+    cache.put_value_now("rows", [{"record_id": "r1"}])
+    assert not [n for n in os.listdir(folder) if n.endswith(".pickle")]
+    assert cache.get("rows", explain=True) == (None, "untrusted_folder")
+
+
+def test_disk_cache_uses_a_private_folder_per_user(monkeypatch, tmp_path):
+    from sempy_labs.migration._purview_to_fabric import _state
+
+    monkeypatch.setattr(os, "getuid", lambda: 4242, raising=False)
+    assert _state._disk_cache_folder().endswith("sll-purview-to-fabric-4242")
+
+    folder = str(tmp_path / "kept")
+    real = os.lstat
+    monkeypatch.setattr(_state, "_disk_cache_folder", lambda: folder)
+    monkeypatch.setattr(
+        os,
+        "lstat",
+        lambda p, *a, **k: (
+            SimpleNamespace(st_uid=4242, st_mode=0o40700)
+            if os.path.normcase(str(p)) == os.path.normcase(folder)
+            else real(p, *a, **k)
+        ),
+    )
+    cache = _state._DiskCache("table", "migration")
+    cache.put_value_now("rows", [{"record_id": "r1"}])
+    assert cache.get("rows") == [{"record_id": "r1"}]

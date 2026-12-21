@@ -1094,7 +1094,50 @@ _DISK_CACHE_BUDGET = 1_500_000_000
 def _disk_cache_folder() -> str:
     import tempfile
 
-    return os.path.join(tempfile.gettempdir(), "sll-purview-to-fabric")
+    getuid = getattr(os, "getuid", None)
+    if getuid is not None:
+        owner = str(getuid())
+    else:
+        import getpass
+        import hashlib
+
+        try:
+            name = getpass.getuser()
+        except Exception:
+            name = os.environ.get("USERNAME") or "user"
+        owner = hashlib.sha256(name.encode()).hexdigest()[:16]
+    return os.path.join(tempfile.gettempdir(), f"sll-purview-to-fabric-{owner}")
+
+
+def _private_folder(folder: str, create: bool) -> bool:
+    """True when ``folder`` is a real directory only this user can use.
+
+    Cached files are unpickled, so the cache is off unless the folder is not a
+    symlink and, where POSIX ownership exists, is owned by this user with mode 0700.
+    """
+
+    import stat
+
+    if create:
+        try:
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+        except OSError:
+            return False
+    try:
+        info = os.lstat(folder)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        return False
+    if getattr(info, "st_file_attributes", 0) & getattr(
+        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+    ):
+        return False  # a Windows junction
+    getuid = getattr(os, "getuid", None)
+    if getuid is not None:
+        if info.st_uid != getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            return False
+    return True
 
 
 def clear_disk_cache() -> None:
@@ -1109,9 +1152,9 @@ class _DiskCache:
     """Decoded records kept on the notebook's local disk, so the next kernel of the
     same session (a ``%pip install`` restarts it) neither reads nor decodes them again:
     an inventory table per Delta version, and the rows of each plan revision (never
-    changed once written). Files are private to the user (0600 in a 0700 folder of the
-    temp directory) and gone with the session; any problem reading one reads the
-    lakehouse instead."""
+    changed once written). Files are private to the user (0600 in a per-user 0700
+    folder of the temp directory, checked before each use; otherwise nothing is kept)
+    and gone with the session; any problem reading one reads the lakehouse instead."""
 
     def __init__(self, *scope: str) -> None:
         import hashlib
@@ -1133,6 +1176,8 @@ class _DiskCache:
 
         if tag is None:
             return answer(None, "no_version")
+        if os.path.lexists(self.folder) and not _private_folder(self.folder, False):
+            return answer(None, "untrusted_folder")
         name = self._file(tag)
         try:
             with open(name, "rb") as handle:
@@ -1200,7 +1245,8 @@ class _DiskCache:
 
     def _write(self, tag: Any, write: Callable[[Any], Any], replace: bool) -> None:
         try:
-            os.makedirs(self.folder, mode=0o700, exist_ok=True)
+            if not _private_folder(self.folder, True):
+                return
 
             def size(name: str) -> int:
                 # Another table's file may be replaced meanwhile (written at once).
