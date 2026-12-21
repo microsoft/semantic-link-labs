@@ -1136,7 +1136,7 @@ class GlanceMixin:
                 else None
             )
             entry = entries[gid] = (
-                (destinations.summarize(value), value) if value else None
+                (self._entry_summary(gid, value), value) if value else None
             )
         return {
             "i": glance.fabric_icon(primary.get("kind")),

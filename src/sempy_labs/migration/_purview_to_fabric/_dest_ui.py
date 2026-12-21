@@ -37,6 +37,23 @@ def _family_label(fam: str) -> str:
     return "Shortcuts" if fam == "shortcut" else "Mirrored databases"
 
 
+_CREATES = {"create_workspace": "workspace", "create_lakehouse": "lakehouse"}
+
+
+def _existing(
+    value: Optional[Dict[str, Any]], gid: str, created: set
+) -> Optional[Dict[str, Any]]:
+    """A destination entry's summary, no longer "new" for a part its create made."""
+
+    if not value:
+        return None
+    entry = destinations.summarize(value)
+    for kind, part in _CREATES.items():
+        if (gid, kind) in created:
+            entry[f"{part}_new"] = False
+    return entry
+
+
 class DestinationsMixin(GlanceMixin):
     """Mixed into the controller; uses ``self.rows``, ``self._ctx`` and ``self.session``."""
 
@@ -103,6 +120,23 @@ class DestinationsMixin(GlanceMixin):
                 cache[workspace_id] = []
         return cache[workspace_id]
 
+    def _created_parts(self) -> set:
+        """(destination group, create kind) of each planned workspace or lakehouse
+        whose create already ran: it exists now, so it is no longer shown as new."""
+
+        from sempy_labs.migration._purview_to_fabric import _queues as queues
+
+        return {
+            (row.get("destination_group"), row["kind"])
+            for row in self.rows or []
+            if row.get("kind") in _CREATES and queues.queue_of(row) == "done"
+        }
+
+    def _entry_summary(self, gid: str, value: Optional[Dict[str, Any]]):
+        """A destination entry's display parts, as the destination rows show them."""
+
+        return _existing(value, gid, self._created_parts())
+
     def _dest_groups(self) -> List[Dict[str, Any]]:
         """One row per source group: its items and the entry recorded for it."""
 
@@ -110,6 +144,7 @@ class DestinationsMixin(GlanceMixin):
 
         groups: Dict[str, Dict[str, Any]] = {}
         decisions = self._ctx.decisions if self._ctx is not None else None
+        created = self._created_parts()
         for row in self.rows:
             fam = destinations.family(row.get("kind"))
             if not fam or row.get("kind") not in _PRIMARY[fam]:
@@ -169,7 +204,7 @@ class DestinationsMixin(GlanceMixin):
             if len(fams) > 1:
                 g["kind_label"] = "Shortcuts and mirrored databases"
             value = destinations.entry(decisions, gid) if decisions else None
-            g["entry"] = destinations.summarize(value) if value else None
+            g["entry"] = _existing(value, gid, created)
             g["value"] = value
             record = (
                 decisions.record(destinations.subject(gid), destinations.ASPECT)
@@ -188,7 +223,7 @@ class DestinationsMixin(GlanceMixin):
             accounts = sorted(g["accounts"].values(), key=lambda a: -a["items"])
             for a in accounts:
                 own = destinations.entry(decisions, a["gid"]) if decisions else None
-                a["entry"] = destinations.summarize(own) if own else None
+                a["entry"] = _existing(own, a["gid"], created)
             g["accounts"] = accounts
         return list(groups.values())
 

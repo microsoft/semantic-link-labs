@@ -441,3 +441,50 @@ def test_a_group_whose_changes_all_ran_is_not_an_open_destination_decision():
         r for r in worklist["rows"] if r["type"] == "dest" and r["gid"] == sales["gid"]
     ]
     assert worklist["left"] == left - 1
+
+
+def test_a_lakehouse_whose_create_ran_is_no_longer_shown_as_new():
+    """Live round 4: a lakehouse the migration had already created still read
+    "new · planned" in the inspector and the destination rows."""
+
+    controller, widget, _ = happy_path.controller()
+    sales = next(
+        r for r in _rows(widget) if r["type"] == "dest" and r["label"] == "Sales"
+    )
+    rec = sales["rec"]
+    controller.handle(
+        {
+            "action": "dest_set",
+            "gid": sales["gid"],
+            "value": {
+                "workspace": {"id": rec["workspace"]["id"], "name": "Sales"},
+                "lakehouse": {"new": {"name": "lh_sales_landing"}},
+            },
+        }
+    )
+    controller.handle({"action": "plan"})
+
+    def entry():
+        group = next(g for g in controller._dest_groups() if g["gid"] == sales["gid"])
+        return group["entry"]
+
+    assert entry()["lakehouse_new"] is True
+    create = next(
+        r
+        for r in controller.rows
+        if r["kind"] == "create_lakehouse" and r["destination_group"] == sales["gid"]
+    )
+    shortcut = next(
+        r
+        for r in controller.rows
+        if r["kind"] == "create_shortcut" and r["destination_group"] == sales["gid"]
+    )
+
+    def becomes():
+        where = controller._becomes([shortcut], {}, {})["where"]
+        return next(p for p in where if p["k"] == "lakehouse")
+
+    assert becomes()["new"] is True
+    create["outcome"] = "applied"
+    assert entry() == dict(entry(), lakehouse="lh_sales_landing", lakehouse_new=False)
+    assert becomes() == {"k": "lakehouse", "n": "lh_sales_landing", "new": False}
