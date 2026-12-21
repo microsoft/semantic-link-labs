@@ -1253,3 +1253,25 @@ def test_a_failed_run_batch_stops_running():
         and "Fabric went away" in widget.status["message"]
     )
     assert widget.busy is False
+
+
+def test_a_queued_continue_does_not_undo_a_pause():
+    """Seen in review: with the widget shown twice, a continue queued by one view
+    resumed a run the other view had paused."""
+
+    from tests.purview_to_fabric import happy_path
+
+    ctl, widget, _ = happy_path.controller()
+    calls = []
+    ctl.session.execute = lambda **kwargs: calls.append(kwargs) or {}
+    widget.execution = {"running": True, "applied": 2}
+    ctl.handle({"action": "pause"})
+    ctl.handle({"action": "execute_continue"})
+    assert calls == []
+    assert widget.execution["stopped"] == "paused"
+    assert widget.execution["running"] is False
+
+    widget.execution = {"running": True}
+    ctl.session.control.pause_requested = True
+    ctl.handle({"action": "execute_continue"})
+    assert calls == []

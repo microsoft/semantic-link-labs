@@ -13408,6 +13408,14 @@ class MigrationController(
 
     def _execute(self, data: Dict[str, Any]) -> None:
         session = self._require_session()
+        if data.get("action") == "execute_continue":
+            # A continue queued by another view of the widget must not resume a run
+            # that was paused, stopped or finished in the meantime.
+            control = getattr(session, "control", None)
+            if not (self.widget.execution or {}).get("running") or getattr(
+                control, "pause_requested", False
+            ):
+                return
         if data.get("action") == "execute":
             self.execution_wave = None
         if data.get("action") != "execute_continue":
