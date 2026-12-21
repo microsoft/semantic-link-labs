@@ -81,6 +81,21 @@ def test_inspector_redraws_do_not_keep_old_pickers_registered():
     )
 
 
+@pytest.mark.parametrize(
+    "factory, proposals",
+    [
+        ("owner_reopens_with_agent_proposals", "1"),
+        ("owner_reopens_with_two_agent_proposals", "2"),
+    ],
+)
+def test_every_entry_point_opens_the_agent_proposals(factory, proposals):
+    _run(
+        "agent_proposal_entry.js",
+        PV2FAB_LIVE_FACTORY=os.path.join(HERE, "happy_path.py") + ":" + factory,
+        PV2FAB_PROPOSALS=proposals,
+    )
+
+
 def test_connect_pickers_send_ids_in_a_fresh_notebook():
     _run(
         "connect_pickers.js",

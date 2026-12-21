@@ -1074,6 +1074,35 @@ def owner_reopens_with_an_agent_review_and_approved_work():
     return controller(store=store, fabric=fabric, actor="adi@contoso.com", plan=False)
 
 
+def owner_reopens_with_agent_proposals(count: int = 1):
+    """The owner has the migration open when an agent records ``count`` proposals
+    through ``purview_to_fabric_session(..., agent=...)`` (live run, 1221); the
+    widget notices them on its next poll."""
+    from sempy_labs.migration._purview_to_fabric._agent import PurviewToFabricSession
+
+    ctl, _widget, fabric = controller()
+    owner, widget, _ = controller(
+        store=ctl.session.store, fabric=fabric, actor="adi@contoso.com", plan=False
+    )
+    owner.handle({"action": "plan", "saved": True})
+    plan = ctl.session.held_plan() or ctl.session.plan()
+    ops = [
+        op for op in plan["operations"] if op["status"] in ("ready", "needs_decision")
+    ]
+    agent = PurviewToFabricSession(ctl.session, agent="GitHub Copilot")
+    for i in range(count):
+        agent.propose(
+            [{"intent": "wave", "op_id": ops[i]["op_id"], "value": f"Pilot {i + 1}"}],
+            rationale=f"Pilot wave {i + 1} first.",
+        )
+    owner.handle({"action": "poll_reviews"})
+    return owner, widget, fabric
+
+
+def owner_reopens_with_two_agent_proposals():
+    return owner_reopens_with_agent_proposals(count=2)
+
+
 def plan_preparation_fails():
     ctl, widget, fabric = controller(plan=False)
 

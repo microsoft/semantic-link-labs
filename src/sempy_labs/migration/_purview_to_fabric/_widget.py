@@ -5696,7 +5696,9 @@ function render({ model, el }) {
         const outbox = (ak.outbox || []).filter((a) => a.mode !== "run" || !(hfData().by_me || []).length);
         const empty = (text) => `<div class="pv2fab-quiet">${I.check}<span>${esc(text)}</span></div>`;
         const list = (items, inb) => items.length ? `<ul class="pv2fab-reqs">${items.map((a) => askRow(a, inb)).join("")}</ul>` : "";
-        const inCard = card(I.users, `Asked of you${inbox.length ? ` \u00b7 ${num(inbox.length)}` : ""}`, list(inbox, true) || empty("Nothing is waiting for you."));
+        const sgN = (model.get("suggestions") || {}).open_total || 0;
+        const sugLine = sgN ? `<div class="gl-homeask" data-testid="req-suggestions-line">${I.sync}<span><b>${esc(num(sgN))} suggested change${sgN === 1 ? "" : "s"}</b> from agents or colleagues wait for your review.</span><button class="slls-pv2fab-btn primary" data-home-go="decide" data-home-queue="suggestions" data-testid="req-suggestions">Review</button></div>` : "";
+        const inCard = card(I.users, `Asked of you${inbox.length + (sgN ? 1 : 0) ? ` \u00b7 ${num(inbox.length + (sgN ? 1 : 0))}` : ""}`, (sugLine + list(inbox, true)) || empty("Nothing is waiting for you."));
         const handOut = handedOutHtml();
         const backToReq = ((hfData().for_me || []).length || (hfData().done_for_me || []).length || s.runLatched) && s.fullTool ? `<p class="pv2fab-fine"><button class="slls-pv2fab-link" data-run-back data-testid="run-back">Back to your requests</button></p>` : "";
         const outCard = handOut + card(I.users, `You asked${outbox.length ? ` \u00b7 ${num(outbox.filter((a) => a.open).length)} waiting` : ""}`, list(outbox, false) || `<p class="slls-pv2fab-hint">Use <b>Ask someone\u2026</b> on an open decision to hand it to a colleague. Their answer is recorded under their name.</p>`);
@@ -6129,7 +6131,7 @@ function render({ model, el }) {
         if (!on) return;
         const k = (n.requests || 0) + (n.suggestions || 0);
         el.dataset.reviewNotice = n.id;
-        el.dataset.noticeStep = n.requests && !n.suggestions ? "requests" : "plan";
+        el.dataset.noticeStep = n.requests && !n.suggestions ? "requests" : "suggestions";
         el.title = [n.requests ? `${num(n.requests)} new review request${n.requests === 1 ? "" : "s"}` : "", n.suggestions ? `${num(n.suggestions)} new suggestion${n.suggestions === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
         el.innerHTML = `${I.users}<b>${esc(num(k))}</b><span class="pv2fab-sr">${esc(el.title)}</span>`;
     }
@@ -6504,6 +6506,15 @@ function render({ model, el }) {
         pollReviews();
     }
     // A journey step: its pane, and for Decide its view (as the view's own button does).
+    // Suggestions are listed, with Accept and Reject, in Plan's suggestions queue (the
+    // "Suggested by an agent" preset); Plan's default Explore view does not list them.
+    function openSuggestions() {
+        s.tab = "decide"; model.set("tab", s.tab); model.save_changes();
+        s.dtab = "all"; s.allMode = "ops"; s.pick = {}; s.allSel = null; s.pendingScope = null; s.where = false; s.confirm = null;
+        xClearPick();
+        dispatch("view", { view: "groups", queue: "suggestions" });
+        draw();
+    }
     function openStep(key) {
         if (key === "questions") { openPlanQuestions(); return; }
         const st = STEPS.find((x) => x[0] === key);
@@ -6536,7 +6547,7 @@ function render({ model, el }) {
         const notice = event.target.closest("[data-review-notice]");
         if (notice) { s.noticeSeen = notice.dataset.reviewNotice; try { localStorage.setItem("slls-pv2fab-notice-seen", s.noticeSeen); } catch (e) { /* storage may be blocked */ } }
         const noticeStep = event.target.closest("[data-notice-step]");
-        if (noticeStep) { openStep(noticeStep.dataset.noticeStep); return; }
+        if (noticeStep) { if (noticeStep.dataset.noticeStep === "suggestions") openSuggestions(); else openStep(noticeStep.dataset.noticeStep); return; }
         const stepBtn = event.target.closest("[data-step]");
         if (stepBtn && !stepBtn.disabled) { openStep(stepBtn.dataset.step); return; }
         const tab = event.target.closest("[data-tab]");
@@ -6668,6 +6679,7 @@ function render({ model, el }) {
             return;
         }
         const homeGo = event.target.closest("[data-home-go]");
+        if (homeGo && homeGo.dataset.homeQueue === "suggestions") { openSuggestions(); return; }
         if (homeGo) {
             if (homeGo.dataset.runTab) s.runTab = homeGo.dataset.runTab;
             if (homeGo.dataset.verifyTab) s.verifyTab = homeGo.dataset.verifyTab;
