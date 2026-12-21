@@ -52,8 +52,7 @@ Attach the lakehouse that holds the migration state (the same one the widget use
 ```
 
 For a wheel, use `%pip install "<wheel path>"`.
-This hides pip's normal dependency output and version notice, not installation
-errors. Fabric may still show its expected kernel-restart notice.
+Fabric may show its expected kernel-restart notice.
 
 ```python
 from sempy_labs.migration import purview_to_fabric_session

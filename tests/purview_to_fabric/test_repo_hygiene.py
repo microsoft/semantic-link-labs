@@ -1,5 +1,6 @@
 """Shipped PV2Fab files use fictional identities and no preview-only install sources."""
 
+import json
 import os
 import re
 
@@ -45,3 +46,15 @@ def test_shipped_files_contain_no_real_identities_or_preview_sources(what, patte
                 if re.search(pattern, line, re.IGNORECASE):
                     found.append(f"{os.path.relpath(path, ROOT)}:{number}")
     assert not found, f"{what} in: {found[:10]}"
+
+
+def test_starter_notebook_installs_the_released_package():
+    """The preview build rewrites exactly this line, so it stays the only install."""
+
+    path = os.path.join(ROOT, "notebooks", "Purview to Fabric Migration.ipynb")
+    with open(path, encoding="utf-8") as handle:
+        cells = json.load(handle)["cells"]
+    code = ["".join(c["source"]) for c in cells if c["cell_type"] == "code"]
+    assert len(code) == 2
+    assert code[0].strip() == "%pip install semantic-link-labs"
+    assert not any("%pip" in source for source in code[1:])
