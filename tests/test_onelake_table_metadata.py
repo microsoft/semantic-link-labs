@@ -1,4 +1,5 @@
 import pytest
+from uuid import UUID
 
 from sempy_labs.onelake import _metadata
 
@@ -62,3 +63,29 @@ def test_set_table_metadata_requires_column_name(calls):
 def test_item_required_for_non_lakehouse_type(calls):
     with pytest.raises(ValueError):
         _metadata.get_table_metadata(table="sales", type="Warehouse")
+
+
+@pytest.mark.parametrize("as_type", [str, UUID])
+@pytest.mark.parametrize("function", ["get_table_metadata", "set_table_metadata"])
+def test_ids_are_used_without_resolving(calls, monkeypatch, function, as_type):
+    def fail(*args, **kwargs):
+        raise AssertionError("IDs must not be resolved.")
+
+    for resolver in ("resolve_workspace_id", "resolve_item_id", "resolve_lakehouse_id"):
+        monkeypatch.setattr(_metadata, resolver, fail)
+    ws_id = "5b218778-e7a5-4d73-8187-f10824047715"
+    item_id = "cfafbeb1-8037-4d0c-896e-a46fb27ff229"
+
+    getattr(_metadata, function)(
+        table="sales", item=as_type(item_id), workspace=as_type(ws_id)
+    )
+
+    assert [c["request"] for c in calls] == [
+        f"{ws_id}/{item_id}/schemas/dbo/tables/sales/additionalMetadata"
+    ]
+
+
+def test_names_are_resolved(calls):
+    _metadata.get_table_metadata(table="sales", item="LH", workspace="WS")
+
+    assert calls[0]["request"].startswith(f"{WS}/{LH}/")

@@ -6,6 +6,7 @@ from sempy_labs._helper_functions import (
     resolve_workspace_id,
     resolve_item_id,
     resolve_lakehouse_id,
+    _is_valid_uuid,
     _base_api,
 )
 import sempy_labs._icons as icons
@@ -19,13 +20,21 @@ def _table_metadata_request(
     workspace: Optional[str | UUID],
 ) -> str:
 
-    workspace_id = resolve_workspace_id(workspace)
+    # IDs are used as-is: resolving them calls the workspace APIs, which need a workspace
+    # role, while a shared lakehouse can be read with only item-level OneLake access.
+    if _is_valid_uuid(workspace):
+        workspace_id = str(UUID(str(workspace)))
+    else:
+        workspace_id = resolve_workspace_id(workspace)
+
     if item is None:
         if type != "Lakehouse":
             raise ValueError(
                 f"{icons.red_dot} The 'item' parameter is required when the 'type' parameter is not 'Lakehouse'."
             )
         item_id = resolve_lakehouse_id(lakehouse=None, workspace=workspace_id)
+    elif _is_valid_uuid(item):
+        item_id = str(UUID(str(item)))
     else:
         item_id = resolve_item_id(item=item, type=type, workspace=workspace_id)
 
