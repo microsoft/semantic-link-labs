@@ -346,10 +346,27 @@ def _build_tree(
     shortcuts = shortcut_paths or set()
     roots: Dict[str, dict] = {}
 
+    def _new_node(name: str, path: str) -> dict:
+        return {
+            "name": name,
+            "path": path,
+            "size": 0,
+            "files": 0,
+            "deleted_files": 0,
+            "children": {},
+            "is_file": False,
+        }
+
     for blob in blobs:
         path = _blob_path(blob.get("Blob Name"), lakehouse_id)
         parts = [part for part in path.split("/") if part]
-        if len(parts) < 2 or parts[0] not in _CONTAINERS:
+        if not parts or parts[0] not in _CONTAINERS:
+            continue
+        if len(parts) == 1:
+            # The container's own marker: an empty container (e.g. Files with
+            # nothing in it yet) is still shown, so things can be created in it.
+            if not bool(blob.get("Is Deleted")):
+                roots.setdefault(parts[0], _new_node(parts[0], parts[0]))
             continue
         deleted = bool(blob.get("Is Deleted"))
         try:
@@ -363,15 +380,7 @@ def _build_tree(
             walked.append(part)
             node = children.get(part)
             if node is None:
-                node = {
-                    "name": part,
-                    "path": "/".join(walked),
-                    "size": 0,
-                    "files": 0,
-                    "deleted_files": 0,
-                    "children": {},
-                    "is_file": False,
-                }
+                node = _new_node(part, "/".join(walked))
                 children[part] = node
             if index == len(parts) - 1 and _is_file_blob(blob):
                 node["is_file"] = True
@@ -1575,6 +1584,8 @@ function render({ model, el }) {
             for (const child of node.children || []) if (child.type !== "More") remove(child, top);
         };
         for (const node of nodes) if (!node.pendingDelete && !node.inDeleted) remove(node, node);
+        // A saved object whose saved folder is deleted too goes with it.
+        next.deletes = next.deletes.filter((path) => !next.deletes.some((other) => path.startsWith(other + "/")));
         commit(next);
     }
 
@@ -1896,21 +1907,45 @@ function render({ model, el }) {
     // cleared if any were made (the lakehouse they were relative to changed)
     // and kept when none were (e.g. a change which was not valid).
     let saveTrigger = 0, saveRequest = "";
+    // The staged changes to send, and the paths of those which no longer
+    // refer to a listed object (e.g. the lakehouse changed, or a reload put
+    // the object under "+N more"). A save is never partial: dropping one
+    // change could turn another into something else (a staged move out of a
+    // folder which is deleted would make the delete take the object along).
     function savePayload() {
         viewTree();
         const live = (id) => byId.has(id);
-        return {
-            moves: Object.entries(staged.moves).filter(([path, move]) => live("o:" + path) && live(move.parent))
-                .map(([path, move]) => ({ source: path, parent: move.parent, name: move.name })),
-            creates: Object.entries(staged.creates).filter(([id]) => byId.get("n:" + id) && byId.get("n:" + id).path)
-                .map(([id, create]) => ({ id: id, parent: create.parent, name: create.name, kind: create.kind })),
-            deletes: staged.deletes.filter((path) => live("o:" + path)),
-        };
+        const stale = [];
+        const moves = [], creates = [], deletes = [];
+        for (const [path, move] of Object.entries(staged.moves)) {
+            if (live("o:" + path) && live(move.parent)) moves.push({ source: path, parent: move.parent, name: move.name });
+            else stale.push(path);
+        }
+        for (const [id, create] of Object.entries(staged.creates)) {
+            if (byId.get("n:" + id) && byId.get("n:" + id).path) creates.push({ id: id, parent: create.parent, name: create.name, kind: create.kind });
+            else stale.push(`New ${create.kind} ${create.name}`);
+        }
+        for (const path of staged.deletes) {
+            if (live("o:" + path)) deletes.push(path);
+            else stale.push(path);
+        }
+        return { changes: { moves: moves, creates: creates, deletes: deletes }, stale: stale };
     }
     function save() {
         const count = pendingCount();
         if (!count || busy() || saveTrigger) return;
-        const changes = savePayload();
+        const { changes, stale } = savePayload();
+        if (stale.length) {
+            askConfirm({
+                title: "Can't save the changes",
+                sub: `${stale.length} pending change${stale.length === 1 ? "" : "s"} no longer refer${stale.length === 1 ? "s" : ""} `
+                    + "to a listed object (the lakehouse changed, or it is no longer shown). Nothing was saved; "
+                    + "discard the pending changes and stage them again:",
+                list: pathList(stale), ok: "Discard changes", danger: true,
+                onOk: () => { resetStaging(); stagingChanged(); },
+            });
+            return;
+        }
         const go = () => {
             saveRequest = String(Date.now()) + "-" + Math.random().toString(36).slice(2);
             saveTrigger = act("save", { changes: changes, request: saveRequest });
@@ -1930,7 +1965,7 @@ function render({ model, el }) {
         const mine = result.request === saveRequest;
         saveTrigger = 0; saveRequest = "";
         if (mine && (result.done || []).length) savedBatches.unshift({ savedAt: new Date(), titles: result.done });
-        if (mine && Number(result.applied) > 0) resetStaging();
+        if (mine && (Number(result.applied) > 0 || result.changed === true)) resetStaging();
         stagingChanged();
     }
     // Asks before discarding the pending changes, e.g. to open another lakehouse.
@@ -4210,7 +4245,12 @@ def _plan_changes(changes: Any, tree: List[dict], schema_enabled: bool) -> List[
     while pending_moves or pending_creates or pending_deletes:
         progressed = False
         for path in list(pending_deletes):
-            current = where["o:" + path]
+            current = where.get("o:" + path)
+            if current is None:
+                # Already deleted with a folder holding it.
+                pending_deletes.remove(path)
+                progressed = True
+                continue
             # What moves out of it, or is moved or created in it, goes first.
             blocked = any(
                 (_inside(where["o:" + src], current) and where["o:" + src] != current)
@@ -4232,6 +4272,9 @@ def _plan_changes(changes: Any, tree: List[dict], schema_enabled: bool) -> List[
             if parent_path is None or "o:" + source not in where:
                 continue
             current = where["o:" + source]
+            # Its new parent is still inside it (it moves out later): wait.
+            if _inside(parent_path, current):
+                continue
             destination = f"{parent_path}/{name}"
             if destination != current:
                 if destination in held:
@@ -4403,13 +4446,26 @@ def _move_folder(workspace_id: str, lakehouse_id: str, source: str, destination:
     saved = {rel: shortcut for rel, shortcut in saved.items() if shortcut}
     try:
         _move_path(workspace_id, lakehouse_id, source, destination)
-    except Exception:
-        for rel in saved:
-            _delete_shortcut(workspace_id, lakehouse_id, f"{source}/{rel}")
+    except Exception as e:
+        # Only a refusal which may be because of the shortcuts is worked
+        # around; e.g. a destination which exists or a folder which is gone
+        # fails as it is, with the shortcuts left in place.
+        if getattr(e, "status_code", None) in (401, 404, 409, 412):
+            raise
+        removed: Dict[str, dict] = {}
         try:
+            for rel, shortcut in saved.items():
+                _delete_shortcut(workspace_id, lakehouse_id, f"{source}/{rel}")
+                removed[rel] = shortcut
             _move_path(workspace_id, lakehouse_id, source, destination)
-        except Exception:
-            _place_shortcuts(workspace_id, lakehouse_id, source, saved)
+        except Exception as retry_error:
+            # Every shortcut taken out is put back (or reported).
+            try:
+                _place_shortcuts(workspace_id, lakehouse_id, source, removed)
+            except Exception as restore_error:
+                raise RuntimeError(
+                    f"{_error_text(retry_error)}; {_error_text(restore_error)}"
+                ) from retry_error
             raise
     _place_shortcuts(workspace_id, lakehouse_id, destination, saved, source)
 
@@ -4779,13 +4835,14 @@ def _lakehouse_manager_attach(widget):
         widget.status_message = ""
         done: List[str] = []
 
-        def _result(total: int, error: str):
+        def _result(total: int, error: str, changed: bool = False):
             widget.save_result = {
                 "request": request,
                 "applied": len(done),
                 "total": total,
                 "done": list(done),
                 "error": error,
+                "changed": changed,
             }
 
         if not loaded["lakehouse_id"]:
@@ -4800,6 +4857,22 @@ def _lakehouse_manager_attach(widget):
         total = sum(1 for step in plan if not step.get("temporary"))
         workspace_id, lakehouse_id = loaded["workspace_id"], loaded["lakehouse_id"]
         error, made = "", 0
+        # Objects moved aside under a temporary name and not yet moved on:
+        # {temporary path: (saved path, the step which moved it aside)}.
+        aside: Dict[str, Tuple[str, dict]] = {}
+        touched: List[str] = []
+        left: List[str] = []
+
+        def _inside(path: str, folder: str) -> bool:
+            return path == folder or path.startswith(folder + "/")
+
+        def _mover(step: dict):
+            return (
+                _move_shortcut
+                if step["shortcut"]
+                else _move_folder if step.get("folder") else _move_path
+            )
+
         widget.busy = True
         try:
             for step in plan:
@@ -4811,12 +4884,7 @@ def _lakehouse_manager_attach(widget):
                             workspace_id, lakehouse_id, step["path"], step["kind"]
                         )
                     else:
-                        mover = (
-                            _move_shortcut
-                            if step["shortcut"]
-                            else _move_folder if step.get("folder") else _move_path
-                        )
-                        mover(
+                        _mover(step)(
                             workspace_id,
                             lakehouse_id,
                             step["source"],
@@ -4833,16 +4901,49 @@ def _lakehouse_manager_attach(widget):
                     error = f"Could not {what}: {_error_text(e)}"
                     break
                 made += 1
+                if step["op"] == "move":
+                    source, destination = step["source"], step["destination"]
+                    touched += [source, destination]
+                    # What was moved aside inside a moved folder moved with it.
+                    for path in [p for p in aside if _inside(p, source)]:
+                        aside[destination + path[len(source) :]] = aside.pop(path)
+                    aside.pop(destination, None)
+                    if step.get("temporary"):
+                        aside[destination] = (source, step)
+                else:
+                    touched.append(step["path"])
                 if not step.get("temporary"):
                     done.append(_describe_step(step))
+            # A failed save puts back what it moved aside, so nothing is left
+            # under a temporary name; what can't be put back is reported.
+            if error:
+                for path, (original, step) in reversed(list(aside.items())):
+                    try:
+                        _mover(step)(workspace_id, lakehouse_id, path, original)
+                        touched += [path, original]
+                    except BaseException as e:
+                        if _is_fatal(e):
+                            raise
+                        left.append(f"'{original}' is now '{path}' ({_error_text(e)})")
         finally:
             widget.busy = False
-        _result(total, error)
+        if left:
+            error += " Could not move back what was moved aside: " + "; ".join(left)
+        # When something stays moved aside, the lakehouse changed in a way the
+        # staged changes don't know of, so they are cleared.
+        _result(total, error, changed=bool(left))
+        if touched:
+            # Stats belong to the table which was at a path.
+            widget.table_stats = {
+                path: stats
+                for path, stats in widget.table_stats.items()
+                if not any(_inside(path, t) for t in touched)
+            }
         if error:
             widget.error_message = (
                 f"Saved {len(done)} of {total} changes; the others were discarded. "
                 + error
-                if made
+                if done
                 else error
             )
         else:

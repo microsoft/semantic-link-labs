@@ -14860,6 +14860,8 @@ function render({ model, el }) {
                 const ca = fa.columns.find((c) => ciEq(c.name, r.from_column)), cb = fb.columns.find((c) => ciEq(c.name, r.to_column));
                 const text = `'${fa.name}'[${r.from_column}] \u2192 '${fb.name}'[${r.to_column}]`;
                 if (!r.active) { skipped.push(`${text} (inactive)`); continue; }
+                // A view's relationship needs a unique key on its `to` side.
+                if (r.many_to_many) { skipped.push(`${text} (many-to-many)`); continue; }
                 if (!ca || !cb || ca.type !== "Data" || cb.type !== "Data" || !ca.source_column || !cb.source_column) { skipped.push(`${text} (not on lakehouse columns)`); continue; }
                 const rel = { from: fa.name, to: fb.name, from_column: ca.source_column, to_column: cb.source_column, text };
                 if (viewRels.has([rel.from, rel.from_column, rel.to, rel.to_column].map(svaLc).join("\u0001"))) { skipped.push(`${text} (already in the view)`); continue; }
@@ -20540,6 +20542,14 @@ def _onelake_request(
     )
 
 
+class _OneLakeError(ValueError):
+    """A failed OneLake request, with its HTTP status code."""
+
+    def __init__(self, message: str, status_code: Optional[int] = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 def _onelake_raise(response, what: str):
     message = ""
     try:
@@ -20547,7 +20557,10 @@ def _onelake_raise(response, what: str):
     except Exception:
         pass
     detail = f": {message.splitlines()[0]}" if message else ""
-    raise ValueError(f"Could not {what} (HTTP {response.status_code}){detail}")
+    raise _OneLakeError(
+        f"Could not {what} (HTTP {response.status_code}){detail}",
+        response.status_code,
+    )
 
 
 def _onelake_list(
@@ -21337,7 +21350,7 @@ def _onelake_rename(
         },
     )
     if response.status_code == 409:
-        raise ValueError(f"'{destination}' already exists.")
+        raise _OneLakeError(f"'{destination}' already exists.", 409)
     if response.status_code not in (200, 201):
         _onelake_raise(response, f"rename '{source}' to '{destination}'")
 

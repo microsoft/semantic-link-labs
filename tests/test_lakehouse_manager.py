@@ -901,6 +901,97 @@ def test_swapped_names_move_aside_first():
     ]
 
 
+def test_an_empty_files_area_is_in_the_tree_so_files_can_be_created_in_it():
+    tree = _tree(_blob("Tables/a/data.parquet"), _dir("Files"), schema_enabled=False)
+
+    assert [(n["name"], n["type"], n["children"]) for n in tree] == [
+        ("Tables", "Container", [tree[0]["children"][0]]),
+        ("Files", "Container", []),
+    ]
+    changes = {
+        "creates": [{"id": "c1", "parent": "o:Files", "name": "x.csv", "kind": "file"}]
+    }
+    assert lhm._plan_changes(changes, tree, False) == [
+        {"op": "create", "path": "Files/x.csv", "kind": "file"}
+    ]
+
+
+def test_deleting_a_folder_and_what_was_staged_into_it_deletes_each_once():
+    # Files/src was moved into Files/old, then old deleted: the browser sends
+    # the deletes of old, src and src's file.
+    tree = _tree(_blob("Files/src/data.csv"), _dir("Files/old"))
+    changes = {"deletes": ["Files/old", "Files/src", "Files/src/data.csv"]}
+
+    steps = lhm._plan_changes(changes, tree, False)
+
+    assert [lhm._describe_step(s) for s in steps] == [
+        "Deleted Files/old",
+        "Deleted Files/src",
+    ]
+
+
+def test_a_folder_moves_under_its_child_once_the_child_moved_out():
+    tree = _tree(_blob("Files/a/b/x.csv"))
+    changes = {
+        "moves": [
+            _move("Files/a", "o:Files/a/b", "renamed"),
+            _move("Files/a/b", "o:Files", "b"),
+        ]
+    }
+
+    steps = [lhm._describe_step(s) for s in lhm._plan_changes(changes, tree, False)]
+
+    assert steps == ["Moved Files/a/b to Files/b", "Moved Files/a to Files/b/renamed"]
+
+
+def _two_shortcut_onelake(monkeypatch, rename_error, fail_delete=None):
+    onelake = _FakeOneLake(monkeypatch, "native")
+    onelake.shortcuts["Files/views/z"] = {
+        "target": {"oneLake": {"path": "Files/z"}, "type": "OneLake"}
+    }
+
+    def _move_path(ws, lh, source, destination):
+        onelake.calls.append(("rename", source, destination))
+        raise rename_error
+
+    def _delete(ws, lh, path):
+        onelake.calls.append(("delete", path))
+        if path == fail_delete:
+            raise RuntimeError("delete denied")
+        del onelake.shortcuts[path]
+
+    monkeypatch.setattr(lhm, "_move_path", _move_path)
+    monkeypatch.setattr(lhm, "_delete_shortcut", _delete)
+    return onelake
+
+
+def test_a_folder_whose_destination_exists_keeps_its_shortcuts(monkeypatch):
+    from sempy_labs.semantic_model._explorer import _OneLakeError
+
+    onelake = _two_shortcut_onelake(
+        monkeypatch, _OneLakeError("'Files/archive/views' already exists.", 409)
+    )
+
+    with pytest.raises(ValueError, match="already exists"):
+        lhm._move_folder("ws", "lh", "Files/views", "Files/archive/views")
+
+    # No shortcut was taken out for a refusal which isn't about them.
+    assert onelake.calls == [("rename", "Files/views", "Files/archive/views")]
+    assert sorted(onelake.shortcuts) == ["Files/views/combo/other", "Files/views/z"]
+
+
+def test_shortcuts_taken_out_are_put_back_when_one_cant_be(monkeypatch):
+    onelake = _two_shortcut_onelake(
+        monkeypatch, RuntimeError("the folder holds shortcuts"), "Files/views/z"
+    )
+
+    with pytest.raises(RuntimeError, match="delete denied"):
+        lhm._move_folder("ws", "lh", "Files/views", "Files/archive/views")
+
+    assert sorted(onelake.shortcuts) == ["Files/views/combo/other", "Files/views/z"]
+    assert ("create", "Files/views/combo/other", "Files/x") in onelake.calls
+
+
 def test_tables_and_schemas_are_renamed_and_tables_move_between_schemas():
     tree = _tree(_blob("Tables/dbo/sales/part-0.parquet"), _dir("Tables/mart"))
     changes = {
@@ -1079,6 +1170,69 @@ def test_invalid_changes_are_never_applied(saver):
     assert widget.save_result["applied"] == 0
     assert "not an object of the loaded lakehouse" in widget.error_message
     assert reads == ["lh-a"]
+
+
+_SWAP = {
+    "moves": [
+        _move("Tables/dbo/sales", "o:Tables/dbo", "linked"),
+        _move("Tables/dbo/linked", "o:Tables/dbo", "sales"),
+    ]
+}
+
+
+def _failing_mover(monkeypatch, failing):
+    """Records moves; the moves numbered in ``failing`` (1-based) fail."""
+
+    moves = []
+
+    def _mover(ws, lh, source, destination):
+        moves.append((source, destination))
+        if len(moves) in failing:
+            raise RuntimeError("denied")
+
+    for name in ("_move_path", "_move_shortcut", "_move_folder"):
+        monkeypatch.setattr(lhm, name, _mover)
+    return moves
+
+
+def test_a_failed_swap_moves_back_what_it_moved_aside(saver, monkeypatch):
+    widget, act, _, _, _ = saver
+    moves = _failing_mover(monkeypatch, {2})
+
+    act("save", changes=_SWAP, request="r4")
+
+    original, aside = moves[0]
+    assert "__slls_moving_" in aside
+    # The second move failed; what the first moved aside is put back.
+    assert moves[2] == (aside, original)
+    result = widget.save_result
+    assert (result["applied"], result["changed"]) == (0, False)
+    assert widget.error_message.startswith("Could not move")
+
+
+def test_what_cant_be_moved_back_is_reported_and_clears_the_staging(saver, monkeypatch):
+    widget, act, _, _, _ = saver
+    moves = _failing_mover(monkeypatch, {2, 3})
+
+    act("save", changes=_SWAP, request="r5")
+
+    original, aside = moves[0]
+    assert widget.save_result["changed"] is True
+    assert f"'{original}' is now '{aside}'" in widget.error_message
+
+
+def test_a_saved_move_drops_the_stats_of_the_tables_it_moved(saver):
+    widget, act, _, _, _ = saver
+    widget.table_stats = {
+        "Tables/dbo/sales": {"rows": 10},
+        "Tables/dbo/linked": {"rows": 20},
+        "Tables/mart/other": {"rows": 30},
+    }
+
+    act("save", changes=_SWAP, request="r6")
+
+    assert widget.save_result["applied"] == 2
+    assert widget.table_stats == {"Tables/mart/other": {"rows": 30}}
 
 
 def test_maintenance_runs_on_each_selected_table(manager, monkeypatch):

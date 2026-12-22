@@ -99,13 +99,20 @@ def _blob_xml(name, deleted=False, deletion_id="", deleted_time="", directory=Fa
 
 
 def _recover(
-    monkeypatch, blobs_xml, path, failing=(), missing_folders=(), created=None, **kwargs
+    monkeypatch,
+    blobs_xml,
+    path,
+    failing=(),
+    missing_folders=(),
+    created=None,
+    live=(),
+    **kwargs,
 ):
     """Recovers ``path`` against a listing of ``blobs_xml``; returns the
     undelete requests made, as (url, x-ms-undelete-source) pairs.
 
     Undeletes in ``missing_folders`` fail until the folder is created (and
-    added to ``created``)."""
+    added to ``created``); the paths in ``live`` exist."""
 
     import xml.etree.ElementTree as ET
     from types import SimpleNamespace
@@ -152,6 +159,7 @@ def _recover(
     monkeypatch.setattr(
         blobs, "_create_directory", lambda ws, lh, folder: folders.append(folder)
     )
+    monkeypatch.setattr(blobs, "_path_exists", lambda ws, lh, p: p in live)
     blobs.recover_lakehouse_object(path, **kwargs)
     return undeletes
 
@@ -194,6 +202,7 @@ def test_recover_ignores_files_the_recovered_folder_brought_back(monkeypatch):
         ],
         "SystemContext/views",
         failing=("SystemContext/views/model.tmdl",),
+        live=("SystemContext/views/model.tmdl",),
         raise_errors=True,
     )
 
@@ -201,6 +210,33 @@ def test_recover_ignores_files_the_recovered_folder_brought_back(monkeypatch):
         "ws/lh/SystemContext/views?comp=undelete",
         "ws/lh/SystemContext/views/model.tmdl?comp=undelete",
     ]
+
+
+def test_recover_reports_a_file_its_folder_did_not_bring_back(monkeypatch):
+    import pytest
+    from sempy.fabric.exceptions import FabricHTTPException
+
+    with pytest.raises(FabricHTTPException):
+        _recover(
+            monkeypatch,
+            [
+                _blob_xml("Files/f", True, "1", directory=True),
+                _blob_xml("Files/f/independent.csv", True, "2"),
+            ],
+            "Files/f",
+            failing=("Files/f/independent.csv",),
+            raise_errors=True,
+        )
+
+
+def test_recovering_the_tables_container_leaves_vacuumed_files(monkeypatch):
+    undeletes = _recover(
+        monkeypatch,
+        [_blob_xml("Tables/sales/vacuumed.parquet", True, "1")],
+        "Tables/",
+    )
+
+    assert undeletes == []
 
 
 def test_recover_reports_an_object_whose_deleted_versions_were_replaced(

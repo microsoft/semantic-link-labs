@@ -244,6 +244,7 @@ def recover_lakehouse_object(
         targets = [(file_path, "")]
 
     restored: List[str] = []
+    failed = 0
     for path, deletion_id in targets:
         # A folder recovered before it brings it back too.
         inside_restored = any(path.startswith(f"{r}/") for r in restored)
@@ -270,8 +271,11 @@ def recover_lakehouse_object(
                 _request_blob_api(request=request, method="put", headers=headers)
             restored.append(path)
         except FabricHTTPException as e:
-            if inside_restored:
+            # Its folder's recovery may have brought it back already; any
+            # other failure is reported.
+            if inside_restored and _path_exists(workspace_id, lakehouse_id, path):
                 continue
+            failed += 1
             if raise_errors:
                 raise
             if e.status_code == 404:
@@ -283,10 +287,33 @@ def recover_lakehouse_object(
                     f"{icons.red_dot} An error occurred while recovering the '{lakehouse_id}/{path}' blob: {e}"
                 )
 
-    if restored:
+    if restored and failed:
+        print(
+            f"{icons.warning} The '{blob_name}' blob was partially recovered: {failed} of its deleted objects could not be recovered."
+        )
+    elif restored:
         print(
             f"{icons.green_dot} The '{blob_name}' blob recover attempt was successful."
         )
+
+
+def _path_exists(workspace_id: str, lakehouse_id: str, path: str) -> bool:
+    """Whether a live file or folder is at ``path`` in a lakehouse (False when
+    that can't be told)."""
+
+    import notebookutils
+    import requests
+
+    try:
+        token = notebookutils.credentials.getToken("storage")
+        response = requests.head(
+            f"https://onelake.dfs.fabric.microsoft.com/{workspace_id}/{lakehouse_id}/{quote(path)}",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=120,
+        )
+    except Exception:
+        return False
+    return response.status_code == 200
 
 
 def _is_missing_parent(error: FabricHTTPException) -> bool:
@@ -335,7 +362,8 @@ def _soft_deleted_blobs(
 
     df = list_blobs(lakehouse=lakehouse_id, workspace=workspace_id)
     prefix = f"{lakehouse_id}/".lower()
-    with_descendants = not file_path.startswith("Tables/")
+    # By its container: "Tables" itself holds the tables' vacuumed files too.
+    with_descendants = file_path.split("/")[0] != "Tables"
 
     live = set()
     latest: dict = {}

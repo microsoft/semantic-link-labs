@@ -1729,7 +1729,10 @@ function render({ model, el }) {
                     route();
                     return;
                 }
-                if (!model.get("backup_lakehouse_id") || !(model.get("backup_file_path") || "").trim()) {
+                const backupLh = model.get("backup_lakehouse_id");
+                // The lakehouse must be one of the selected backup workspace's.
+                const backupListed = (currentBackupItems() || []).some((it) => it.id === backupLh);
+                if (!backupLh || !backupListed || !(model.get("backup_file_path") || "").trim()) {
                     model.set("status", { message: "A backup lakehouse and file name/path are required for an in-place conversion.", kind: "error" });
                     model.save_changes();
                     route();
@@ -2740,6 +2743,15 @@ def _dl_migration_attach(
         pqt_file_name = ""
 
         # 1) Save a backup of the existing model before altering it.
+        listed = _list_source_items_payload(backup_ws, "Lakehouse")
+        if not backup_lh or (
+            listed and not any(it.get("id") == str(backup_lh) for it in listed)
+        ):
+            raise ValueError(
+                "The backup lakehouse is not in the selected backup workspace, so "
+                "the in-place conversion was not performed. Select the backup "
+                "lakehouse again."
+            )
         try:
             backup_path = _save_backup_bim(backup_ws, backup_lh, backup_file_path)
         except Exception as e:
@@ -3182,6 +3194,8 @@ def _dl_migration_attach(
         widget.target_workspace_id = workspace_id
         widget.source_workspace_id = workspace_id
         widget.backup_workspace_id = workspace_id
+        # The backup lakehouse belongs to the previous backup workspace.
+        widget.backup_lakehouse_id = ""
         widget.source_item_id = ""
         widget.table_mappings = {}
         widget.conversion_mode = "new"
