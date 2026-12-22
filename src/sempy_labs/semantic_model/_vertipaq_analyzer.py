@@ -54,6 +54,8 @@ function render({ model, el }) {
     let uid = model.get("uid");
     let deltaRunning = false;
     let statusTimer = null;
+    // The fullscreen toggle, kept (with the root element) across re-renders.
+    let fsBtn = null;
     // Workspace / semantic model picker selections (kept across re-renders).
     let pickWs = "";
     let pickDs = "";
@@ -103,56 +105,53 @@ function render({ model, el }) {
         }
     }
 
+    // Swap in the markup of another model without ever detaching the root:
+    // removing the fullscreen element exits native fullscreen, and it cannot be
+    // re-entered from code because requestFullscreen() needs a recent user
+    // click, which has long expired once an analysis finishes.
+    function replaceContents(root, html) {
+        const incoming = document.createElement("template");
+        incoming.innerHTML = html;
+        const container = incoming.content.querySelector(".vpx-container");
+        const next = container ? container.parentElement : null;
+        const nextFsBtn = next ? next.querySelector('[id^="vpx-fs-"]') : null;
+        if (!nextFsBtn || !fsBtn) return false;
+        // Keep the wired button too: it holds the fullscreen state, and wiring
+        // a new one would leave the old one's document listener behind, still
+        // toggling the shared root.
+        nextFsBtn.replaceWith(fsBtn);
+        ["vpx-dark", "vpx-fs"].forEach(function (cls) {
+            next.classList.toggle(cls, root.classList.contains(cls));
+        });
+        root.className = next.className;
+        root.removeAttribute("aria-busy");
+        root.replaceChildren.apply(root, Array.from(next.childNodes));
+        root.scrollTop = 0;
+        Array.from(el.childNodes).forEach(function (node) {
+            if (node !== root) node.remove();
+        });
+        next.remove();
+        el.insertBefore(incoming.content, root);
+        return true;
+    }
+
     function draw() {
-        // Re-rendering (e.g. switching semantic models) replaces the whole
-        // markup, so remember the view state and re-apply it afterwards.
         const prev = rootEl();
-        // Native fullscreen drops the "vpx-fs" overlay class (it is only the
-        // fallback), so also check whether the outgoing root is the fullscreen
-        // element; replacing it below makes the browser exit fullscreen.
-        const wasNativeFs = !!prev && document.fullscreenElement === prev;
-        const wasFs = !!(prev && (prev.classList.contains("vpx-fs") || wasNativeFs));
-        const wasDark = !!(prev && prev.classList.contains("vpx-dark"));
+        const html = model.get("html_content") || "";
         uid = model.get("uid");
-        el.innerHTML = model.get("html_content") || "";
+        const kept = !!prev && replaceContents(prev, html);
+        if (!kept) el.innerHTML = html;
         // innerHTML-injected <script> tags never execute, so run the collected
         // widget JS (tab switching, sorting, filtering, resizing, theme +
         // fullscreen toggles) via a dynamically created <script> element.
         const s = document.createElement("script");
         s.textContent = model.get("script_content") || "";
         el.appendChild(s);
-        const root = rootEl();
-        // Only on a re-render (prev exists): on the first draw the markup
-        // already carries the requested theme.
-        if (root && prev) {
-            // Click the wired buttons so the toggles keep their placeholder /
-            // icon bookkeeping in sync.
-            const themeBtn = el.querySelector("#vpx-theme-" + uid);
-            if (themeBtn && wasDark !== root.classList.contains("vpx-dark")) {
-                themeBtn.click();
-            }
-            const fsBtn = el.querySelector("#vpx-fs-" + uid);
-            if (wasFs && fsBtn && !wasNativeFs) fsBtn.click();
-            if (wasFs && fsBtn && wasNativeFs) {
-                // Removing the old fullscreen root makes the browser exit
-                // fullscreen asynchronously (possibly over several
-                // fullscreenchange events), which would undo an immediate
-                // re-request; re-enter once those events have settled.
-                let restored = false;
-                const restore = function () {
-                    if (restored) return;
-                    restored = true;
-                    document.removeEventListener("fullscreenchange", settle);
-                    if (document.fullscreenElement !== rootEl()) fsBtn.click();
-                };
-                // Fallback in case no fullscreenchange event arrives.
-                let timer = setTimeout(restore, 1000);
-                const settle = function () {
-                    clearTimeout(timer);
-                    timer = setTimeout(restore, 200);
-                };
-                document.addEventListener("fullscreenchange", settle);
-            }
+        if (!kept) {
+            fsBtn = el.querySelector("#vpx-fs-" + uid);
+            // Switching back to this model re-runs its script, which looks the
+            // button up by id; without one the kept button is not wired twice.
+            if (fsBtn) fsBtn.removeAttribute("id");
         }
         wireDelta();
         wirePicker();
