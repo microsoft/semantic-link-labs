@@ -130,9 +130,9 @@ def test_without_purview_the_tool_points_to_a_service_principal_or_device_code()
     _, store, fabric, _ = _adi()
     ren, _ = _ren(store, fabric, purview=False)
     detail = ren.connection["source_access"]["detail"]
-    assert "Service principal (Key Vault)" in detail and "device code" in detail
+    assert "'Service principal'" in detail and "'Microsoft sign-in'" in detail
     with pytest.raises(
-        MigrationBlockedError, match="Service principal \\(Key Vault\\)"
+        MigrationBlockedError, match="'Service principal' or 'Microsoft sign-in'"
     ):
         ren.inventory()
     agent = PurviewToFabricSession(ren, agent="Test Agent")

@@ -55,25 +55,25 @@ DEFINITION_RULES: Dict[str, Tuple[str, str, str, str]] = {
         "Glossary terms (Data Map)",
         PRESERVE,
         "Export accessible definitions and asset/column relationships",
-        "No native glossary creation; no tag stand-in.",
+        "No native glossary creation. Later by default; optional tag mapping by policy.",
     ),
     "term": (
         "Glossary terms (Unified Catalog)",
         PRESERVE,
         "Export accessible definitions and asset/column relationships",
-        "No native glossary creation; no tag stand-in.",
+        "No native glossary creation. Later by default; optional tag mapping by policy.",
     ),
     "critical_data_element": (
         "Critical data elements",
         PRESERVE,
         "Retain definitions and associations",
-        "No glossary/tag conversion.",
+        "No native glossary conversion. Later by default; optional tag mapping by policy.",
     ),
     "classification": (
         "Classification definitions",
         PRESERVE,
         "Retain source object and column identities",
-        "No native classification or tag conversion.",
+        "No native classification conversion. Later by default; optional tag mapping by policy.",
     ),
     "custom_attribute_template": (
         "Custom attribute templates",
@@ -131,18 +131,22 @@ RELATIONSHIP_RULES: Dict[str, Tuple[str, str, str]] = {
         EXECUTE,
         "Approved workspace-to-domain assignment after previewing affected items",
     ),
-    "has_term": ("Term assignments (Data Map)", PRESERVE, "Retained; no tag stand-in"),
+    "has_term": (
+        "Term assignments (Data Map)",
+        PRESERVE,
+        "Retained. Later by default; optional tag mapping by policy",
+    ),
     "related_term": (
         "Term assignments (Unified Catalog)",
         PRESERVE,
-        "Retained; no tag stand-in",
+        "Retained. Later by default; optional tag mapping by policy",
     ),
     "related_critical_data_element": ("CDE assignments", PRESERVE, "Retained"),
     "related_data_product": ("Data-product membership", PRESERVE, "Retained"),
     "classified_as": (
         "Classification assignments",
         PRESERVE,
-        "Retained with object and column identities; no tag stand-in",
+        "Retained with object and column identities. Later by default; optional tag mapping by policy",
     ),
     "contact": (
         "Owners, stewards and contacts",
@@ -231,9 +235,11 @@ SOURCE_RULES: List[Tuple[str, str, str, str, Optional[str]]] = [
     ),
     (
         "Azure Databricks Unity Catalog",
-        EXECUTE,
+        # Landing plans it as guided work unless it finds an existing mirrored
+        # catalog or an external table (_landing.GUIDED_PATHS): Manual, as Plan says.
+        GUIDED,
         "Existing mirrored catalog or eligible storage shortcut",
-        "Match existing catalog items or use an eligible path.",
+        "Match existing catalog items or use an eligible path; no generic mirror is created.",
         _MS,
     ),
     (

@@ -621,9 +621,8 @@ def test_only_native_asset_tags_become_fabric_tags():
         "Critical data elements",
         "Term assignments",
     ):
-        assert (
-            "never" in deferred[capability]["reason"]
-            or "no tag" in deferred[capability]["reason"].lower()
+        assert "Later by default; optional tag mapping by policy" in (
+            deferred[capability]["reason"]
         )
     assert (
         "never promoted or certified" in deferred["Data-product endorsement"]["reason"]

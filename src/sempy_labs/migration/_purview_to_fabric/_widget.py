@@ -2197,11 +2197,12 @@ function render({ model, el }) {
         if (tech) tech.addEventListener("toggle", () => { s.techOpen = tech.open; });
     }
     // What each disposition means for the estate tiles: it moves, it waits, or Fabric has no place.
-    const DISP_FATE = { Execute: "moves", Stretch: "moves", Guided: "moves", "Preserve/defer": "later", Gap: "unsupported" };
+    // The same words as Plan's outcomes (DISPOSITION_WORD): guided work is Manual, a stretch waits.
+    const DISP_FATE = { Execute: "moves", Stretch: "later", Guided: "manual", "Preserve/defer": "later", Gap: "unsupported" };
     const otone = (key) => (OUTCOMES.find((o) => o.key === key) || {}).tone || key;
-    const FATE_TONE = [["moves", otone("automatic"), "Moves"], ["later", otone("later"), "Later"], ["unsupported", otone("skipped"), "Not supported"]];
+    const FATE_TONE = [["moves", otone("automatic"), "Moves"], ["manual", otone("manual"), "Manual"], ["later", otone("later"), "Later"], ["unsupported", otone("skipped"), "Not supported"]];
     function fateOf(dispositions) {
-        const f = { moves: 0, later: 0, unsupported: 0 };
+        const f = { moves: 0, manual: 0, later: 0, unsupported: 0 };
         Object.entries(dispositions || {}).forEach(([d, n]) => { f[DISP_FATE[d] || "later"] += Number(n) || 0; });
         return f;
     }
@@ -2229,12 +2230,11 @@ function render({ model, el }) {
         }).join("");
         return `<div class="pv2fab-tiles pv2fab-etiles" data-testid="discover-tiles">${html}</div>${K.legend(FATE_TONE.map(([, tone, l]) => [tone, l]))}`;
     }
-    const FATE_CHIP = { moves: ["automatic", "Moves"], later: ["later", "Later"], unsupported: ["skipped", "Not supported"] };
+    const FATE_CHIP = { moves: ["automatic", "Moves"], manual: ["manual", "Manual"], later: ["later", "Later"], unsupported: ["skipped", "Not supported"] };
     function sourcesCard(cov) {
         const rows = (cov.by_source || []).map((x) => {
             const fate = FATE_CHIP[DISP_FATE[x.disposition] || "later"];
-            const how = x.disposition === "Guided" ? "Manual" : fate[1];
-            return `<li><span class="pv2fab-src-nm">${K.ico(gi(srcIcon(x.source)), "", "sm")}<b title="${esc(x.behavior || "")}">${esc(x.source)}</b></span><span class="pv2fab-src-to" title="${esc(x.destination || "")}">${ARROW}<span>${esc(x.destination || "")}</span></span><span class="num">${esc(num(x.assets))}</span>${outcomeChip(x.disposition === "Guided" ? "manual" : fate[0], how)}</li>`;
+                        return `<li><span class="pv2fab-src-nm">${K.ico(gi(srcIcon(x.source)), "", "sm")}<b title="${esc(x.behavior || "")}">${esc(x.source)}</b></span><span class="pv2fab-src-to" title="${esc(x.destination || "")}">${ARROW}<span>${esc(x.destination || "")}</span></span><span class="num">${esc(num(x.assets))}</span>${outcomeChip(fate[0], fate[1])}</li>`;
         }).join("");
         return card(I.database, "Data sources", rows ? `<ul class="pv2fab-srclist" data-testid="discover-sources">${rows}</ul>` : `<p class="slls-pv2fab-hint">No technical assets were read.</p>`);
     }
@@ -2249,12 +2249,12 @@ function render({ model, el }) {
         const comingSet = /^(Glossary terms|Critical data elements|Classification definitions|Data products|Term assignments|Classification assignments|Data-product endorsement)/;
         const kept = (plan().deferred || []).filter((d) => !comingSet.test(d.capability || "") && !/assignments$/i.test(d.capability || "")).map((d) => {
             const owners = /owners/i.test(d.capability || "");
-            return `<li data-testid="discover-kept"><span class="pv2fab-src-nm">${K.ico(gi(owners ? "owner" : "later"), "later", "sm")}<b>${esc(owners ? "Owners and stewards" : d.capability)}</b></span><span class="slls-pv2fab-muted">${owners ? "kept on each asset" : esc(num(d.count))} \u00b7 ${esc(d.reason || "")}</span>${K.chip("Kept", "")}<span></span></li>`;
+            return `<li data-testid="discover-kept"><span class="pv2fab-src-nm">${K.ico(gi(owners ? "owner" : "later"), "later", "sm")}<b>${esc(owners ? "Owners and stewards" : d.capability)}</b></span><span class="slls-pv2fab-muted">${owners ? "kept on each asset" : esc(num(d.count))} \u00b7 ${esc(d.reason || "")}</span>${outcomeChip("later")}<span></span></li>`;
         }).join("");
         const acts = `<button class="slls-pv2fab-btn" data-discover-objects="objects" data-testid="discover-objects">${I.scan}<span>Browse objects</span></button><button class="slls-pv2fab-btn" data-discover-objects="concepts" data-testid="discover-concepts">Browse concepts</button>`;
         const body = `<p class="slls-pv2fab-hint">Each Purview object with its curation and what it becomes in Fabric, or each governance concept with its configuration. Both open in Plan with search and filters.</p>` +
             (coming ? `<h4 class="pv2fab-subh">Coming later: Fabric cannot receive these yet</h4><ul class="pv2fab-srclist pv2fab-keptlist">${coming}</ul>` : "") +
-            (kept ? `<h4 class="pv2fab-subh">Kept, no Fabric destination planned</h4><ul class="pv2fab-srclist pv2fab-keptlist">${kept}</ul>` : "") +
+            (kept ? `<h4 class="pv2fab-subh">Later: kept in the migration record, no Fabric destination planned</h4><ul class="pv2fab-srclist pv2fab-keptlist">${kept}</ul>` : "") +
             (coming || kept ? `<p class="slls-pv2fab-hint">Nothing kept for later is written to Fabric or turned into tags, labels or permissions. Each item stays in the migration record with its Purview identity.</p>` : "");
         return `<div data-testid="discover-objects-card">${card(I.scan, "Objects and concepts", body, acts)}</div>`;
     }
@@ -2579,7 +2579,7 @@ function render({ model, el }) {
             ["connect", "Connect", "done", `${c.purview_account || "Purview"} \u2192 ${c.workspace_name || "Fabric"}`, "Connected"],
             ["discover", "Discover", h.snapshot_status === "partial" ? "needs" : "done", `${num(assetCount(h.assets))} assets \u00b7 ${num(total)} changes`, h.snapshot_status === "partial" ? "Partial" : "Read"],
             ["policy", "Policy", p.problem ? "needs" : p.adopted ? (s.polDirty ? "needs" : "done") : "active", p.problem ? "Your saved policy needs attention" : p.adopted ? `${p.label || "My rules"}${p.edits ? ` \u00b7 ${num(p.edits)} edit${p.edits === 1 ? "" : "s"}` : ""}` : "No policy yet: every decision is yours", p.problem ? "Review" : p.adopted ? (s.polDirty ? "Unsaved" : "Set") : "Choose"],
-            ["questions", "Open decisions", questions || needs ? "needs" : "done", questions ? `${num(questions)} decision${questions === 1 ? "" : "s"} to make (${num(needs)} changes)` : needs ? `${num(needs)} changes need you` : "Nothing needs you", questions || needs ? "Needs you" : "Answered"],
+            ["questions", "Open decisions", questions || needs ? "needs" : "done", questions ? `${num(questions)} decision${questions === 1 ? "" : "s"} to make (${num(needs)} changes)` : needs ? `${num(needs)} change${needs === 1 ? " needs" : "s need"} you` : "Nothing needs you", questions || needs ? "Needs you" : "Answered"],
             ["run", "Run", applied && !approved && !ready ? "done" : approved || ready ? "active" : "todo", `${num(ready)} ready to approve \u00b7 ${num(approved)} approved \u00b7 ${num(applied)} applied`, applied && !approved && !ready ? "Done" : approved ? "Approved" : ready ? "Ready" : "Not yet"],
             ["verify", "Verify", (model.get("closeout") || {}).accepted ? "done" : applied ? "active" : "todo", applied ? "Check readiness and close out" : "After the first run", (model.get("closeout") || {}).accepted ? "Closed" : "Not yet"],
         ];
@@ -3174,7 +3174,7 @@ function render({ model, el }) {
         const pct = items ? (resolved >= items ? 100 : Math.min(99, Math.round(100 * resolved / items))) : (left || w.problem ? 0 : 100);
         const later = qRows().filter((r) => qLater(r) && !r.done).length, mc = manualCount();
         const extra = [[later, `${num(later)} can wait (Later)`], [mc.tasks, `${manualText(mc)}, listed in Run`]].filter(([n]) => n).map(([, t]) => ` \u00b7 ${t}`).join("");
-        const sub = left || changes ? `${num(changes)} change${changes === 1 ? "" : "s"} need you${extra}` : w.problem ? "Open decisions are unavailable; completion has not been checked." : `Nothing needs you${extra}`;
+        const sub = left || changes ? `${num(changes)} change${changes === 1 ? " needs" : "s need"} you${extra}` : w.problem ? "Open decisions are unavailable; completion has not been checked." : `Nothing needs you${extra}`;
         const mode = dtab() === "worklist" && left ? `<div class="pv2fab-seg pv2fab-qmode" role="tablist" aria-label="Show open decisions as"><button role="tab" aria-selected="${s.qMode !== "list"}" data-q-mode="focus" data-testid="q-mode-focus">Focus</button><button role="tab" aria-selected="${s.qMode === "list"}" data-q-mode="list" data-testid="q-mode-list">List</button></div>` : "";
         return `<div class="slls-pv2fab-hero gl-hero" data-testid="decide-hero"><div class="slls-pv2fab-hero-n" data-testid="decisions-left">${w.problem && !left ? "\u2014" : esc(num(left))}</div>
             <div class="slls-pv2fab-hero-text"><div class="gl-hero-top"><strong>${left === 1 ? "Open decision" : "Open decisions"}</strong><span class="slls-pv2fab-muted">${esc(sub)}</span></div>
@@ -3199,7 +3199,7 @@ function render({ model, el }) {
         const params = v.params || {};
         const chip = ([k, n, cls]) => `<span class="slls-pv2fab-chip ${cls || ""}"><strong>${esc(num(n))}</strong> ${esc(k)}</span>`;
         const done = t.groups ? Math.round(100 * (t.assigned || 0) / t.groups) : 0;
-        const cards = `<div class="slls-pv2fab-sharebar" role="img" aria-label="${esc(num(t.assigned || 0))} of ${esc(num(t.groups))} sources set"><div class="slls-pv2fab-fill" style="width:${done}%"></div></div><div class="slls-pv2fab-chips">${[["sources", t.groups], ["set", t.assigned], ["need a destination", t.unassigned, t.unassigned ? "warn" : ""], ["need a lakehouse", t.incomplete, t.incomplete ? "warn" : ""], ["new workspaces planned", t.new_workspaces], ["new lakehouses planned", t.new_lakehouses]].map(chip).join("")}</div>`;
+        const cards = `<div class="slls-pv2fab-sharebar" role="img" aria-label="${esc(num(t.assigned || 0))} of ${esc(num(t.groups))} sources set"><div class="slls-pv2fab-fill" style="width:${done}%"></div></div><div class="slls-pv2fab-chips">${[["sources", t.groups], ["set", t.assigned], [t.unassigned === 1 ? "needs a destination" : "need a destination", t.unassigned, t.unassigned ? "warn" : ""], [t.incomplete === 1 ? "needs a lakehouse" : "need a lakehouse", t.incomplete, t.incomplete ? "warn" : ""], ["new workspaces planned", t.new_workspaces], ["new lakehouses planned", t.new_lakehouses]].map(chip).join("")}</div>`;
         const rowHtml = (g) => {
             const rec = g.recommendation;
             const parts = crumbParts(g.where);
@@ -3586,7 +3586,7 @@ function render({ model, el }) {
     const POL_SAFETY = [
         "Nothing is written to Fabric until you approve it in Run.",
         "An approval is voided when its source, destination or plan entry changes.",
-        "The tool never creates Fabric connections or reuses source credentials.",
+        "The tool never creates a Fabric connection on its own (you can create one with credentials you enter) and never reuses source credentials.",
         "A denied write is never retried as someone else.",
     ];
     function polMappings() {
@@ -3660,7 +3660,7 @@ function render({ model, el }) {
         const pt = s.polTab || "rules";
         const prof = p.profile || {};
         const updateNotice = p.update ? `<div class="slls-pv2fab-note" data-testid="policy-update-notice">${esc(prof.name || p.label || "Your profile")} has been updated \u00b7 <button class="slls-pv2fab-link" data-pol-update-preview data-testid="policy-update">Review what changed</button> \u00b7 <button class="slls-pv2fab-link" data-pol-update-adopt ${busyAttr()}>Update</button></div>` : "";
-        const head = `<div class="pol-current" data-testid="policy-current"><div><b>${esc(p.label || "My rules")}</b>${prof.version && !String(p.label || "").endsWith(prof.version) ? ` <span class="slls-pv2fab-muted">${esc(prof.version)}</span>` : ""}<span class="slls-pv2fab-muted"> · ${esc(num(p.edits))} edits · ${esc(num(p.mine))} of your rules · </span><button class="slls-pv2fab-link" data-plan-source="you" data-testid="policy-your-decisions">${esc(num(p.your_decisions || 0))} decisions made by you</button>${p.imported ? `<span class="slls-pv2fab-muted"> · imported from ${esc(p.imported.name)}</span>` : ""}</div><div class="pol-current-acts"><button class="slls-pv2fab-btn" data-pol-profiles aria-expanded="${!!s.polProfilesOpen}">${s.polProfilesOpen ? "Hide profiles" : "Change profile"}</button>${tools}</div></div>${updateNotice}${s.polProfilesOpen ? polProfiles() : ""}`;
+        const head = `<div class="pol-current" data-testid="policy-current"><div><b>${esc(p.label || "My rules")}</b>${prof.version && !String(p.label || "").endsWith(prof.version) ? ` <span class="slls-pv2fab-muted">${esc(prof.version)}</span>` : ""}<span class="slls-pv2fab-muted"> · ${esc(num(p.edits))} edit${p.edits === 1 ? "" : "s"} · ${esc(num(p.mine))} of your rule${p.mine === 1 ? "" : "s"} · </span><button class="slls-pv2fab-link" data-plan-source="you" data-testid="policy-your-decisions">${esc(num(p.your_decisions || 0))} decision${p.your_decisions === 1 ? "" : "s"} made by you</button>${p.imported ? `<span class="slls-pv2fab-muted"> · imported from ${esc(p.imported.name)}</span>` : ""}</div><div class="pol-current-acts"><button class="slls-pv2fab-btn" data-pol-profiles aria-expanded="${!!s.polProfilesOpen}">${s.polProfilesOpen ? "Hide profiles" : "Change profile"}</button>${tools}</div></div>${updateNotice}${s.polProfilesOpen ? polProfiles() : ""}`;
         let body = "";
         if (pt === "mappings") body = polMappings();
         else if (pt === "structure") body = polStructure();
@@ -4745,7 +4745,7 @@ function render({ model, el }) {
         const node = (path, name, n, needs, cls, extra, detail = {}) => {
             const tag = structure ? "div" : "button";
             const marker = structure && detail.marker ? detail.marker === "Later" ? outcomeChip("later") : `<span class="ui-chip" data-tone="${detail.marker === "New" ? "approved" : "neutral"}">${esc(detail.marker)}</span>` : "";
-            return `<${tag} class="pv2fab-tnode ${cls} ${!structure && dest === path ? "on" : ""}" ${structure ? "" : `data-obj-dest="${esc(path)}" aria-pressed="${dest === path}" ${extra || ""}`}>${cls === "d" ? `${structure ? "" : caret(path)}${K.ico(gi("fabric_domain"), "fab", "sm")}` : cls === "w" ? `${!structure && extra ? caret(path) : ""}${K.ico(gi("workspace"), "", "sm")}` : cls === "i" ? K.ico(gi("lakehouse"), "fab", "sm") : ""}<span class="nm" title="${esc(name)}">${esc(name)}</span>${marker}${needs ? `<span class="pv2fab-qdot c-medium" title="${esc(num(needs))} need you" aria-label="${esc(num(needs))} need you"></span>` : ""}${n != null ? `<span class="n" ${structure ? 'title="Source groups"' : ""}>${esc(num(n))}</span>` : ""}</${tag}>${structure && detail.note ? `<div class="pv2fab-tree-note" data-testid="tpl-kept">${esc(detail.note)}</div>` : ""}`;
+            return `<${tag} class="pv2fab-tnode ${cls} ${!structure && dest === path ? "on" : ""}" ${structure ? "" : `data-obj-dest="${esc(path)}" aria-pressed="${dest === path}" ${extra || ""}`}>${cls === "d" ? `${structure ? "" : caret(path)}${K.ico(gi("fabric_domain"), "fab", "sm")}` : cls === "w" ? `${!structure && extra ? caret(path) : ""}${K.ico(gi("workspace"), "", "sm")}` : cls === "i" ? K.ico(gi("lakehouse"), "fab", "sm") : ""}<span class="nm" title="${esc(name)}">${esc(name)}</span>${marker}${needs ? `<span class="pv2fab-qdot c-medium" title="${esc(num(needs))} ${needs === 1 ? "needs" : "need"} you" aria-label="${esc(num(needs))} ${needs === 1 ? "needs" : "need"} you"></span>` : ""}${n != null ? `<span class="n" ${structure ? 'title="Source groups"' : ""}>${esc(num(n))}</span>` : ""}</${tag}>${structure && detail.note ? `<div class="pv2fab-tree-note" data-testid="tpl-kept">${esc(detail.note)}</div>` : ""}`;
         };
         const all = nodes.reduce((a, d) => a + d.count, 0);
         const html = nodes.map((d) => {
@@ -4924,22 +4924,22 @@ function render({ model, el }) {
             const open = kids.length && (want !== undefined ? want : has(n));
             const tog = kids.length ? `<button type="button" class="pv2fab-xtog" data-x-tree-toggle="${esc(n.id)}" aria-expanded="${!!open}" aria-label="${open ? "Collapse" : "Expand"} ${esc(n.n)}">${CHEV(!!open)}</button>` : '<span class="pv2fab-xtog-pad" aria-hidden="true"></span>';
             const count = lens === "concept" && !n.count && n.items ? `${num(n.items)} item${n.items === 1 ? "" : "s"}` : num(n.count);
-            const row = `<div class="pv2fab-xnode d${depth}${cur === n.id ? " on" : ""}" role="treeitem" aria-level="${depth + 1}" aria-selected="${cur === n.id}"${kids.length ? ` aria-expanded="${!!open}"` : ""}>${tog}<button type="button" class="pv2fab-xnodebtn" data-x-node="${esc(n.id)}" data-testid="x-node" title="${esc(n.n)}">${K.ico(gi(n.i), lens === "destination" && depth === 0 ? "fab" : "", "sm")}<span class="nm">${esc(n.n)}</span>${n.new ? '<span class="ui-chip" data-tone="approved">New</span>' : ""}${n.needs ? `<span class="pv2fab-qdot c-medium" title="${esc(num(n.needs))} need you" aria-label="${esc(num(n.needs))} need you"></span>` : ""}<span class="n">${esc(count)}</span></button></div>`;
+            const row = `<div class="pv2fab-xnode d${depth}${cur === n.id ? " on" : ""}" role="treeitem" aria-level="${depth + 1}" aria-selected="${cur === n.id}"${kids.length ? ` aria-expanded="${!!open}"` : ""}>${tog}<button type="button" class="pv2fab-xnodebtn" data-x-node="${esc(n.id)}" data-testid="x-node" title="${esc(n.n)}">${K.ico(gi(n.i), lens === "destination" && depth === 0 ? "fab" : "", "sm")}<span class="nm">${esc(n.n)}</span>${n.new ? '<span class="ui-chip" data-tone="approved">New</span>' : ""}${n.needs ? `<span class="pv2fab-qdot c-medium" title="${esc(num(n.needs))} ${n.needs === 1 ? "needs" : "need"} you" aria-label="${esc(num(n.needs))} ${n.needs === 1 ? "needs" : "need"} you"></span>` : ""}<span class="n">${esc(count)}</span></button></div>`;
             return row + (open ? `<div role="group">${kids.map((k) => line(k, depth + 1)).join("")}</div>` : "");
         };
         const head = X_LENSES.find(([k]) => k === lens);
-        const all = `<div class="pv2fab-xnode d0 a${cur ? "" : " on"}" role="treeitem" aria-level="1" aria-selected="${!cur}"><span class="pv2fab-xtog-pad" aria-hidden="true"></span><button type="button" class="pv2fab-xnodebtn" data-x-node="" data-testid="x-node-all">${K.ico(I.listTree, "", "sm")}<span class="nm">Everything</span>${t.needs ? `<span class="pv2fab-qdot c-medium" title="${esc(num(t.needs))} need you"></span>` : ""}<span class="n">${esc(num(lens === "concept" ? (t.nodes || []).reduce((a, n) => a + (n.count || 0), 0) : t.total || 0))}</span></button></div>`;
+        const all = `<div class="pv2fab-xnode d0 a${cur ? "" : " on"}" role="treeitem" aria-level="1" aria-selected="${!cur}"><span class="pv2fab-xtog-pad" aria-hidden="true"></span><button type="button" class="pv2fab-xnodebtn" data-x-node="" data-testid="x-node-all">${K.ico(I.listTree, "", "sm")}<span class="nm">Everything</span>${t.needs ? `<span class="pv2fab-qdot c-medium" title="${esc(num(t.needs))} ${t.needs === 1 ? "needs" : "need"} you"></span>` : ""}<span class="n">${esc(num(lens === "concept" ? (t.nodes || []).reduce((a, n) => a + (n.count || 0), 0) : t.total || 0))}</span></button></div>`;
         return `<nav class="pv2fab-ptree pv2fab-xtree" aria-label="${esc(head[1])}" data-testid="x-tree"><div class="pv2fab-ptree-h">${esc(head[2])}</div><div role="tree" aria-label="${esc(head[1])}">${all}${(t.nodes || []).map((n) => line(n, 0)).join("")}</div></nav>`;
     }
     function xFacts(list) { return `<div class="pv2fab-xfacts">${list.filter(([, n, show]) => show !== false).map(([k, n, tone]) => `<span class="pv2fab-xfact${tone ? ` ${tone}` : ""}"><b>${esc(num(n))}</b> ${esc(k)}</span>`).join("")}</div>`; }
     function xCardHtml(v) {
         const c = v.card || {};
         const head = (icon, tone, title, sub, acts) => `<section class="pv2fab-xcard" data-testid="x-card" data-type="${esc(c.type || "")}"><div class="pv2fab-xcard-h">${K.ico(icon ? gi(icon) : I.listTree, tone || "", "")}<div class="pv2fab-xcard-t"><h3>${esc(title)}</h3>${sub ? `<div class="slls-pv2fab-muted">${sub}</div>` : ""}</div><div class="pv2fab-xcard-acts">${acts || ""}</div></div>`;
-        const needs = c.needs ? [["need you", c.needs, "warn"]] : [];
+        const needs = c.needs ? [[c.needs === 1 ? "needs you" : "need you", c.needs, "warn"]] : [];
         if (c.type === "root") {
             const lens = c.lens || xLens();
             const where = lens !== "concept" && c.sources ? `<button class="slls-pv2fab-btn" data-x-where aria-expanded="${!!s.xWhere}" data-testid="x-review-dest">${I.database}<span>${s.xWhere ? "Hide destinations" : "Review all destinations"}</span></button>` : "";
-            const dests = lens !== "concept" && c.sources ? xFacts([["sources set", c.set || 0], ["need a destination", c.unassigned || 0, c.unassigned ? "warn" : ""], ["need a lakehouse", c.incomplete || 0, c.incomplete ? "warn" : ""], ["new workspaces planned", c.new_workspaces || 0, (c.new_workspaces || 0) > 0 ? "" : false], ["new lakehouses planned", c.new_lakehouses || 0, (c.new_lakehouses || 0) > 0 ? "" : false]]) : "";
+            const dests = lens !== "concept" && c.sources ? xFacts([["sources set", c.set || 0], [c.unassigned === 1 ? "needs a destination" : "need a destination", c.unassigned || 0, c.unassigned ? "warn" : ""], [c.incomplete === 1 ? "needs a lakehouse" : "need a lakehouse", c.incomplete || 0, c.incomplete ? "warn" : ""], ["new workspaces planned", c.new_workspaces || 0, (c.new_workspaces || 0) > 0 ? "" : false], ["new lakehouses planned", c.new_lakehouses || 0, (c.new_lakehouses || 0) > 0 ? "" : false]]) : "";
             const text = { source: "Every change, under the Purview source it comes from.", destination: "Every change, under the place it lands in Fabric.", concept: "Governance concepts and the changes that carry them to Fabric." }[lens];
             return head(null, "", lens === "concept" ? "All governance concepts" : "Everything in the plan", esc(text), where) + xFacts([["changes", c.changes || 0], ...needs]) + dests + "</section>";
         }
@@ -5922,7 +5922,7 @@ function render({ model, el }) {
     function reportHtml(r, c) {
         const VERDICT = { complete: ["Complete", "done"], accept: ["Waiting for acceptance", "needs"], incomplete: ["Not complete", "blocked"] };
         const past = (c.reports || []).map((x) => { const v = VERDICT[x.verdict] || VERDICT.incomplete; return `<li data-testid="report-row">${I.history}<span><b>${esc(ago(x.at))}</b><small>${esc(x.by || "")} \u00b7 ${esc(num(x.total))} fields</small></span><span class="ui-chip" data-tone="${v[1]}">${esc(v[0])}</span></li>`; }).join("");
-        const dl = `<div class="pv2fab-export-group" role="group" aria-label="Download the checklist"><span>Checklist</span><button class="slls-pv2fab-btn" data-readiness-download data-testid="readiness-download">${I.download}<span>CSV and JSON</span></button></div>`;
+        const dl = `<div class="pv2fab-export-group" role="group" aria-label="Download the checklist"><span>Checklist</span><button class="slls-pv2fab-btn" data-readiness-download data-testid="readiness-download">${I.download}<span>Markdown</span></button></div>`;
         return closeoutCard() + card(I.download, "Downloads", `<p class="slls-pv2fab-hint">The checklist holds every outstanding change and customer check; the closeout exports hold keys, outcomes and hashes, never values.</p>${dl}`) +
             card(I.history, "Past reports", past ? `<ul class="pv2fab-reports">${past}</ul>` : `<p class="slls-pv2fab-hint">No closeout generated yet.</p>`);
     }
@@ -12803,7 +12803,7 @@ class MigrationController(
                 (
                     (
                         "Your organization blocks device code sign-in (Conditional Access). "
-                        "Use a service principal instead: choose 'Service principal (Key Vault)' "
+                        "Use a service principal instead: choose 'Service principal' "
                         "and give the Key Vault and secret names."
                     )
                     if _CONDITIONAL_ACCESS.search(str(exc))

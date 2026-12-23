@@ -63,6 +63,9 @@ const live = require("./live.js");
   await click($("[data-density-toggle]")); const d2 = rootEl.getAttribute("data-density");
   out(d1 !== d2, `#7 density toggles both ways (${d1} -> ${d2})`);
   await click($('[data-step="discover"]'));
+  // Training findings: collections counted "later" on the tiles but "Kept" in the list.
+  const keptRows = $$('[data-testid="discover-kept"]');
+  out(keptRows.length > 0 && keptRows.every((r) => /Later/.test(r.textContent) && ![...r.querySelectorAll(".ui-chip, .slls-pv2fab-chip")].some((c) => c.textContent.trim() === "Kept")), "Discover's kept list uses the tiles' word: Later");
   const cell = $("[data-drill-queue]") || $("[data-explore-path]");
   out(cell && cell.tagName === "BUTTON", "#7 explore cells are buttons");
   if ($("[data-explore-path]")) { await click($("[data-explore-path]")); }

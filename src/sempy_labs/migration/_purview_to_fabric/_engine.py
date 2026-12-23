@@ -337,8 +337,8 @@ class MigrationSession:
         # How to get a Purview read when this identity has none.
         self.purview_hint = (
             "A notebook's own identity cannot get Purview tokens: on the Connect tab, set "
-            "Purview authentication to 'Service principal (Key Vault)' or 'Sign in "
-            "(device code)' and connect again, or ask someone with Purview read access "
+            "Purview authentication to 'Service principal' or 'Microsoft sign-in' "
+            "and connect again, or ask someone with Purview read access "
             "to run it."
         )
         # Plan storage (_plan_storage.py): per plan kind, the order and hashes of the

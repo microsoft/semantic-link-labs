@@ -1,4 +1,4 @@
-# Conservative / regulated 1.0: nothing is settled; a person decides every change
+# Conservative / regulated 1.1.0: nothing is settled; a person decides every change
 # (spec AC-92.19). Data products stay deferred (AC-92.20).
 schema: p2f-policy/1
 id: conservative
@@ -12,8 +12,9 @@ description: >-
   domain administrator change is asked, and so are new workspaces and guided
   work. Stale items are asked rather than
   deferred, no tags are created for deferred concepts, confidence is capped at
-  Medium, and the first domain is piloted as wave 1. Hidden work is listed with
-  All items > Hidden by policy (export it as CSV for the record).
+  Medium, and the first domain is piloted as wave 1. Skipped work is listed in
+  Plan > Explore under the "Later and skipped" view (export it as CSV for the
+  record).
 refs:
   - https://learn.microsoft.com/en-us/power-bi/guidance/fabric-adoption-roadmap-governance
 mappings:

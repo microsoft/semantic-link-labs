@@ -1998,22 +1998,22 @@ class Planner:
             (
                 "glossary_term",
                 "Glossary terms (Data Map)",
-                "No native glossary in this release; never turned into tags.",
+                "No native glossary in this release. Later by default; optional tag mapping by policy.",
             ),
             (
                 "term",
                 "Glossary terms (Unified Catalog)",
-                "No native glossary in this release; never turned into tags.",
+                "No native glossary in this release. Later by default; optional tag mapping by policy.",
             ),
             (
                 "critical_data_element",
                 "Critical data elements",
-                "Preserved; never turned into tags or terms.",
+                "Preserved; never turned into terms. Later by default; optional tag mapping by policy.",
             ),
             (
                 "classification",
                 "Classification definitions",
-                "Preserved; never turned into tags or labels.",
+                "Preserved; never turned into labels. Later by default; optional tag mapping by policy.",
             ),
             (
                 "collection",
@@ -2060,12 +2060,20 @@ class Planner:
                 relation_counts.get(rel["relation"], 0) + 1
             )
         for relation, label, reason in (
-            ("has_term", "Term assignments", "Preserved; no tag stand-in."),
-            ("related_term", "Term assignments", "Preserved; no tag stand-in."),
+            (
+                "has_term",
+                "Term assignments",
+                "Preserved. Later by default; optional tag mapping by policy.",
+            ),
+            (
+                "related_term",
+                "Term assignments",
+                "Preserved. Later by default; optional tag mapping by policy.",
+            ),
             (
                 "classified_as",
                 "Classification assignments",
-                "Preserved; no tag or label stand-in.",
+                "Preserved; no label stand-in. Later by default; optional tag mapping by policy.",
             ),
             (
                 "contact",

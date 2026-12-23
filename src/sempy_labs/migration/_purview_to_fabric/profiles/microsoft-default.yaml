@@ -1,4 +1,4 @@
-# Microsoft default 1.0: today's built-in recommendations, made explicit as rules
+# Microsoft default 1.1.0: today's built-in recommendations, made explicit as rules
 # (spec FR-92, AC-92.17), plus the published-guidance rules of the research catalog.
 # A profile is data: it is validated and never executed. See CONTRIBUTING.md.
 schema: p2f-policy/1
@@ -109,7 +109,7 @@ rules:
     priority: 20
     when: {type: [shortcut, mirror]}
     then: {accept: connection}
-    rationale: Connections carry credentials, so you approve each one; the tool never creates one.
+    rationale: Connections carry credentials, so you approve each one; the tool never creates one on its own; you can create one with credentials you enter.
     refs: [FR-82, AC-82.3]
   - id: databricks-connection-by-account
     title: For Databricks, use the ADLS connection of the same storage account

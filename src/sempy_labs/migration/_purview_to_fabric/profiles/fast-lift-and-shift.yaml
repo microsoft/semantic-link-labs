@@ -1,4 +1,4 @@
-# Fast lift-and-shift 1.0: maximize coverage quickly, accepting reversible mistakes
+# Fast lift-and-shift 1.1.0: maximize coverage quickly, accepting reversible mistakes
 # (research report section 7). Safety rules still hold: Highly Confidential items are
 # asked, grants and default labels are never settled, data products stay deferred.
 schema: p2f-policy/1

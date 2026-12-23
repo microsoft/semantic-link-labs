@@ -289,7 +289,7 @@ SOURCE_COVERAGE_ROWS = [
     ("Azure Databricks Hive Metastore", "OneLake shortcut to eligible backing storage",
      EXECUTE, SHORTCUT, "azure_databricks_table", "databricks://adb-1.azuredatabricks.net/hive_metastore/default/sales"),
     ("Azure Databricks Unity Catalog", "Existing mirrored catalog or eligible storage shortcut; Data Source item via Metadata Sync",
-     EXECUTE, GUIDED_PATH, "azure_databricks_unity_catalog_table", "databricks://adb-1.azuredatabricks.net/main/sales/orders"),
+     GUIDED, GUIDED_PATH, "azure_databricks_unity_catalog_table", "databricks://adb-1.azuredatabricks.net/main/sales/orders"),
     ("Azure Dedicated SQL pool (formerly SQL DW)", "Preserve only", PRESERVE, NONE, "azure_synapse_dedicated_sql_table", "mssql://contoso-syn.sql.azuresynapse.net/pool/dbo/Orders"),
     ("Azure Files", "Preserve only", GAP, NONE, "azure_file_share", "https://contosofiles.file.core.windows.net/share"),
     ("Azure Machine Learning", "Preserve only", PRESERVE, NONE, "azure_ml_workspace", "azureml://contoso-ml"),
