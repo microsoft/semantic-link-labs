@@ -110,7 +110,11 @@ function render({ model, el }) {
         // Re-rendering (e.g. switching semantic models) replaces the whole
         // markup, so remember the view state and re-apply it afterwards.
         const prev = rootEl();
-        const wasFs = !!(prev && prev.classList.contains("vpx-fs"));
+        // Native fullscreen drops the "vpx-fs" overlay class (it is only the
+        // fallback), so also check whether the outgoing root is the fullscreen
+        // element; replacing it below makes the browser exit fullscreen.
+        const wasNativeFs = !!prev && document.fullscreenElement === prev;
+        const wasFs = !!(prev && (prev.classList.contains("vpx-fs") || wasNativeFs));
         const wasDark = !!(prev && prev.classList.contains("vpx-dark"));
         uid = model.get("uid");
         el.innerHTML = model.get("html_content") || "";
@@ -131,7 +135,27 @@ function render({ model, el }) {
                 themeBtn.click();
             }
             const fsBtn = el.querySelector("#vpx-fs-" + uid);
-            if (wasFs && fsBtn) fsBtn.click();
+            if (wasFs && fsBtn && !wasNativeFs) fsBtn.click();
+            if (wasFs && fsBtn && wasNativeFs) {
+                // Removing the old fullscreen root makes the browser exit
+                // fullscreen asynchronously (possibly over several
+                // fullscreenchange events), which would undo an immediate
+                // re-request; re-enter once those events have settled.
+                let restored = false;
+                const restore = function () {
+                    if (restored) return;
+                    restored = true;
+                    document.removeEventListener("fullscreenchange", settle);
+                    if (document.fullscreenElement !== rootEl()) fsBtn.click();
+                };
+                // Fallback in case no fullscreenchange event arrives.
+                let timer = setTimeout(restore, 1000);
+                const settle = function () {
+                    clearTimeout(timer);
+                    timer = setTimeout(restore, 200);
+                };
+                document.addEventListener("fullscreenchange", settle);
+            }
         }
         wireDelta();
         wirePicker();
