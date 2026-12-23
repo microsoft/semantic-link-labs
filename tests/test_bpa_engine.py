@@ -705,3 +705,240 @@ def test_run_model_bpa_runs_the_analyzer(monkeypatch):
             "extended": True,
         }
     ]
+
+
+def test_model_bpa_rules_does_not_load_the_analysis_services_client(monkeypatch):
+    import sempy.fabric._client._utils as sempy_utils
+    from sempy_labs import _model_bpa_rules
+
+    def fail():
+        raise AssertionError("The Analysis Services client was loaded.")
+
+    monkeypatch.setattr(sempy_utils, "_init_analysis_services", fail)
+    monkeypatch.setattr(_model_bpa_rules._LazyTOM, "_module", None)
+
+    rules = _model_bpa_rules.model_bpa_rules()
+
+    assert len(rules) > 0
+    assert engine.rules_payload(rules)
+
+
+def _bpa_widget(monkeypatch, tom=None):
+    """Displays the analyzer against a fake model; returns the widget and a sender."""
+
+    import IPython.display
+    from sempy_labs import _ui_components
+    from sempy_labs.semantic_model import _bpa
+
+    _offline_bpa(monkeypatch, tom or _FakeTom())
+    shown = []
+    monkeypatch.setattr(IPython.display, "display", shown.append)
+    monkeypatch.setattr(_bpa, "_reset_fabric_session_timeout", lambda: 0)
+    monkeypatch.setattr(_bpa, "_SCAN_STEP_SECONDS", 0)
+    monkeypatch.setattr(_ui_components, "list_picker_datasets", lambda *a: [])
+
+    _bpa.bpa(check_dependencies=False)
+    widget = shown[0]
+
+    def send(**payload):
+        widget.pending_action = payload
+        widget.run += 1
+
+    return widget, send
+
+
+def _run_steps(widget, send, job, cancel_after=None):
+    """Answers each progress report with the next step, as the frontend does."""
+
+    steps = 0
+    while not widget.progress.get("ended"):
+        assert widget.progress["job"] == job and widget.busy
+        if cancel_after is not None and steps == cancel_after:
+            send(action="scan_cancel", job=job)
+            break
+        send(action="scan_step", job=job, seq=widget.progress["seq"])
+        steps += 1
+    return steps
+
+
+def test_bpa_widget_starts_with_the_rules_loaded(monkeypatch):
+    widget, _ = _bpa_widget(monkeypatch)
+
+    assert sorted(r["name"] for r in widget.rules) == sorted(_rules()["Rule Name"])
+
+
+def test_bpa_widget_analyzes_a_model_in_steps(monkeypatch):
+    widget, send = _bpa_widget(monkeypatch)
+
+    send(action="run_scan", job="j1", dataset_id="ds-id", dataset_name="Sales Model")
+    assert widget.progress["phase"] == "connecting"
+    steps = _run_steps(widget, send, "j1")
+
+    # Connect, then one rule per step.
+    assert steps == 3
+    assert widget.progress == {"job": "j1", "ended": True}
+    assert not widget.busy
+    assert widget.screen == "results"
+    assert widget.dataset_name == "Sales Model"
+    assert [v["objectName"] for v in widget.violations] == ["date"]
+
+
+def test_bpa_widget_cancels_between_steps_and_keeps_partial_results(monkeypatch):
+    widget, send = _bpa_widget(monkeypatch)
+
+    send(action="run_scan", job="j1", dataset_id="ds-id", dataset_name="Sales Model")
+    _run_steps(widget, send, "j1", cancel_after=2)
+
+    assert widget.progress == {"job": "j1", "ended": True}
+    assert not widget.busy
+    assert widget.screen == "results"
+    assert [v["objectName"] for v in widget.violations] == ["date"]
+    assert "cancelled" in widget.status["message"]
+
+
+def test_bpa_widget_cancel_before_any_rule_ran_keeps_the_current_screen(monkeypatch):
+    widget, send = _bpa_widget(monkeypatch)
+
+    send(action="run_scan", job="j1", dataset_id="ds-id", dataset_name="Sales Model")
+    _run_steps(widget, send, "j1", cancel_after=1)
+
+    assert widget.screen == "select"
+    assert widget.violations == []
+    assert widget.status == {"message": "Analysis cancelled.", "kind": "info"}
+
+
+def test_bpa_widget_ignores_repeated_and_stale_scan_messages(monkeypatch):
+    widget, send = _bpa_widget(monkeypatch)
+
+    send(action="run_scan", job="j1", dataset_id="ds-id", dataset_name="Sales Model")
+    seq = widget.progress["seq"]
+    # A resent start or step does not restart or advance the analysis.
+    send(action="run_scan", job="j1", dataset_id="ds-id")
+    send(action="scan_step", job="j1", seq=seq)
+    after_step = dict(widget.progress)
+    send(action="scan_step", job="j1", seq=seq)
+    assert widget.progress == after_step
+
+    _run_steps(widget, send, "j1")
+    # Messages about an analysis that is over are answered with "ended".
+    send(action="scan_step", job="j0", seq=1)
+    assert widget.progress == {"job": "j0", "ended": True}
+    assert not widget.busy
+
+
+def test_bpa_widget_queues_an_action_received_while_another_runs(monkeypatch):
+    import contextlib
+    import sempy_labs.tom
+
+    tom = _FakeTom()
+    widget, send = _bpa_widget(monkeypatch, tom)
+    handled = []
+
+    @contextlib.contextmanager
+    def connect(dataset, workspace, readonly):
+        # Some hosts deliver a widget message while another is being handled.
+        send(action="load_rules")
+        handled.append("connected")
+        yield tom
+
+    monkeypatch.setattr(sempy_labs.tom, "connect_semantic_model", connect)
+    widget.observe(lambda c: handled.append("rules"), names=["rules"])
+    widget.rules = []
+    handled.clear()
+
+    send(action="run_scan", job="j1", dataset_id="ds-id", dataset_name="Sales Model")
+    send(action="scan_step", job="j1", seq=widget.progress["seq"])
+
+    assert handled == ["connected", "rules"]
+    _run_steps(widget, send, "j1")
+    assert widget.screen == "results"
+
+
+def test_bpa_widget_reports_a_bulk_model_that_cannot_be_analyzed(monkeypatch):
+    import contextlib
+    import sempy_labs.tom
+
+    tom = _FakeTom()
+    widget, send = _bpa_widget(monkeypatch, tom)
+
+    def connect(dataset, workspace, readonly):
+        if dataset == "bad":
+            raise RuntimeError("no access")
+        return contextlib.nullcontext(tom)
+
+    monkeypatch.setattr(sempy_labs.tom, "connect_semantic_model", connect)
+    targets = [
+        {"workspace_id": "ws-id", "dataset_id": "bad", "dataset_name": "Bad"},
+        {"workspace_id": "ws-id", "dataset_id": "ds-id", "dataset_name": "Good"},
+    ]
+    send(action="run_bulk", job="b1", targets=targets)
+    assert widget.progress["model_total"] == 2
+    _run_steps(widget, send, "b1")
+
+    assert widget.screen == "bulk"
+    assert not widget.busy
+    assert "no access" in widget.bulk_results[0]["error"]
+    assert [v["objectName"] for v in widget.bulk_results[1]["violations"]] == ["date"]
+
+
+def test_bpa_runs_embedded_on_a_hosts_prefixed_traits(monkeypatch):
+    import traitlets
+    from sempy_labs.semantic_model import _bpa
+    from sempy_labs.semantic_model._explorer import _PrefixedTraits
+
+    _offline_bpa(monkeypatch, _FakeTom())
+    monkeypatch.setattr(_bpa, "_reset_fabric_session_timeout", lambda: 0)
+    traits = {f"bpa_{n}": t for n, t in _bpa._bpa_traits(traitlets).items()}
+    host = type(
+        "Host", (traitlets.HasTraits,), {"dark_mode": traitlets.Bool(True), **traits}
+    )()
+    host.send_state = lambda key=None: None
+    view = _PrefixedTraits(host, "bpa_", ("dark_mode",))
+    on_run, follow_model = _bpa._bpa_attach(
+        view,
+        _bpa._bpa_core(None, False, False, None),
+        None,
+        "ws-id",
+        "WS",
+        "ds-id",
+        "Sales Model",
+    )
+    host.observe(on_run, names=["bpa_run"])
+
+    def send(**payload):
+        host.bpa_pending_action = payload
+        host.bpa_run += 1
+
+    # The rules are part of the initial state, on the prefixed traits.
+    assert len(host.bpa_rules) == 2 and host.bpa_dataset_id == "ds-id"
+
+    send(action="run_scan", job="j1", dataset_id="ds-id", dataset_name="Sales Model")
+    while not host.bpa_progress.get("ended"):
+        send(action="scan_step", job="j1", seq=host.bpa_progress["seq"])
+
+    # Violations name the explorer object they belong to, so it can be revealed.
+    (violation,) = host.bpa_violations
+    assert violation["target"] == {
+        "type": "table",
+        "table": "",
+        "hierarchy": "",
+        "name": "date",
+    }
+
+    # A fix carries the edit the explorer stages instead of applying it.
+    send(action="preview_fix", rule_name="First letter of objects must be capitalized")
+    (item,) = host.bpa_fix_preview["items"]
+    assert item["edit"] == {
+        "action": "set",
+        "target": violation["target"],
+        "property": "Name",
+        "value": "Date",
+    }
+
+    # Following the same model (e.g. after a save) keeps the results; another
+    # model starts over on the "run analysis" screen.
+    follow_model("ws-id", "WS", "ds-id", "Sales Model")
+    assert host.bpa_screen == "results" and host.bpa_violations
+    follow_model("ws-2", "WS 2", "ds-2", "Finance")
+    assert host.bpa_screen == "select" and host.bpa_violations == []
+    assert (host.bpa_dataset_id, host.bpa_dataset_name) == ("ds-2", "Finance")

@@ -210,7 +210,7 @@ def test_no_dataset_workspace_loading_uses_frontend_trigger_after_render():
     frontend_trigger_position = source.index(
         "requestWorkspaces();", initial_render_position
     )
-    display_position = source.index("    display(widget)", frontend_trigger_position)
+    display_position = source.index("    display_widget(widget)", frontend_trigger_position)
 
     assert initial_render_position < frontend_trigger_position < display_position
     assert 'model.get("dataset_chosen") !== true' in source[

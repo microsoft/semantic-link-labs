@@ -5,6 +5,7 @@ from sempy_labs._helper_functions import (
 )
 from typing import Optional, Tuple
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 from uuid import UUID
 import time
 import warnings
@@ -1910,6 +1911,7 @@ _FALLBACK_ERASER_ICON = (
 )
 
 
+@silent_ui
 def _visualize_dax_test(
     df: pd.DataFrame,
     total_duration: int,
@@ -1938,7 +1940,6 @@ def _visualize_dax_test(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._daxformatter import _format_dax
     from sempy_labs import _ui_components
     from sempy_labs._ui_components import (
@@ -1949,6 +1950,7 @@ def _visualize_dax_test(
         render_attribution_html as _ui_render_attribution_html,
         scoped_attribution_css as _ui_scoped_attribution_css,
         ICONS as _UI_ICONS,
+        tool_info_js as _ui_tool_info_js,
     )
 
     _UI_SEARCH_SELECT_CSS = getattr(
@@ -3735,115 +3737,6 @@ def _visualize_dax_test(
     font-weight: 500;
     cursor: pointer;
 }}
-.dtx .dtx-info-overlay {{
-    position: absolute;
-    inset: 0;
-    z-index: 80;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    background: rgba(0, 0, 0, 0.45);
-}}
-.dtx .dtx-info-overlay.dtx-open {{ display: flex; }}
-.dtx .dtx-info-dialog {{
-    width: min(100%, 680px);
-    max-height: min(82vh, 720px);
-    overflow: auto;
-    padding: 20px;
-    border: 1px solid var(--ui-border);
-    border-radius: 12px;
-    background: var(--ui-bg-solid);
-    box-shadow: var(--ui-shadow-lg);
-}}
-.dtx .dtx-info-head {{
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 8px;
-}}
-.dtx .dtx-info-logo {{
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    color: var(--ui-accent);
-}}
-.dtx .dtx-info-logo svg {{ width: 28px; height: 28px; }}
-.dtx .dtx-info-title {{
-    margin: 0;
-    color: var(--ui-text);
-    font-size: 17px;
-    font-weight: 650;
-}}
-.dtx .dtx-info-close {{
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    margin-left: auto;
-    padding: 0;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--ui-text-secondary);
-    cursor: pointer;
-}}
-.dtx .dtx-info-close:hover {{
-    background: var(--ui-bg-hover);
-    color: var(--ui-text);
-}}
-.dtx .dtx-info-close svg {{ width: 16px; height: 16px; }}
-.dtx .dtx-info-intro {{
-    margin: 0 0 16px;
-    color: var(--ui-text-secondary);
-    font-size: 13px;
-    line-height: 1.5;
-}}
-.dtx .dtx-info-features {{
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}}
-.dtx .dtx-info-feature {{
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 11px 12px;
-    border: 1px solid var(--ui-border);
-    border-radius: 8px;
-    background: var(--ui-bg-secondary);
-    color: var(--ui-text-secondary);
-    font-size: 12px;
-    line-height: 1.45;
-}}
-.dtx .dtx-info-feature-icon {{
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    color: var(--ui-accent);
-}}
-.dtx .dtx-info-feature-icon svg {{ width: 18px; height: 18px; }}
-.dtx .dtx-info-feature-copy {{ min-width: 0; }}
-.dtx .dtx-info-feature strong {{
-    display: block;
-    margin-bottom: 2px;
-    color: var(--ui-text);
-    font-size: 13px;
-    font-weight: 600;
-}}
-@media (max-width: 640px) {{
-    .dtx .dtx-info-features {{ grid-template-columns: 1fr; }}
-}}
 .dtx .dtx-object-deps-overlay {{
     position: absolute;
     inset: 0;
@@ -5252,7 +5145,6 @@ def _visualize_dax_test(
 
     sun_icon = _UI_ICONS["sun"].replace("`", "\\`")
     moon_icon = _UI_ICONS["moon"].replace("`", "\\`")
-    info_icon = _UI_ICONS["info"].replace("`", "\\`")
     table_icon = _UI_ICONS["table"].replace("`", "\\`")
     calculated_table_icon = _UI_ICONS["calculated_table"].replace("`", "\\`")
     calc_group_icon = _UI_ICONS["calculation_group"].replace("`", "\\`")
@@ -5430,7 +5322,15 @@ def _visualize_dax_test(
         "</svg>"
     ).replace("`", "\\`")
 
-    widget_js = _UI_SEARCH_SELECT_JS + "\n" + _UI_TABLE_COLUMN_RESIZE_JS + "\n" + r"""
+    widget_js = (
+        (
+            _ui_tool_info_js("dax_perf_optimizer")
+            + _UI_SEARCH_SELECT_JS
+            + "\n"
+            + _UI_TABLE_COLUMN_RESIZE_JS
+            + "\n"
+        )
+        + r"""
 function escapeHtml(s) {
     return String(s == null ? "" : s)
         .replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -5531,7 +5431,6 @@ function cleanDaxQuery(value) {
 function render({ model, el }) {
     const SUN_SVG = `__DTX_SUN__`;
     const MOON_SVG = `__DTX_MOON__`;
-    const INFO_SVG = `__DTX_INFO__`;
     const PLAY_SVG = `__DTX_PLAY__`;
     const STOP_SVG = `__DTX_STOP__`;
     const ERASER_SVG = `__DTX_ERASER__`;
@@ -5757,59 +5656,8 @@ function render({ model, el }) {
         model.save_changes();
     });
 
-    // ---------- Feature summary ----------
-    const infoBtn = document.createElement("button");
-    infoBtn.type = "button";
-    infoBtn.className = "sl-theme-btn";
-    infoBtn.innerHTML = INFO_SVG;
-    infoBtn.title = "About this tool";
-    infoBtn.setAttribute("aria-label", "About this tool");
-    infoBtn.setAttribute("aria-haspopup", "dialog");
-
-    const infoOverlay = document.createElement("div");
-    infoOverlay.className = "dtx-info-overlay";
-    infoOverlay.innerHTML = `
-        <section class="dtx-info-dialog" role="dialog" aria-modal="true"
-                 aria-labelledby="dtx-info-title" tabindex="-1">
-            <div class="dtx-info-head">
-                <span class="dtx-info-logo">${DAX_PERFORMANCE_SVG}</span>
-                <h2 class="dtx-info-title" id="dtx-info-title">DAX Perf Optimizer</h2>
-                <button class="dtx-info-close" type="button" aria-label="Close">${CLOSE_SVG}</button>
-            </div>
-            <p class="dtx-info-intro">Explore, test, and optimize DAX workloads from one workspace.</p>
-            <ul class="dtx-info-features">
-                <li class="dtx-info-feature"><span class="dtx-info-feature-icon">${REPORT_FILE_SVG}</span><div class="dtx-info-feature-copy"><strong>Report scanning</strong>Scan report queries and bring them into the editor for analysis.</div></li>
-                <li class="dtx-info-feature"><span class="dtx-info-feature-icon">${ACTIVITY_SVG}</span><div class="dtx-info-feature-copy"><strong>Workspace monitoring</strong>Monitor semantic model activity and inspect captured queries.</div></li>
-                <li class="dtx-info-feature"><span class="dtx-info-feature-icon">${GIT_BRANCH_SVG}</span><div class="dtx-info-feature-copy"><strong>Object dependencies</strong>Explore semantic model dependencies as a tree view or node graph.</div></li>
-                <li class="dtx-info-feature"><span class="dtx-info-feature-icon">${BUILDER_SVG}</span><div class="dtx-info-feature-copy"><strong>Query Builder</strong>Build DAX queries visually from model objects, filters, and sorting.</div></li>
-                <li class="dtx-info-feature"><span class="dtx-info-feature-icon">${DOWNLOAD_SVG}</span><div class="dtx-info-feature-copy"><strong>Trace history</strong>Review prior traces and download the captured history.</div></li>
-                <li class="dtx-info-feature"><span class="dtx-info-feature-icon">${NLDAX_SVG}</span><div class="dtx-info-feature-copy"><strong>Natural-language DAX</strong>Generate a DAX query by describing what you need in natural language.</div></li>
-                <li class="dtx-info-feature"><span class="dtx-info-feature-icon">${USERS_SVG}</span><div class="dtx-info-feature-copy"><strong>Role and user impersonation</strong>Test queries in the context of a security role or user.</div></li>
-                <li class="dtx-info-feature"><span class="dtx-info-feature-icon">${VERTIPAQ_SVG}</span><div class="dtx-info-feature-copy"><strong>VertiPaq Analyzer</strong>Inspect model memory, cardinality, and storage-engine details.</div></li>
-            </ul>
-        </section>`;
-    root.appendChild(infoOverlay);
-    const infoDialog = infoOverlay.querySelector(".dtx-info-dialog");
-    const infoCloseBtn = infoOverlay.querySelector(".dtx-info-close");
-    function closeInfo() {
-        infoOverlay.classList.remove("dtx-open");
-        infoBtn.setAttribute("aria-expanded", "false");
-        infoBtn.focus();
-    }
-    function openInfo() {
-        infoOverlay.classList.add("dtx-open");
-        infoBtn.setAttribute("aria-expanded", "true");
-        infoDialog.focus();
-    }
-    infoBtn.setAttribute("aria-expanded", "false");
-    infoBtn.addEventListener("click", openInfo);
-    infoCloseBtn.addEventListener("click", closeInfo);
-    infoOverlay.addEventListener("click", event => {
-        if (event.target === infoOverlay) closeInfo();
-    });
-    infoOverlay.addEventListener("keydown", event => {
-        if (event.key === "Escape") closeInfo();
-    });
+    // ---------- About this tool (shared info popup) ----------
+    const infoBtn = sllsToolInfoButton(root, SLLS_TOOL_INFO);
 
     // ---------- Full-screen toggle ----------
     // Expands the whole tool to fill the screen. Uses the native Fullscreen
@@ -5897,6 +5745,7 @@ function render({ model, el }) {
     headerViewActions.appendChild(modelViewShowBtn);
     headerViewActions.appendChild(builderShowBtn);
     headerViewActions.appendChild(monitoringShowBtn);
+    headerViewActions.appendChild(sllsFontSizeButton(root));
     headerViewActions.appendChild(infoBtn);
     headerViewActions.appendChild(fullscreenBtn);
     headerViewActions.appendChild(themeBtn);
@@ -11286,11 +11135,11 @@ function render({ model, el }) {
 }
 export default { render };
 """
+    )
     widget_js = (
         widget_js.replace("__DTX_SUN__", sun_icon)
         .replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
         .replace("__DTX_MOON__", moon_icon)
-        .replace("__DTX_INFO__", info_icon)
         .replace("__DTX_TABLE__", table_icon)
         .replace("__DTX_CALCULATED_TABLE__", calculated_table_icon)
         .replace("__DTX_DATE_TABLE__", date_table_icon)
@@ -13535,7 +13384,7 @@ export default { render };
             _ensure_trace, (model_ctx["dataset_id"], model_ctx["workspace_id"])
         )
 
-    display(widget)
+    display_widget(widget)
 
     # Backstop for trace teardown if the comm is closed without the JS
     # cleanup hook firing (e.g. kernel/cell disposal).

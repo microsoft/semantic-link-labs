@@ -1,6 +1,7 @@
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 _WIDGET_CSS = """
 .slls-pe {
@@ -700,6 +701,8 @@ function render({ model, el }) {
     header.appendChild(createRow);
 
     // Fullscreen then theme, so the theme toggle is always the rightmost button.
+    header.appendChild(sllsFontSizeButton(root));
+    header.appendChild(sllsToolInfoButton(root, SLLS_TOOL_INFO));
     header.appendChild(fsBtn);
     header.appendChild(themeBtn);
 
@@ -1436,6 +1439,7 @@ from sempy_labs._ui_components import (  # noqa: E402
     scoped_header_css as _ui_scoped_header_css,
     render_attribution_html as _ui_render_attribution_html,
     scoped_attribution_css as _ui_scoped_attribution_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-pe")
@@ -1446,6 +1450,7 @@ _WIDGET_CSS += _ui_scoped_header_css(".slls-pe")
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-pe")
 
 _WIDGET_JS = _UI_SEARCH_SELECT_JS + "\n" + _WIDGET_JS
+_WIDGET_JS = _ui_tool_info_js("perspective_editor") + _WIDGET_JS
 
 _WIDGET_JS = (
     _WIDGET_JS.replace("__SLLS_ICON_COLUMN__", _UI_ICONS["column"])
@@ -1576,6 +1581,7 @@ def _list_perspective_datasets(workspace_id: str) -> list:
 
 
 @log
+@silent_ui
 def perspective_editor(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -1606,7 +1612,6 @@ def perspective_editor(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._helper_functions import resolve_workspace_name_and_id
     from sempy_labs.tom import connect_semantic_model
 
@@ -1886,4 +1891,4 @@ def perspective_editor(
     # Keep a reference on the widget so the Python-side observer is not garbage
     # collected after this function returns. We intentionally do NOT return the
     # widget to avoid Jupyter auto-displaying it a second time after `display()`.
-    display(widget)
+    display_widget(widget)

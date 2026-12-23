@@ -31,7 +31,7 @@ def test_table_mapping_panel_is_collapsible_and_editable():
     assert 'data-map-kind="schema"' in source
     assert 'data-map-kind="table"' in source
     assert "let mapOpen = false;" in source
-    assert "table_mappings = traitlets.Dict().tag(sync=True)" in source
+    assert '"table_mappings": traitlets.Dict().tag(sync=True)' in source
     assert '"entityTables": entity_tables,' in source
 
 

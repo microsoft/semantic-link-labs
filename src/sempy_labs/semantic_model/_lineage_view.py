@@ -1,6 +1,7 @@
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 import base64
 import json
 import re
@@ -345,6 +346,13 @@ function render({ model, el }) {
     const root = document.createElement("div");
     root.className = "slls-lv";
     el.appendChild(root);
+    // Embedded in a host tool (the Semantic Explorer): the host shows the title
+    // and close button and owns the model, theme and full screen, so only the
+    // view's own actions stay in its header.
+    const EMBEDDED = model.get("embedded") === true;
+    // Before the first layout, which measures text at the chosen text size.
+    sllsApplyFontSize(root);
+    if (EMBEDDED) root.classList.add("slls-lv-embedded");
 
     function applyTheme() {
         root.classList.remove("slls-lv-dark", "slls-lv-auto");
@@ -512,8 +520,15 @@ function render({ model, el }) {
     const _measureCtx = document.createElement("canvas").getContext("2d");
     function textWidth(text, font) {
         _measureCtx.font = font + " " + NODE_FONT_FAMILY;
-        return _measureCtx.measureText(String(text == null ? "" : text)).width;
+        return _measureCtx.measureText(String(text == null ? "" : text)).width * sllsFontScale(root);
     }
+    // Refit the nodes to their text at the new size (keeping their positions).
+    window.addEventListener("slls-font-size", () => {
+        if (!root.isConnected) return;
+        sllsSyncFontSize(root);
+        computeNodeWidths();
+        renderAll();
+    });
 
     // Size the report / model node widths so their full name and workspace row
     // fit inside the panel instead of spilling past the rounded border. Widths
@@ -635,12 +650,13 @@ function render({ model, el }) {
             ? `<b>${esc(dsName)}</b><span class="slls-lv-sep">&middot;</span>${esc(model.get("workspace_name"))}`
             : `Select a semantic model to evaluate`;
         h.innerHTML =
-            `<span class="slls-lv-headicon">${ICON.workflow}</span>` +
-            `<div class="slls-lv-titlewrap">` +
-                `<div class="slls-lv-title">Lineage view</div>` +
-                `<div class="slls-lv-subtitle">${subtitle}</div>` +
-            `</div>` +
-            (connected() && !picking
+            (EMBEDDED ? "" :
+                `<span class="slls-lv-headicon">${ICON.workflow}</span>` +
+                `<div class="slls-lv-titlewrap">` +
+                    `<div class="slls-lv-title">Lineage view</div>` +
+                    `<div class="slls-lv-subtitle">${subtitle}</div>` +
+                `</div>`) +
+            (connected() && !picking && !EMBEDDED
                 ? `<button class="sl-change-btn" data-act="change-model" title="Change semantic model / workspace">${ICON.swap}</button>`
                 : "") +
             `<div class="slls-lv-head-spacer"></div>` +
@@ -670,13 +686,21 @@ function render({ model, el }) {
                 ? `<button class="sl-reload-btn" data-act="refresh" title="Reload downstream reports" ${working() ? "disabled" : ""}>` +
                     `${working() ? spinner() : ICON.refresh}</button>`
                 : "") +
-            `<button class="sl-theme-btn" data-act="fullscreen" title="${isFullscreen() ? "Exit full screen" : "Full screen"}" aria-label="${isFullscreen() ? "Exit full screen" : "Full screen"}">${isFullscreen() ? ICON.fullscreen_exit : ICON.fullscreen}</button>` +
-            `<button class="sl-theme-btn" data-act="theme" title="Toggle theme">${dm ? ICON.sun : ICON.moon}</button>`;
+            (EMBEDDED ? "" :
+                sllsFontSizeButtonHtml() +
+                `<button class="sl-info-btn" data-act="info" title="About this tool" aria-label="About this tool">${SLLS_INFO_ICON}</button>` +
+                `<button class="sl-theme-btn" data-act="fullscreen" title="${isFullscreen() ? "Exit full screen" : "Full screen"}" aria-label="${isFullscreen() ? "Exit full screen" : "Full screen"}">${isFullscreen() ? ICON.fullscreen_exit : ICON.fullscreen}</button>` +
+                `<button class="sl-theme-btn" data-act="theme" title="Toggle theme">${dm ? ICON.sun : ICON.moon}</button>`);
 
         const rf = h.querySelector('[data-act="refresh"]');
         if (rf) rf.onclick = () => dispatch({ action: "refresh" });
-        h.querySelector('[data-act="fullscreen"]').onclick = () => toggleFullscreen();
-        h.querySelector('[data-act="theme"]').onclick = () => {
+        const fsb = h.querySelector('[data-act="fullscreen"]');
+        if (fsb) fsb.onclick = () => toggleFullscreen();
+        const inf = h.querySelector('[data-act="info"]');
+        if (inf) inf.onclick = () => sllsShowToolInfo(root, SLLS_TOOL_INFO);
+        sllsApplyFontSize(root);
+        const thb = h.querySelector('[data-act="theme"]');
+        if (thb) thb.onclick = () => {
             model.set("dark_mode", !(model.get("dark_mode") === true));
             model.save_changes();
             renderAll();
@@ -881,6 +905,9 @@ function render({ model, el }) {
         // put across incidental re-renders.
         const centerKey = positionsKey + "|" + zoom;
         requestAnimationFrame(() => {
+            // A later render in the same frame replaced this one; measuring the
+            // detached element would record a bogus (0, 0) view.
+            if (!scroll.isConnected) return;
             if (viewKey !== centerKey || viewport === null) {
                 scroll.scrollLeft = m.x * zoom - scroll.clientWidth / 2;
                 scroll.scrollTop = m.y * zoom - scroll.clientHeight / 2;
@@ -2496,7 +2523,20 @@ function render({ model, el }) {
         renderAll();
     });
 
+    // Embedded, the downstream reports are only loaded once the view is shown
+    // (or after the host switched it to another model before it was used).
+    let loadRequestedFor = null;
+    function loadIfNeeded() {
+        const id = model.get("dataset_id") || "";
+        if (!EMBEDDED || !connected() || model.get("loaded") || loadRequestedFor === id) return;
+        loadRequestedFor = id;
+        dispatch({ action: "load" });
+    }
+    model.on("change:loaded", loadIfNeeded);
+    model.on("change:connect_done", loadIfNeeded);
+
     renderAll();
+    loadIfNeeded();
 }
 export default { render };
 """
@@ -2511,8 +2551,16 @@ from sempy_labs._ui_components import (  # noqa: E402
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
+_WIDGET_CSS += """
+/* Embedded in a host tool's window (see the "embedded" model key). */
+.slls-lv.slls-lv-embedded { border: none; border-radius: 0; box-shadow: none; min-height: 0; height: 100%; }
+.slls-lv-embedded .slls-lv-header { padding: 10px 14px; justify-content: flex-end; }
+.slls-lv-embedded .slls-lv-header .slls-lv-head-spacer { display: none; }
+.slls-lv-embedded .slls-lv-footer { display: none; }
+"""
 _WIDGET_CSS += "\n" + _UI_SEARCH_SELECT_CSS
 _WIDGET_CSS += _ui_scoped_header_css(".slls-lv")
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-lv")
@@ -2520,6 +2568,7 @@ _WIDGET_CSS += _ui_scoped_attribution_css(".slls-lv")
 _WIDGET_JS = _WIDGET_JS.replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
 
 _WIDGET_JS = _UI_SEARCH_SELECT_JS + "\n" + _WIDGET_JS
+_WIDGET_JS = _ui_tool_info_js("lineage_view") + _WIDGET_JS
 
 _WIDGET_JS = (
     _WIDGET_JS.replace("__ICON_DATABASE__", _UI_ICONS["database"])
@@ -2553,82 +2602,558 @@ _WIDGET_JS = (
 )
 
 
-@log
-def lineage_view(
-    dataset: Optional[str | UUID] = None,
-    workspace: Optional[str | UUID] = None,
-    dark_mode: bool = False,
+# ---------------------------------------------------------------------------
+# Report definitions: the model objects a report references, and rewriting
+# them. Works for both the 'PBIR' (multiple JSON parts) and 'PBIRLegacy'
+# (single report.json with stringified config/query blobs) formats by walking
+# every part's JSON and descending into any stringified JSON blobs. Ports the
+# 'Tools' app's ReportObjectExtractor so this does not depend on the PBIR-only
+# ReportWrapper. Resolves both direct SourceRef.Entity references and aliased
+# SourceRef.Source references via each query's From clause.
+# ---------------------------------------------------------------------------
+def _looks_like_json(s):
+    t = s.lstrip()
+    return t.startswith("{") or t.startswith("[")
+
+
+def _walk_refs(node, parent_key, aliases, refs, report_measures):
+    if isinstance(node, dict):
+        # A 'From' clause maps query aliases (Source) to entities (tables).
+        local_aliases = aliases
+        frm = node.get("From")
+        if isinstance(frm, list):
+            local_aliases = dict(aliases)
+            for f in frm:
+                if isinstance(f, dict):
+                    alias = f.get("Name")
+                    ent = f.get("Entity")
+                    if isinstance(alias, str) and alias and isinstance(ent, str):
+                        local_aliases[alias] = ent
+
+        # Report-level measures live in entities[].measures[].name; they are
+        # defined in the report (not the model) so must not be flagged broken.
+        entities = node.get("entities")
+        if isinstance(entities, list):
+            for ent in entities:
+                if isinstance(ent, dict) and isinstance(ent.get("measures"), list):
+                    for m in ent["measures"]:
+                        if isinstance(m, dict) and isinstance(m.get("name"), str):
+                            if m["name"]:
+                                report_measures.add(m["name"])
+
+        # Hierarchy level: a HierarchyLevel node nests the hierarchy (with
+        # its own SourceRef) and carries the level name. Record the (table,
+        # hierarchy, level) triple and stop descending so the nested
+        # hierarchy is not also counted as a standalone Hierarchy reference.
+        hl_level = node.get("Level")
+        hl_expr = node.get("Expression")
+        if (
+            isinstance(hl_level, str)
+            and hl_level
+            and isinstance(hl_expr, dict)
+            and isinstance(hl_expr.get("Hierarchy"), dict)
+        ):
+            h_node = hl_expr["Hierarchy"]
+            h_name = h_node.get("Hierarchy")
+            h_inner = h_node.get("Expression")
+            h_entity = None
+            if isinstance(h_inner, dict) and isinstance(h_inner.get("SourceRef"), dict):
+                h_src = h_inner["SourceRef"]
+                if isinstance(h_src.get("Entity"), str) and h_src["Entity"]:
+                    h_entity = h_src["Entity"]
+                else:
+                    h_alias = h_src.get("Source")
+                    if isinstance(h_alias, str) and h_alias in local_aliases:
+                        h_entity = local_aliases[h_alias]
+            if h_entity and isinstance(h_name, str) and h_name:
+                refs[("Hierarchy Level", h_entity, h_name, hl_level)] = {
+                    "table": h_entity,
+                    "hierarchy": h_name,
+                    "name": hl_level,
+                    "objectType": "Hierarchy Level",
+                }
+                return
+
+        expr = node.get("Expression")
+        if isinstance(expr, dict) and isinstance(expr.get("SourceRef"), dict):
+            src = expr["SourceRef"]
+            entity = None
+            if isinstance(src.get("Entity"), str) and src["Entity"]:
+                entity = src["Entity"]
+            else:
+                alias = src.get("Source")
+                if isinstance(alias, str) and alias in local_aliases:
+                    entity = local_aliases[alias]
+            if entity:
+                prop = node.get("Property")
+                hier = node.get("Hierarchy")
+                if isinstance(prop, str) and prop:
+                    otype = "Measure" if parent_key == "Measure" else "Column"
+                    refs[(otype, entity, prop)] = {
+                        "table": entity,
+                        "name": prop,
+                        "objectType": otype,
+                    }
+                elif isinstance(hier, str) and hier:
+                    refs[("Hierarchy", entity, hier)] = {
+                        "table": entity,
+                        "name": hier,
+                        "objectType": "Hierarchy",
+                    }
+
+        for k, v in node.items():
+            if isinstance(v, str) and _looks_like_json(v):
+                # PBIRLegacy stores visual config / query as stringified JSON.
+                try:
+                    inner = json.loads(v)
+                except Exception:
+                    inner = None
+                if inner is not None:
+                    _walk_refs(inner, k, local_aliases, refs, report_measures)
+            else:
+                _walk_refs(v, k, local_aliases, refs, report_measures)
+    elif isinstance(node, list):
+        for item in node:
+            _walk_refs(item, parent_key, aliases, refs, report_measures)
+
+
+def _extract_report_objects(parts):
+    refs = {}
+    report_measures = set()
+    for part in parts:
+        payload = part.get("payload")
+        if not payload:
+            continue
+        try:
+            node = json.loads(base64.b64decode(payload).decode("utf-8"))
+        except Exception:
+            continue
+        _walk_refs(node, None, {}, refs, report_measures)
+    return list(refs.values()), report_measures
+
+
+def _rewrite_ref_string(s, fixes, native=False):
+    """Rewrite a query-alias string in place.
+
+    Handles the qualified alias strings (``queryRef``, ``Name``,
+    ``metadata``) and, when ``native`` is True, the bare display strings
+    (``nativeQueryRef``, ``NativeReferenceName``).
+
+    Matching is anchored to the whole token so renaming an object never
+    corrupts a longer friendly name (e.g. renaming ``Table.Fiscal`` must not
+    touch ``Table.Fiscal Year``). Both the plain ``Table.Column`` form and
+    the aggregation / bracket wrapped forms (``Sum(Table.Column)``,
+    ``[Table.Column]``) are supported.
+    """
+    result = s
+    for fx in fixes:
+        if str(fx.get("objectType", "")).lower() == "hierarchy level":
+            # queryRef: 'Table.Hierarchy.Level'; nativeQueryRef: 'Hierarchy Level'.
+            old_h = fx.get("oldHierarchy") or ""
+            new_h = fx.get("newHierarchy") or ""
+            if native:
+                old_disp = f"{old_h} {fx['oldName']}"
+                new_disp = f"{new_h} {fx['newName']}"
+                if result.lower() == old_disp.lower():
+                    result = new_disp
+            else:
+                old_q = f"{fx['oldTable']}.{old_h}.{fx['oldName']}"
+                new_q = f"{fx['newTable']}.{new_h}.{fx['newName']}"
+                if result.lower() == old_q.lower():
+                    result = new_q
+            continue
+        old_qual = f"{fx['oldTable']}.{fx['oldName']}"
+        new_qual = f"{fx['newTable']}.{fx['newName']}"
+        if native:
+            # Display names carry only the bare object name.
+            if result.lower() == str(fx["oldName"]).lower():
+                result = fx["newName"]
+            continue
+        low = result.lower()
+        if low == old_qual.lower():
+            result = new_qual
+        elif low == f"[{old_qual}]".lower():
+            result = f"[{new_qual}]"
+        else:
+            # Aggregation wrapper, e.g. "Sum(Table.Column)".
+            m = re.match(r"^([A-Za-z]\w*)\((.+)\)$", result)
+            if m and m.group(2).lower() == old_qual.lower():
+                result = f"{m.group(1)}({new_qual})"
+    return result
+
+
+def _new_from_alias(from_list, table):
+    """Return an unused query alias for ``table`` within ``from_list``."""
+    base = "".join(ch for ch in table.lower() if ch.isalnum()) or "t"
+    used = {str(f.get("Name", "")) for f in from_list if isinstance(f, dict)}
+    if base not in used:
+        return base
+    i = 1
+    while f"{base}{i}" in used:
+        i += 1
+    return f"{base}{i}"
+
+
+def _repoint_source_ref(src, entity_based, from_list, new_table):
+    """Point a ``SourceRef`` at ``new_table`` for a cross-table fix.
+
+    Direct references update ``Entity`` in place. Aliased references reuse an
+    existing ``From`` alias for the target table (or append a new one) so
+    that sibling references to the original table are left untouched.
+    """
+    if entity_based:
+        src["Entity"] = new_table
+        return
+    if not isinstance(from_list, list):
+        return
+    existing = next(
+        (
+            f.get("Name")
+            for f in from_list
+            if isinstance(f, dict)
+            and str(f.get("Entity", "")).lower() == new_table.lower()
+        ),
+        None,
+    )
+    if existing:
+        src["Source"] = existing
+    else:
+        alias = _new_from_alias(from_list, new_table)
+        from_list.append({"Name": alias, "Entity": new_table, "Type": 0})
+        src["Source"] = alias
+
+
+def _mutate_reference(obj, parent_key, aliases, from_list, fixes):
+    expr = obj.get("Expression")
+    if not isinstance(expr, dict) or not isinstance(expr.get("SourceRef"), dict):
+        return
+    src = expr["SourceRef"]
+    entity_based = False
+    entity = None
+    if isinstance(src.get("Entity"), str) and src["Entity"]:
+        entity = src["Entity"]
+        entity_based = True
+    else:
+        alias = src.get("Source")
+        if isinstance(alias, str) and alias in aliases:
+            entity = aliases[alias]
+    if not entity:
+        return
+    prop = obj.get("Property")
+    hier = obj.get("Hierarchy")
+    if isinstance(prop, str) and prop:
+        ref_type = "Measure" if parent_key == "Measure" else "Column"
+        for fx in fixes:
+            if (
+                fx["objectType"].lower() == ref_type.lower()
+                and entity.lower() == fx["oldTable"].lower()
+                and prop.lower() == fx["oldName"].lower()
+            ):
+                obj["Property"] = fx["newName"]
+                if fx["newTable"].lower() != fx["oldTable"].lower():
+                    _repoint_source_ref(src, entity_based, from_list, fx["newTable"])
+                break
+    elif isinstance(hier, str) and hier:
+        for fx in fixes:
+            if (
+                fx["objectType"].lower() == "hierarchy"
+                and entity.lower() == fx["oldTable"].lower()
+                and hier.lower() == fx["oldName"].lower()
+            ):
+                obj["Hierarchy"] = fx["newName"]
+                if fx["newTable"].lower() != fx["oldTable"].lower():
+                    _repoint_source_ref(src, entity_based, from_list, fx["newTable"])
+                break
+
+
+def _mutate_hierarchy_level(obj, aliases, from_list, fixes):
+    """Repoint a HierarchyLevel node for a staged hierarchy-level fix.
+
+    A HierarchyLevel node nests the hierarchy (with its own SourceRef) and
+    carries the ``Level`` name, so the table, hierarchy and level are all
+    updated together to match the chosen replacement.
+    """
+    level = obj.get("Level")
+    expr = obj.get("Expression")
+    if not (isinstance(level, str) and level and isinstance(expr, dict)):
+        return
+    h_node = expr.get("Hierarchy")
+    if not isinstance(h_node, dict):
+        return
+    h_name = h_node.get("Hierarchy")
+    h_inner = h_node.get("Expression")
+    if not (
+        isinstance(h_name, str)
+        and h_name
+        and isinstance(h_inner, dict)
+        and isinstance(h_inner.get("SourceRef"), dict)
+    ):
+        return
+    src = h_inner["SourceRef"]
+    entity_based = False
+    entity = None
+    if isinstance(src.get("Entity"), str) and src["Entity"]:
+        entity = src["Entity"]
+        entity_based = True
+    else:
+        alias = src.get("Source")
+        if isinstance(alias, str) and alias in aliases:
+            entity = aliases[alias]
+    if not entity:
+        return
+    for fx in fixes:
+        if (
+            str(fx.get("objectType", "")).lower() == "hierarchy level"
+            and entity.lower() == fx["oldTable"].lower()
+            and h_name.lower() == str(fx.get("oldHierarchy") or "").lower()
+            and level.lower() == fx["oldName"].lower()
+        ):
+            obj["Level"] = fx["newName"]
+            h_node["Hierarchy"] = fx.get("newHierarchy") or h_name
+            if fx["newTable"].lower() != fx["oldTable"].lower():
+                _repoint_source_ref(src, entity_based, from_list, fx["newTable"])
+            break
+
+
+def _mutate_walk(node, parent_key, aliases, from_list, fixes):
+    if isinstance(node, dict):
+        local_aliases = aliases
+        local_from = from_list
+        frm = node.get("From")
+        if isinstance(frm, list):
+            local_aliases = dict(aliases)
+            local_from = frm
+            for f in frm:
+                if isinstance(f, dict):
+                    alias = f.get("Name")
+                    ent = f.get("Entity")
+                    if isinstance(alias, str) and alias and isinstance(ent, str):
+                        local_aliases[alias] = ent
+        _mutate_reference(node, parent_key, local_aliases, local_from, fixes)
+        _mutate_hierarchy_level(node, local_aliases, local_from, fixes)
+        for k in list(node.keys()):
+            v = node[k]
+            if isinstance(v, str):
+                # Rewrite query aliases so they stay in sync with the
+                # structured reference mutated above. These are checked
+                # before the stringified-JSON branch because a bracketed
+                # alias such as "[Table.Column]" also starts with "[".
+                if k in ("queryRef", "metadata", "Name"):
+                    node[k] = _rewrite_ref_string(v, fixes)
+                elif k in ("nativeQueryRef", "NativeReferenceName"):
+                    node[k] = _rewrite_ref_string(v, fixes, native=True)
+                elif _looks_like_json(v):
+                    try:
+                        inner = json.loads(v)
+                    except Exception:
+                        inner = None
+                    if inner is not None:
+                        _mutate_walk(inner, k, local_aliases, local_from, fixes)
+                        node[k] = json.dumps(inner)
+            else:
+                _mutate_walk(v, k, local_aliases, local_from, fixes)
+    elif isinstance(node, list):
+        for item in node:
+            _mutate_walk(item, parent_key, aliases, from_list, fixes)
+
+
+def _report_definition_parts(report_id: str, workspace_id: str) -> list:
+    """The parts of a report's definition (in its own workspace)."""
+
+    from sempy_labs._helper_functions import _base_api
+
+    result = _base_api(
+        request=f"/v1/workspaces/{workspace_id}/items/{report_id}/getDefinition",
+        method="post",
+        status_codes=None,
+        lro_return_json=True,
+        client="fabric_sp",
+    )
+    return result.get("definition", {}).get("parts", [])
+
+
+def _apply_fixes_to_report(report_id: str, workspace_id: str, fixes: list) -> None:
+    """
+    Rewrites a report's references to model objects. Each fix has the
+    ``objectType``, ``oldTable``, ``oldName``, ``oldHierarchy``, ``newTable``,
+    ``newName`` and ``newHierarchy`` of a reference.
+    """
+
+    from sempy_labs._helper_functions import _base_api
+
+    parts = _report_definition_parts(report_id, workspace_id)
+    out_parts = []
+    for part in parts:
+        path = part.get("path", "")
+        payload = part.get("payload")
+        out_payload = payload or ""
+        if payload:
+            try:
+                node = json.loads(base64.b64decode(payload).decode("utf-8"))
+            except Exception:
+                node = None
+            if node is not None:
+                _mutate_walk(node, None, {}, None, fixes)
+                out_payload = base64.b64encode(json.dumps(node).encode("utf-8")).decode(
+                    "utf-8"
+                )
+        out_parts.append(
+            {"path": path, "payload": out_payload, "payloadType": "InlineBase64"}
+        )
+    _base_api(
+        request=f"/v1/workspaces/{workspace_id}/reports/{report_id}/updateDefinition",
+        method="post",
+        payload={"definition": {"parts": out_parts}},
+        status_codes=None,
+        lro_return_status_code=True,
+        client="fabric_sp",
+    )
+
+
+def _downstream_reports(dataset_id: str, workspace_id: str) -> list:
+    """
+    The reports bound directly to a semantic model, in any workspace, as
+    ``{id, name, workspaceId, workspaceName}``.
+    """
+
+    from sempy_labs._helper_functions import get_downstream_relations
+
+    relations = get_downstream_relations(item=dataset_id, workspace=workspace_id) or {}
+    ws_names = {
+        str(w.get("id")): w.get("displayName") or ""
+        for w in relations.get("workspaces", [])
+    }
+    # Only reports bound directly to this model (not transitive dependents).
+    direct_ids = {
+        str(rel.get("itemId"))
+        for rel in relations.get("relations", [])
+        if str(rel.get("dependentOnItemId", "")).lower() == str(dataset_id).lower()
+    }
+    reports = []
+    for item in relations.get("items", []):
+        rid = str(item.get("id"))
+        if item.get("type") != "Report" or rid not in direct_ids:
+            continue
+        rws = str(item.get("workspaceId") or workspace_id)
+        reports.append(
+            {
+                "id": rid,
+                "name": str(item.get("displayName") or ""),
+                "workspaceId": rws,
+                "workspaceName": ws_names.get(rws, ""),
+            }
+        )
+    return reports
+
+
+def _report_impact_matches(parts: list, objects: list) -> list:
+    """
+    The references of a report (given its definition parts) to any of
+    ``objects`` - model objects being renamed or deleted, each with an
+    ``objectType`` (Table, Column, Measure or Hierarchy), ``table`` and
+    ``name``. A table matches every reference to an object in it; a hierarchy
+    also matches references to its levels.
+    """
+
+    refs, report_measures = _extract_report_objects(parts)
+    low = lambda v: str(v or "").lower()  # noqa: E731
+    tables = {low(o.get("name")) for o in objects if o.get("objectType") == "Table"}
+    keyed = {
+        (o.get("objectType"), low(o.get("table")), low(o.get("name")))
+        for o in objects
+        if o.get("objectType") in ("Column", "Hierarchy")
+    }
+    measures = {low(o.get("name")) for o in objects if o.get("objectType") == "Measure"}
+    matches = []
+    for ref in refs:
+        otype, table, name = (
+            ref.get("objectType"),
+            low(ref.get("table")),
+            low(ref.get("name")),
+        )
+        if table in tables:
+            hit = True
+        elif otype == "Measure":
+            # Measures are model-wide; a report's own measures are not model objects.
+            hit = name in measures and ref.get("name") not in report_measures
+        elif otype == "Hierarchy Level":
+            hit = ("Hierarchy", table, low(ref.get("hierarchy"))) in keyed
+        else:
+            hit = (otype, table, name) in keyed
+        if hit:
+            matches.append(
+                {
+                    "objectType": otype,
+                    "table": ref.get("table") or "",
+                    "name": ref.get("name") or "",
+                    "hierarchy": ref.get("hierarchy") or "",
+                }
+            )
+    return matches
+
+
+def _lineage_view_traits(traitlets) -> dict:
+    """
+    The lineage view's synced traits, except ``dark_mode`` (which a host widget
+    may share with the view).
+    """
+
+    return {
+        "dataset_name": traitlets.Unicode("").tag(sync=True),
+        "dataset_id": traitlets.Unicode("").tag(sync=True),
+        "workspace_name": traitlets.Unicode("").tag(sync=True),
+        "workspace_id": traitlets.Unicode("").tag(sync=True),
+        "connected": traitlets.Bool(False).tag(sync=True),
+        "reports": traitlets.List().tag(sync=True),
+        # Whether the downstream reports of the connected model were loaded.
+        "loaded": traitlets.Bool(False).tag(sync=True),
+        "analyzed": traitlets.Bool(False).tag(sync=True),
+        "model_objects": traitlets.List().tag(sync=True),
+        "workspaces": traitlets.List().tag(sync=True),
+        "datasets": traitlets.Dict().tag(sync=True),
+        "status": traitlets.Dict().tag(sync=True),
+        "pending_action": traitlets.Dict().tag(sync=True),
+        "run": traitlets.Int(0).tag(sync=True),
+        "rebind_done": traitlets.Int(0).tag(sync=True),
+        "fixes_saved": traitlets.Int(0).tag(sync=True),
+        "connect_done": traitlets.Int(0).tag(sync=True),
+        "busy": traitlets.Bool(False).tag(sync=True),
+    }
+
+
+def _lineage_view_attach(
+    widget,
+    ws_name: Optional[str],
+    ws_id: str,
+    ds_name: str = "",
+    ds_id: str = "",
+    load: bool = True,
 ):
     """
-    Displays an interactive lineage view for a semantic model.
+    Runs the lineage view's kernel side against ``widget``: the view's own
+    widget, or a host widget's prefixed copies of its traits (see
+    :func:`_lineage_view_traits`). Sets the initial state, which must happen
+    before the widget is displayed. With ``load`` False nothing is fetched until
+    the frontend asks for it.
 
-    Shows a node graph placing the semantic model at the center with each downstream report
-    (i.e. the reports in any workspace that consume it, as returned by the
-    `Items - Get Downstream Relations <https://learn.microsoft.com/rest/api/fabric/core/items/get-downstream-relations(beta)>`_
-    API) arranged around
-    it. Each report can be analyzed for broken elements — references to columns,
-    measures or hierarchies that no longer exist in the semantic model — with a
-    side panel summarizing the results per report. Selecting a broken report
-    lists its broken objects (grouped by object); a valid replacement object can
-    be chosen from the model to stage a fix, and the staged fixes are written
-    back to the report(s) with the Save button. Reports can also be selected and
-    rebound to a different semantic model.
-
-    A folder on the local machine can additionally be scanned for Excel
-    workbooks that are connected to the same semantic model, or specific
-    workbooks can be picked instead; any matches are added to the diagram as
-    extra nodes. The workbooks are read in the browser (not on the kernel), so
-    this works when the notebook runs remotely.
-
-
-    Both the 'PBIR' and 'PBIRLegacy' report formats are supported for
-    broken-element analysis and fixes.
-
-    Parameters
-    ----------
-    dataset : str | uuid.UUID, default=None
-        Name or ID of the semantic model.
-        Defaults to None which opens the view on a workspace / semantic model
-        picker so the model to evaluate can be chosen interactively.
-    workspace : str | uuid.UUID, default=None
-        The Fabric workspace name or ID.
-        Defaults to None which resolves to the workspace of the attached lakehouse
-        or if no lakehouse attached, resolves to the workspace of the notebook.
-    dark_mode : bool, default=False
-        If True, renders the view with a dark color theme. If False, renders with
-        a light color theme.
+    Returns
+    -------
+    tuple
+        The ``run`` trait observer which handles the frontend's actions, and a
+        function pointing the view at another semantic model.
     """
 
-    try:
-        import anywidget
-        import traitlets
-    except ImportError as e:
-        raise ImportError(
-            "The 'lineage_view' function requires the 'anywidget' package. "
-            "Install it with: pip install anywidget"
-        ) from e
-
     import sempy.fabric as fabric
-    from IPython.display import display
     from sempy_labs._helper_functions import (
-        resolve_workspace_name_and_id,
-        resolve_dataset_name_and_id,
         format_dax_object_name,
         get_downstream_relations,
-        _base_api,
     )
     from sempy_labs.report._report_rebind import report_rebind
 
-    ws_name, ws_id = resolve_workspace_name_and_id(workspace)
-    ws_id = str(ws_id)
-    # When no dataset is supplied the view opens on the model/workspace picker
-    # and stays disconnected until the user chooses a model to evaluate.
-    connected = dataset is not None
-    if connected:
-        ds_name, ds_id = resolve_dataset_name_and_id(dataset, ws_id)
-        ds_id = str(ds_id)
-    else:
-        ds_name, ds_id = "", ""
+    ws_id = str(ws_id or "")
+    ds_id = str(ds_id or "")
+    ds_name = ds_name or ""
+    connected = bool(ds_id)
 
     # Report Id -> workspace Id of that report. Downstream reports may live in
     # any workspace, so every per-report operation must use this mapping
@@ -2702,400 +3227,14 @@ def lineage_view(
         return measures, columns, hierarchies, hierarchy_levels, objects
 
     # ------------------------------------------------------------------
-    # Report definition extractor / mutator.
-    #
-    # Works for both the 'PBIR' (multiple JSON parts) and 'PBIRLegacy' (single
-    # report.json with stringified config/query blobs) formats by walking every
-    # part's JSON and descending into any stringified JSON blobs. Ports the
-    # 'Tools' app's ReportObjectExtractor so this tool does not depend on the
-    # PBIR-only ReportWrapper. Resolves both direct SourceRef.Entity references
-    # and aliased SourceRef.Source references via each query's From clause.
+    # Report definitions, read and rewritten in each report's own workspace
+    # (see the module-level report definition helpers).
     # ------------------------------------------------------------------
     def _get_report_definition(report_id):
-        result = _base_api(
-            request=(
-                f"/v1/workspaces/{_report_ws(report_id)}/items/{report_id}/getDefinition"
-            ),
-            method="post",
-            status_codes=None,
-            lro_return_json=True,
-            client="fabric_sp",
-        )
-        return result.get("definition", {}).get("parts", [])
-
-    def _looks_like_json(s):
-        t = s.lstrip()
-        return t.startswith("{") or t.startswith("[")
-
-    def _walk_refs(node, parent_key, aliases, refs, report_measures):
-        if isinstance(node, dict):
-            # A 'From' clause maps query aliases (Source) to entities (tables).
-            local_aliases = aliases
-            frm = node.get("From")
-            if isinstance(frm, list):
-                local_aliases = dict(aliases)
-                for f in frm:
-                    if isinstance(f, dict):
-                        alias = f.get("Name")
-                        ent = f.get("Entity")
-                        if isinstance(alias, str) and alias and isinstance(ent, str):
-                            local_aliases[alias] = ent
-
-            # Report-level measures live in entities[].measures[].name; they are
-            # defined in the report (not the model) so must not be flagged broken.
-            entities = node.get("entities")
-            if isinstance(entities, list):
-                for ent in entities:
-                    if isinstance(ent, dict) and isinstance(ent.get("measures"), list):
-                        for m in ent["measures"]:
-                            if isinstance(m, dict) and isinstance(m.get("name"), str):
-                                if m["name"]:
-                                    report_measures.add(m["name"])
-
-            # Hierarchy level: a HierarchyLevel node nests the hierarchy (with
-            # its own SourceRef) and carries the level name. Record the (table,
-            # hierarchy, level) triple and stop descending so the nested
-            # hierarchy is not also counted as a standalone Hierarchy reference.
-            hl_level = node.get("Level")
-            hl_expr = node.get("Expression")
-            if (
-                isinstance(hl_level, str)
-                and hl_level
-                and isinstance(hl_expr, dict)
-                and isinstance(hl_expr.get("Hierarchy"), dict)
-            ):
-                h_node = hl_expr["Hierarchy"]
-                h_name = h_node.get("Hierarchy")
-                h_inner = h_node.get("Expression")
-                h_entity = None
-                if isinstance(h_inner, dict) and isinstance(
-                    h_inner.get("SourceRef"), dict
-                ):
-                    h_src = h_inner["SourceRef"]
-                    if isinstance(h_src.get("Entity"), str) and h_src["Entity"]:
-                        h_entity = h_src["Entity"]
-                    else:
-                        h_alias = h_src.get("Source")
-                        if isinstance(h_alias, str) and h_alias in local_aliases:
-                            h_entity = local_aliases[h_alias]
-                if h_entity and isinstance(h_name, str) and h_name:
-                    refs[("Hierarchy Level", h_entity, h_name, hl_level)] = {
-                        "table": h_entity,
-                        "hierarchy": h_name,
-                        "name": hl_level,
-                        "objectType": "Hierarchy Level",
-                    }
-                    return
-
-            expr = node.get("Expression")
-            if isinstance(expr, dict) and isinstance(expr.get("SourceRef"), dict):
-                src = expr["SourceRef"]
-                entity = None
-                if isinstance(src.get("Entity"), str) and src["Entity"]:
-                    entity = src["Entity"]
-                else:
-                    alias = src.get("Source")
-                    if isinstance(alias, str) and alias in local_aliases:
-                        entity = local_aliases[alias]
-                if entity:
-                    prop = node.get("Property")
-                    hier = node.get("Hierarchy")
-                    if isinstance(prop, str) and prop:
-                        otype = "Measure" if parent_key == "Measure" else "Column"
-                        refs[(otype, entity, prop)] = {
-                            "table": entity,
-                            "name": prop,
-                            "objectType": otype,
-                        }
-                    elif isinstance(hier, str) and hier:
-                        refs[("Hierarchy", entity, hier)] = {
-                            "table": entity,
-                            "name": hier,
-                            "objectType": "Hierarchy",
-                        }
-
-            for k, v in node.items():
-                if isinstance(v, str) and _looks_like_json(v):
-                    # PBIRLegacy stores visual config / query as stringified JSON.
-                    try:
-                        inner = json.loads(v)
-                    except Exception:
-                        inner = None
-                    if inner is not None:
-                        _walk_refs(inner, k, local_aliases, refs, report_measures)
-                else:
-                    _walk_refs(v, k, local_aliases, refs, report_measures)
-        elif isinstance(node, list):
-            for item in node:
-                _walk_refs(item, parent_key, aliases, refs, report_measures)
-
-    def _extract_report_objects(parts):
-        refs = {}
-        report_measures = set()
-        for part in parts:
-            payload = part.get("payload")
-            if not payload:
-                continue
-            try:
-                node = json.loads(base64.b64decode(payload).decode("utf-8"))
-            except Exception:
-                continue
-            _walk_refs(node, None, {}, refs, report_measures)
-        return list(refs.values()), report_measures
-
-    def _rewrite_ref_string(s, fixes, native=False):
-        """Rewrite a query-alias string in place.
-
-        Handles the qualified alias strings (``queryRef``, ``Name``,
-        ``metadata``) and, when ``native`` is True, the bare display strings
-        (``nativeQueryRef``, ``NativeReferenceName``).
-
-        Matching is anchored to the whole token so renaming an object never
-        corrupts a longer friendly name (e.g. renaming ``Table.Fiscal`` must not
-        touch ``Table.Fiscal Year``). Both the plain ``Table.Column`` form and
-        the aggregation / bracket wrapped forms (``Sum(Table.Column)``,
-        ``[Table.Column]``) are supported.
-        """
-        result = s
-        for fx in fixes:
-            if str(fx.get("objectType", "")).lower() == "hierarchy level":
-                # queryRef: 'Table.Hierarchy.Level'; nativeQueryRef: 'Hierarchy Level'.
-                old_h = fx.get("oldHierarchy") or ""
-                new_h = fx.get("newHierarchy") or ""
-                if native:
-                    old_disp = f"{old_h} {fx['oldName']}"
-                    new_disp = f"{new_h} {fx['newName']}"
-                    if result.lower() == old_disp.lower():
-                        result = new_disp
-                else:
-                    old_q = f"{fx['oldTable']}.{old_h}.{fx['oldName']}"
-                    new_q = f"{fx['newTable']}.{new_h}.{fx['newName']}"
-                    if result.lower() == old_q.lower():
-                        result = new_q
-                continue
-            old_qual = f"{fx['oldTable']}.{fx['oldName']}"
-            new_qual = f"{fx['newTable']}.{fx['newName']}"
-            if native:
-                # Display names carry only the bare object name.
-                if result.lower() == str(fx["oldName"]).lower():
-                    result = fx["newName"]
-                continue
-            low = result.lower()
-            if low == old_qual.lower():
-                result = new_qual
-            elif low == f"[{old_qual}]".lower():
-                result = f"[{new_qual}]"
-            else:
-                # Aggregation wrapper, e.g. "Sum(Table.Column)".
-                m = re.match(r"^([A-Za-z]\w*)\((.+)\)$", result)
-                if m and m.group(2).lower() == old_qual.lower():
-                    result = f"{m.group(1)}({new_qual})"
-        return result
-
-    def _new_from_alias(from_list, table):
-        """Return an unused query alias for ``table`` within ``from_list``."""
-        base = "".join(ch for ch in table.lower() if ch.isalnum()) or "t"
-        used = {str(f.get("Name", "")) for f in from_list if isinstance(f, dict)}
-        if base not in used:
-            return base
-        i = 1
-        while f"{base}{i}" in used:
-            i += 1
-        return f"{base}{i}"
-
-    def _repoint_source_ref(src, entity_based, from_list, new_table):
-        """Point a ``SourceRef`` at ``new_table`` for a cross-table fix.
-
-        Direct references update ``Entity`` in place. Aliased references reuse an
-        existing ``From`` alias for the target table (or append a new one) so
-        that sibling references to the original table are left untouched.
-        """
-        if entity_based:
-            src["Entity"] = new_table
-            return
-        if not isinstance(from_list, list):
-            return
-        existing = next(
-            (
-                f.get("Name")
-                for f in from_list
-                if isinstance(f, dict)
-                and str(f.get("Entity", "")).lower() == new_table.lower()
-            ),
-            None,
-        )
-        if existing:
-            src["Source"] = existing
-        else:
-            alias = _new_from_alias(from_list, new_table)
-            from_list.append({"Name": alias, "Entity": new_table, "Type": 0})
-            src["Source"] = alias
-
-    def _mutate_reference(obj, parent_key, aliases, from_list, fixes):
-        expr = obj.get("Expression")
-        if not isinstance(expr, dict) or not isinstance(expr.get("SourceRef"), dict):
-            return
-        src = expr["SourceRef"]
-        entity_based = False
-        entity = None
-        if isinstance(src.get("Entity"), str) and src["Entity"]:
-            entity = src["Entity"]
-            entity_based = True
-        else:
-            alias = src.get("Source")
-            if isinstance(alias, str) and alias in aliases:
-                entity = aliases[alias]
-        if not entity:
-            return
-        prop = obj.get("Property")
-        hier = obj.get("Hierarchy")
-        if isinstance(prop, str) and prop:
-            ref_type = "Measure" if parent_key == "Measure" else "Column"
-            for fx in fixes:
-                if (
-                    fx["objectType"].lower() == ref_type.lower()
-                    and entity.lower() == fx["oldTable"].lower()
-                    and prop.lower() == fx["oldName"].lower()
-                ):
-                    obj["Property"] = fx["newName"]
-                    if fx["newTable"].lower() != fx["oldTable"].lower():
-                        _repoint_source_ref(
-                            src, entity_based, from_list, fx["newTable"]
-                        )
-                    break
-        elif isinstance(hier, str) and hier:
-            for fx in fixes:
-                if (
-                    fx["objectType"].lower() == "hierarchy"
-                    and entity.lower() == fx["oldTable"].lower()
-                    and hier.lower() == fx["oldName"].lower()
-                ):
-                    obj["Hierarchy"] = fx["newName"]
-                    if fx["newTable"].lower() != fx["oldTable"].lower():
-                        _repoint_source_ref(
-                            src, entity_based, from_list, fx["newTable"]
-                        )
-                    break
-
-    def _mutate_hierarchy_level(obj, aliases, from_list, fixes):
-        """Repoint a HierarchyLevel node for a staged hierarchy-level fix.
-
-        A HierarchyLevel node nests the hierarchy (with its own SourceRef) and
-        carries the ``Level`` name, so the table, hierarchy and level are all
-        updated together to match the chosen replacement.
-        """
-        level = obj.get("Level")
-        expr = obj.get("Expression")
-        if not (isinstance(level, str) and level and isinstance(expr, dict)):
-            return
-        h_node = expr.get("Hierarchy")
-        if not isinstance(h_node, dict):
-            return
-        h_name = h_node.get("Hierarchy")
-        h_inner = h_node.get("Expression")
-        if not (
-            isinstance(h_name, str)
-            and h_name
-            and isinstance(h_inner, dict)
-            and isinstance(h_inner.get("SourceRef"), dict)
-        ):
-            return
-        src = h_inner["SourceRef"]
-        entity_based = False
-        entity = None
-        if isinstance(src.get("Entity"), str) and src["Entity"]:
-            entity = src["Entity"]
-            entity_based = True
-        else:
-            alias = src.get("Source")
-            if isinstance(alias, str) and alias in aliases:
-                entity = aliases[alias]
-        if not entity:
-            return
-        for fx in fixes:
-            if (
-                str(fx.get("objectType", "")).lower() == "hierarchy level"
-                and entity.lower() == fx["oldTable"].lower()
-                and h_name.lower() == str(fx.get("oldHierarchy") or "").lower()
-                and level.lower() == fx["oldName"].lower()
-            ):
-                obj["Level"] = fx["newName"]
-                h_node["Hierarchy"] = fx.get("newHierarchy") or h_name
-                if fx["newTable"].lower() != fx["oldTable"].lower():
-                    _repoint_source_ref(src, entity_based, from_list, fx["newTable"])
-                break
-
-    def _mutate_walk(node, parent_key, aliases, from_list, fixes):
-        if isinstance(node, dict):
-            local_aliases = aliases
-            local_from = from_list
-            frm = node.get("From")
-            if isinstance(frm, list):
-                local_aliases = dict(aliases)
-                local_from = frm
-                for f in frm:
-                    if isinstance(f, dict):
-                        alias = f.get("Name")
-                        ent = f.get("Entity")
-                        if isinstance(alias, str) and alias and isinstance(ent, str):
-                            local_aliases[alias] = ent
-            _mutate_reference(node, parent_key, local_aliases, local_from, fixes)
-            _mutate_hierarchy_level(node, local_aliases, local_from, fixes)
-            for k in list(node.keys()):
-                v = node[k]
-                if isinstance(v, str):
-                    # Rewrite query aliases so they stay in sync with the
-                    # structured reference mutated above. These are checked
-                    # before the stringified-JSON branch because a bracketed
-                    # alias such as "[Table.Column]" also starts with "[".
-                    if k in ("queryRef", "metadata", "Name"):
-                        node[k] = _rewrite_ref_string(v, fixes)
-                    elif k in ("nativeQueryRef", "NativeReferenceName"):
-                        node[k] = _rewrite_ref_string(v, fixes, native=True)
-                    elif _looks_like_json(v):
-                        try:
-                            inner = json.loads(v)
-                        except Exception:
-                            inner = None
-                        if inner is not None:
-                            _mutate_walk(inner, k, local_aliases, local_from, fixes)
-                            node[k] = json.dumps(inner)
-                else:
-                    _mutate_walk(v, k, local_aliases, local_from, fixes)
-        elif isinstance(node, list):
-            for item in node:
-                _mutate_walk(item, parent_key, aliases, from_list, fixes)
+        return _report_definition_parts(report_id, _report_ws(report_id))
 
     def _apply_report_fixes(report_id, fixes):
-        parts = _get_report_definition(report_id)
-        out_parts = []
-        for part in parts:
-            path = part.get("path", "")
-            payload = part.get("payload")
-            out_payload = payload or ""
-            if payload:
-                try:
-                    node = json.loads(base64.b64decode(payload).decode("utf-8"))
-                except Exception:
-                    node = None
-                if node is not None:
-                    _mutate_walk(node, None, {}, None, fixes)
-                    out_payload = base64.b64encode(
-                        json.dumps(node).encode("utf-8")
-                    ).decode("utf-8")
-            out_parts.append(
-                {"path": path, "payload": out_payload, "payloadType": "InlineBase64"}
-            )
-        _base_api(
-            request=(
-                f"/v1/workspaces/{_report_ws(report_id)}/reports/{report_id}/updateDefinition"
-            ),
-            method="post",
-            payload={"definition": {"parts": out_parts}},
-            status_codes=None,
-            lro_return_status_code=True,
-            client="fabric_sp",
-        )
+        _apply_fixes_to_report(report_id, _report_ws(report_id), fixes)
 
     def _build_reports(analyze):
         """Return the list of downstream-report payload dicts.
@@ -3204,21 +3343,22 @@ def lineage_view(
         return _list_picker_datasets(target_ws_id)
 
     # Initial load (downstream reports only, no analysis). When no model is
-    # connected yet the graph is not built; the picker is shown instead.
-    if connected:
+    # connected yet the graph is not built; the picker is shown instead. A host
+    # embedding the view (load=False) defers this until the view is opened,
+    # which then sends the "load" action.
+    initial_reports = []
+    initial_status = {}
+    loaded = False
+    if connected and load:
         try:
             initial_reports = _build_reports(analyze=False)
-            initial_status = {}
+            loaded = True
         except Exception as e:
-            initial_reports = []
             initial_status = {"message": f"Error loading lineage: {e}", "kind": "error"}
-    else:
-        initial_reports = []
-        initial_status = {}
 
     # When starting on the picker, prefetch the full tenant workspace list and
     # the current workspace's semantic models so the dropdowns populate at once.
-    if connected:
+    if connected or not load:
         initial_workspaces = [{"id": ws_id, "name": ws_name or ""}]
         initial_datasets = {}
     else:
@@ -3229,53 +3369,23 @@ def lineage_view(
     # so they are loaded lazily on the first analysis rather than at load time.
     # Fixes can only be staged after analysing, and _build_reports(analyze=True)
     # repopulates model_objects, so nothing is lost by deferring this.
-    initial_model_objects = []
+    widget.dataset_name = ds_name
+    widget.dataset_id = ds_id
+    widget.workspace_name = ws_name or ""
+    widget.workspace_id = ws_id
+    widget.connected = connected
+    widget.reports = initial_reports
+    widget.loaded = loaded
+    widget.analyzed = False
+    widget.model_objects = []
+    # Seed with the current workspace for an immediate default; the full
+    # tenant workspace list is fetched lazily when the rebind modal opens.
+    widget.workspaces = initial_workspaces
+    widget.datasets = initial_datasets
+    widget.status = initial_status
 
-    class LineageViewWidget(anywidget.AnyWidget):
-        _esm = _WIDGET_JS
-        _css = _WIDGET_CSS
-
-        dataset_name = traitlets.Unicode("").tag(sync=True)
-        dataset_id = traitlets.Unicode("").tag(sync=True)
-        workspace_name = traitlets.Unicode("").tag(sync=True)
-        workspace_id = traitlets.Unicode("").tag(sync=True)
-        connected = traitlets.Bool(False).tag(sync=True)
-        reports = traitlets.List().tag(sync=True)
-        analyzed = traitlets.Bool(False).tag(sync=True)
-        model_objects = traitlets.List().tag(sync=True)
-        workspaces = traitlets.List().tag(sync=True)
-        datasets = traitlets.Dict().tag(sync=True)
-        status = traitlets.Dict().tag(sync=True)
-        pending_action = traitlets.Dict().tag(sync=True)
-        run = traitlets.Int(0).tag(sync=True)
-        rebind_done = traitlets.Int(0).tag(sync=True)
-        fixes_saved = traitlets.Int(0).tag(sync=True)
-        connect_done = traitlets.Int(0).tag(sync=True)
-        busy = traitlets.Bool(False).tag(sync=True)
-        dark_mode = traitlets.Bool(False).tag(sync=True)
-
-    widget = LineageViewWidget(
-        dataset_name=ds_name,
-        dataset_id=ds_id,
-        workspace_name=ws_name or "",
-        workspace_id=ws_id,
-        connected=connected,
-        reports=initial_reports,
-        analyzed=False,
-        model_objects=initial_model_objects,
-        # Seed with the current workspace for an immediate default; the full
-        # tenant workspace list is fetched lazily when the rebind modal opens.
-        workspaces=initial_workspaces,
-        datasets=initial_datasets,
-        status=initial_status,
-        pending_action={},
-        run=0,
-        rebind_done=0,
-        fixes_saved=0,
-        connect_done=0,
-        busy=False,
-        dark_mode=bool(dark_mode),
-    )
+    # True once the view has been used (it then reloads when the model changes).
+    used = {"on": bool(load)}
 
     def _on_run(_change):
         nonlocal ws_id, ds_id, ws_name, ds_name
@@ -3283,9 +3393,15 @@ def lineage_view(
         action = data.get("action")
         if not action:
             return
+        used["on"] = True
         widget.busy = True
         try:
-            if action == "analyze":
+            if action == "load":
+                widget.reports = _build_reports(analyze=False)
+                widget.loaded = True
+                widget.status = {}
+
+            elif action == "analyze":
                 widget.reports = _build_reports(analyze=True)
                 widget.analyzed = True
                 widget.status = {}
@@ -3293,6 +3409,7 @@ def lineage_view(
             elif action == "refresh":
                 keep = widget.analyzed
                 widget.reports = _build_reports(analyze=keep)
+                widget.loaded = True
                 widget.status = {"message": "Lineage refreshed.", "kind": "success"}
 
             elif action == "list_datasets":
@@ -3328,6 +3445,7 @@ def lineage_view(
                 widget.model_objects = []
                 widget.analyzed = False
                 widget.reports = _build_reports(analyze=False)
+                widget.loaded = True
                 widget.connected = True
                 widget.connect_done = widget.connect_done + 1
                 widget.status = {}
@@ -3414,6 +3532,123 @@ def lineage_view(
         finally:
             widget.busy = False
 
-    widget.observe(_on_run, names=["run"])
+    def follow_model(workspace_name, workspace_id, dataset_name, dataset_id):
+        """Points the view at another semantic model (as the picker does)."""
 
-    display(widget)
+        nonlocal ws_id, ds_id, ws_name, ds_name
+        workspace_id, dataset_id = str(workspace_id or ""), str(dataset_id or "")
+        if (workspace_id, dataset_id) == (ws_id, ds_id):
+            return
+        ws_id, ds_id = workspace_id, dataset_id
+        ws_name, ds_name = str(workspace_name or ""), str(dataset_name or "")
+        report_ws.clear()
+        widget.dataset_name = ds_name
+        widget.dataset_id = ds_id
+        widget.workspace_name = ws_name
+        widget.workspace_id = ws_id
+        widget.model_objects = []
+        widget.analyzed = False
+        widget.status = {}
+        widget.connected = bool(ds_id)
+        widget.reports = []
+        widget.loaded = False
+        if used["on"] and ds_id:
+            try:
+                widget.reports = _build_reports(analyze=False)
+                widget.loaded = True
+            except Exception as e:
+                widget.status = {
+                    "message": f"Error loading lineage: {e}",
+                    "kind": "error",
+                }
+        widget.connect_done = widget.connect_done + 1
+
+    return _on_run, follow_model
+
+
+@log
+@silent_ui
+def lineage_view(
+    dataset: Optional[str | UUID] = None,
+    workspace: Optional[str | UUID] = None,
+    dark_mode: bool = False,
+):
+    """
+    Displays an interactive lineage view for a semantic model.
+
+    Shows a node graph placing the semantic model at the center with each downstream report
+    (i.e. the reports in any workspace that consume it, as returned by the
+    `Items - Get Downstream Relations <https://learn.microsoft.com/rest/api/fabric/core/items/get-downstream-relations(beta)>`_
+    API) arranged around
+    it. Each report can be analyzed for broken elements — references to columns,
+    measures or hierarchies that no longer exist in the semantic model — with a
+    side panel summarizing the results per report. Selecting a broken report
+    lists its broken objects (grouped by object); a valid replacement object can
+    be chosen from the model to stage a fix, and the staged fixes are written
+    back to the report(s) with the Save button. Reports can also be selected and
+    rebound to a different semantic model.
+
+    A folder on the local machine can additionally be scanned for Excel
+    workbooks that are connected to the same semantic model, or specific
+    workbooks can be picked instead; any matches are added to the diagram as
+    extra nodes. The workbooks are read in the browser (not on the kernel), so
+    this works when the notebook runs remotely.
+
+
+    Both the 'PBIR' and 'PBIRLegacy' report formats are supported for
+    broken-element analysis and fixes.
+
+    Parameters
+    ----------
+    dataset : str | uuid.UUID, default=None
+        Name or ID of the semantic model.
+        Defaults to None which opens the view on a workspace / semantic model
+        picker so the model to evaluate can be chosen interactively.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
+    dark_mode : bool, default=False
+        If True, renders the view with a dark color theme. If False, renders with
+        a light color theme.
+    """
+
+    try:
+        import anywidget
+        import traitlets
+    except ImportError as e:
+        raise ImportError(
+            "The 'lineage_view' function requires the 'anywidget' package. "
+            "Install it with: pip install anywidget"
+        ) from e
+
+    from sempy_labs._helper_functions import (
+        resolve_workspace_name_and_id,
+        resolve_dataset_name_and_id,
+    )
+
+    ws_name, ws_id = resolve_workspace_name_and_id(workspace)
+    ws_id = str(ws_id)
+    # When no dataset is supplied the view opens on the model/workspace picker
+    # and stays disconnected until the user chooses a model to evaluate.
+    if dataset is not None:
+        ds_name, ds_id = resolve_dataset_name_and_id(dataset, ws_id)
+        ds_id = str(ds_id)
+    else:
+        ds_name, ds_id = "", ""
+
+    LineageViewWidget = type(
+        "LineageViewWidget",
+        (anywidget.AnyWidget,),
+        {
+            "_esm": _WIDGET_JS,
+            "_css": _WIDGET_CSS,
+            "dark_mode": traitlets.Bool(False).tag(sync=True),
+            **_lineage_view_traits(traitlets),
+        },
+    )
+    widget = LineageViewWidget(dark_mode=bool(dark_mode))
+    on_run, _ = _lineage_view_attach(widget, ws_name, ws_id, ds_name, ds_id)
+    widget.observe(on_run, names=["run"])
+
+    display_widget(widget)
