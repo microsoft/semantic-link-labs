@@ -2341,6 +2341,7 @@ def _base_api(
         "fabric",
         "fabric_sp",
         "onelake",
+        "onelake_common",
         "azure",
         "graph",
         "internal",
@@ -2394,6 +2395,14 @@ def _base_api(
         token = notebookutils.credentials.getToken("storage")
         headers = {"Authorization": f"Bearer {token}"}
         url = f"https://onelake.table.fabric.microsoft.com/delta/{request}"
+    elif client == "onelake_common":
+        sp_token_provider = auth.token_provider.get()
+        if sp_token_provider is not None:
+            headers = _get_headers(sp_token_provider, audience="storage")
+        else:
+            token = notebookutils.credentials.getToken("storage")
+            headers = {"Authorization": f"Bearer {token}"}
+        url = f"https://onelake.table.fabric.microsoft.com/common/v1/{request}"
     elif client in ["azure", "graph"]:
         headers = _get_headers(auth.token_provider.get(), audience=client)
         if client == "graph":
