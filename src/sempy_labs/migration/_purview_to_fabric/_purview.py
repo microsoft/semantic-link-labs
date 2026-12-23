@@ -127,6 +127,15 @@ class ExtractionResult:
     saved_relationships: int = 0
 
 
+# Unified Catalog lists that answer 403 while the catalog has no governance domain.
+_NEED_A_DOMAIN = frozenset(
+    ("glossary_terms", "critical_data_elements", "data_products", "objectives")
+)
+NO_DOMAINS_YET = (
+    "Unified Catalog has no governance domains yet, so there is nothing to read here."
+)
+
+
 def _status_for(items: list, problems: List[str], page: Optional[PageResult]) -> str:
     if problems or (page is not None and page.truncated):
         return PARTIAL
@@ -512,6 +521,18 @@ class PurviewSource:
         try:
             return extractor()
         except (ApiError, ContractError) as exc:
+            if (
+                isinstance(exc, ApiError)
+                and exc.status == 403
+                and entity in _NEED_A_DOMAIN
+                and self.statuses.get("governance_domains") == EXTRACTED_EMPTY
+            ):
+                # An enabled but empty Unified Catalog answers 403 "Not authorized to
+                # access account" on these lists until the first governance domain
+                # exists: nothing to read yet, not a missing role.
+                return ExtractionResult(
+                    entity, experience, EXTRACTED_EMPTY, detail=NO_DOMAINS_YET
+                )
             return _failure(entity, experience, exc)
 
     # -- Data Map -------------------------------------------------------------

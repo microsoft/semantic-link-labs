@@ -1536,3 +1536,50 @@ def test_a_viewer_who_is_a_fabric_administrator_still_lists_who_can_write(monkey
         "Contributor",
     )
     assert ren["object_id"] == "oid-ren"
+
+
+@pytest.mark.parametrize("domains", [0, 1])
+def test_an_empty_unified_catalog_is_empty_not_denied(domains):
+    """Seen in a new tenant: with no governance domain yet, /businessdomains answers
+    200 with nothing and the other Unified Catalog lists answer 403 "Not authorized
+    to access account". That is an empty catalog, not a missing role; with a domain,
+    a 403 is still denied."""
+
+    session, http = fakes.make_session(
+        store=MemoryStateStore(), fabric_assets=True, live_shapes=True
+    )
+    request = http.request
+    refused = ("/terms", "/criticalDataElements", "/dataProducts", "/objectives")
+    domain = {"id": "dom-1", "name": "Sales"}
+
+    def empty_catalog(method, url, params=None, **kwargs):
+        path = url.split("?")[0]
+        if path.endswith("/businessdomains"):
+            http.calls.append({"method": method, "url": url, "params": params})
+            return fakes.FakeResponse(200, {"value": [domain][:domains]})
+        if "/datagovernance/catalog/" in path and path.endswith(refused):
+            http.calls.append({"method": method, "url": url, "params": params})
+            return fakes.FakeResponse(
+                403, {"error": {"message": "Not authorized to access account"}}
+            )
+        return request(method, url, params=params, **kwargs)
+
+    http.request = empty_catalog
+    session.connect()
+    snapshot = session.inventory()
+    for entity in (
+        "glossary_terms",
+        "critical_data_elements",
+        "data_products",
+        "objectives",
+    ):
+        extraction = _extraction(session, snapshot, entity)
+        if domains:
+            assert extraction["status"] == "denied", extraction
+        else:
+            assert extraction["status"] == "extracted_empty", extraction
+            assert "no governance domains yet" in extraction["detail"]
+    incomplete = {
+        x["entity"] for x in session.coverage()["visibility"]["incomplete_scopes"]
+    }
+    assert ("glossary_terms" in incomplete) == bool(domains)
