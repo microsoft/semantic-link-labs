@@ -140,3 +140,16 @@ def test_shared_header_keeps_theme_button_rightmost():
     assert renderer.count("if fullscreen_btn_id:") == 1
     assert renderer.index("if fullscreen_btn_id:") < theme_append
     assert "if fullscreen_btn_id:" not in renderer[theme_append:]
+
+
+def test_redraw_keeps_the_fullscreen_root_mounted():
+    source = ANALYZER_PATH.read_text(encoding="utf-8")
+    start = source.index("    function draw() {")
+    draw = source[start : source.index("\n    }\n", start)]
+
+    # Removing the root would exit native full screen, which cannot be entered
+    # again without a user gesture.
+    assert "prev.replaceChildren(...nextRoot.childNodes);" in draw
+    assert "nextFsBtn.replaceWith(fsBtn)" in draw
+    assert "el.innerHTML" not in draw
+    assert ".click()" not in draw

@@ -1,6 +1,8 @@
+import json
 import pandas as pd
 import re
 from datetime import datetime, time, timedelta, timezone
+from time import time_ns
 from typing import List, Literal, Optional, Tuple
 from uuid import UUID
 from dateutil.parser import parse as dtparser
@@ -11,6 +13,7 @@ from sempy_labs._helper_functions import (
     _update_dataframe_datatypes,
     save_as_delta_table,
 )
+from sempy_labs.lakehouse._schemas import is_schema_enabled
 import sempy_labs._icons as icons
 
 # The API only retains 28 days of events.
@@ -30,6 +33,11 @@ def _to_utc(value: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _format_utc(dt: datetime) -> str:
+
+    return f"{dt.replace(tzinfo=None).isoformat(timespec='milliseconds')}Z"
+
+
 def _get_daily_windows(start_time: str, end_time: str) -> List[Tuple[str, str]]:
     """Splits a time range into one window per UTC day, as the API does not accept a window spanning multiple days."""
 
@@ -42,7 +50,14 @@ def _get_daily_windows(start_time: str, end_time: str) -> List[Tuple[str, str]]:
         )
 
     if start_dt.date() == end_dt.date():
-        return [(start_time, end_time)]
+        # Values without a time zone are passed to the API as is. An offset must be converted, since the
+        # API expects UTC and a '+' in the URL would be decoded as a space.
+        return [
+            tuple(
+                value if dtparser(value).tzinfo is None else _format_utc(_to_utc(value))
+                for value in (start_time, end_time)
+            )
+        ]
 
     windows = []
     current = start_dt
@@ -52,12 +67,7 @@ def _get_daily_windows(start_time: str, end_time: str) -> List[Tuple[str, str]]:
             current.date() + timedelta(days=1), time.min, tzinfo=timezone.utc
         )
         window_end = min(end_dt, next_day - timedelta(milliseconds=1))
-        windows.append(
-            tuple(
-                f"{dt.replace(tzinfo=None).isoformat(timespec='milliseconds')}Z"
-                for dt in (current, window_end)
-            )
-        )
+        windows.append((_format_utc(current), _format_utc(window_end)))
         current = next_day
 
     if len(windows) > _MAX_DAYS:
@@ -70,10 +80,12 @@ def _get_daily_windows(start_time: str, end_time: str) -> List[Tuple[str, str]]:
 
 def _get_events(
     windows: List[Tuple[str, str]], filter_suffix: str, apply_limits: bool
-) -> List[dict]:
+) -> Tuple[List[dict], int]:
     """
     Retrieves the events of each window. If a limit is reached, only the events of the
     windows which were retrieved completely are returned.
+
+    Returns the events and the number of windows which were retrieved completely.
     """
 
     events = []
@@ -81,40 +93,44 @@ def _get_events(
 
     for index, (window_start, window_end) in enumerate(windows):
         window_events = []
+        pages = None
+        has_more = True
         url = f"/v1.0/myorg/admin/activityevents?startDateTime='{window_start}'&endDateTime='{window_end}'{filter_suffix}"
 
-        while url:
+        while has_more:
             limit = None
             if apply_limits and api_calls >= _MAX_API_CALLS:
                 limit = f"{_MAX_API_CALLS:,} API calls"
             else:
-                response = _base_api(request=url, client="fabric_sp").json()
+                if pages is None:
+                    pages = _base_api(
+                        request=url,
+                        client="fabric_sp",
+                        uses_pagination=True,
+                        lazy_pagination=True,
+                    )
+                page = next(pages)
                 api_calls += 1
-                window_events.extend(response.get("activityEventEntities") or [])
+                has_more = bool(page.get("continuationToken"))
+                window_events.extend(page.get("activityEventEntities") or [])
                 if apply_limits and len(events) + len(window_events) > _MAX_ROWS:
                     limit = f"{_MAX_ROWS:,} rows"
 
             if limit and index == 0:
                 raise ValueError(
                     f"{icons.red_dot} The limit of {limit} was reached before all events between '{window_start}' and '{window_end}' were retrieved. "
-                    "Use a shorter time range (e.g. a few hours) or a filter."
+                    "Use a shorter time range (e.g. a few hours) or, if not exporting, a filter."
                 )
             if limit:
                 print(
                     f"{icons.warning} The limit of {limit} was reached. The results are incomplete: they only contain the events before '{window_start}'. "
                     f"To retrieve the remaining events, run this function again with start_time='{window_start}'."
                 )
-                return events
-
-            url = (
-                response.get("continuationUri")
-                if response.get("continuationToken")
-                else None
-            )
+                return events, index
 
         events.extend(window_events)
 
-    return events
+    return events, len(windows)
 
 
 def _parse_export_table(export_table: str) -> Tuple[Optional[str], str]:
@@ -129,16 +145,47 @@ def _parse_export_table(export_table: str) -> Tuple[Optional[str], str]:
     return (parts[0], parts[1]) if len(parts) == 2 else (None, parts[0])
 
 
+def _get_replace_condition(
+    df: pd.DataFrame, start_time: datetime, end_time: datetime
+) -> str:
+    """
+    Returns the SQL condition for the rows which the exported events replace: the events within the time range.
+
+    Events outside of the range (e.g. at exactly the end time) are matched by their Id instead, so that they
+    do not violate the condition and are not duplicated either.
+    """
+
+    created = df["Creation Time"]
+    outside = df[~((created >= start_time) & (created < end_time))]
+    condition = (
+        f"(Creation_Time >= TIMESTAMP '{_format_utc(start_time)}' "
+        f"AND Creation_Time < TIMESTAMP '{_format_utc(end_time)}')"
+    )
+    # The Ids are GUIDs, so they do not need to be escaped.
+    outside_ids = outside["Id"].dropna()
+    if not outside_ids.empty:
+        ids = ", ".join(f"'{i}'" for i in outside_ids)
+        condition += f" OR Id IN ({ids})"
+
+    return condition
+
+
 def _export_events(
+    events: List[dict],
     rows: List[dict],
     columns: dict,
-    run_id: int,
+    start_time: datetime,
+    end_time: datetime,
     schema_name: Optional[str],
     table_name: str,
     lakehouse: Optional[str | UUID],
     workspace: Optional[str | UUID],
 ):
-    """Appends the events to a delta table. Unlike in the returned dataframe, missing values are saved as nulls."""
+    """
+    Saves the events to a delta table, replacing the events which it already contains for the time range.
+
+    Unlike in the returned dataframe, missing values are saved as nulls.
+    """
 
     # The object data type prevents integers from becoming floats in columns with missing values.
     df = pd.DataFrame(rows, columns=list(columns.keys()), dtype=object)
@@ -151,15 +198,22 @@ def _export_events(
             data_type = icons.data_type_timestamp
         schema[column.replace(" ", "_")] = data_type
 
-    df["RunId"] = run_id
+    df["Event Json"] = [json.dumps(e, ensure_ascii=False) for e in events]
+    schema["Event_Json"] = icons.data_type_string
+    # Based on the time, as obtaining the previous RunId requires reading the history of the table.
+    df["RunId"] = time_ns() // 1_000
     df["Timestamp"] = pd.Timestamp.now(tz="UTC")
     schema["RunId"] = icons.data_type_long
     schema["Timestamp"] = icons.data_type_timestamp
 
+    # The API may return the same event more than once.
+    df = df[df["Id"].isna() | ~df.duplicated(subset="Id", keep="last")]
+
     save_as_delta_table(
-        dataframe=df,
+        dataframe=df.reset_index(drop=True),
         delta_table_name=f"{schema_name}/{table_name}" if schema_name else table_name,
-        write_mode="append",
+        write_mode="overwrite",
+        replace_where=_get_replace_condition(df, start_time, end_time),
         schema=schema,
         merge_schema=True,
         lakehouse=lakehouse,
@@ -197,7 +251,7 @@ def list_activity_events(
 
     If the API call or row limit is reached, only the days which were retrieved completely are returned (and exported),
     and a warning shows the start_time to use for retrieving the remaining events.
-    If the limit is reached within the first day, an error is raised; in this case use a shorter time range (e.g. a few hours) or a filter.
+    If the limit is reached within the first day, an error is raised; in this case use a shorter time range (e.g. a few hours) or, if not exporting, a filter.
     Wait before running the function again if the hourly request allowance may be exhausted.
 
     Parameters
@@ -215,8 +269,11 @@ def list_activity_events(
     return_dataframe : bool, default=True
         If True the response is a pandas.DataFrame. If False returns the original Json. Default True
     export : typing.Literal['table'], default=None
-        If set to 'table', the events are also appended to a delta table in the lakehouse, along with a RunId and a Timestamp column.
-        Exporting the same time range more than once results in duplicate events in the table.
+        If set to 'table', the events are also saved to a delta table in the lakehouse. The table contains one row per event Id with the columns of the dataframe,
+        the complete event as json (Event_Json), a RunId and a Timestamp.
+        Exporting the same time range again replaces the events of that time range in the table and leaves all other events untouched,
+        so recent days may be exported again to add events which arrived late.
+        Cannot be combined with activity_filter or user_id_filter, since a filtered export would remove the other events of the time range.
     export_table : str, default="activityevents"
         The name of the delta table to which the events are exported if export is set to 'table'.
         A schema may be specified if the lakehouse has schemas enabled, as either 'schema.table' or 'schema/table'. If no schema is specified for such a lakehouse, the 'dbo' schema is used.
@@ -240,19 +297,25 @@ def list_activity_events(
             f"{icons.red_dot} Invalid value for 'export'. Expected None or 'table'."
         )
 
+    if export == "table" and (
+        activity_filter is not None or user_id_filter is not None
+    ):
+        raise ValueError(
+            f"{icons.red_dot} The 'activity_filter' and 'user_id_filter' parameters cannot be combined with export='table', as the export replaces all events of the time range."
+        )
+
     windows = _get_daily_windows(start_time, end_time)
 
-    # Resolved before calling the API so that an invalid export target does not waste API calls.
+    # Checked before calling the API so that an invalid export target does not waste API calls.
     if export == "table":
-        from sempy_labs.semantic_model._vertipaq_analyzer import get_run_id
-
         schema_name, table_name = _parse_export_table(export_table)
-        run_id = get_run_id(
-            lakehouse=export_lakehouse,
-            schema=schema_name,
-            workspace=export_workspace,
-            save_table_name=table_name,
+        has_schema = is_schema_enabled(
+            lakehouse=export_lakehouse, workspace=export_workspace
         )
+        if schema_name and not has_schema:
+            raise ValueError(
+                f"{icons.red_dot} The 'export_table' parameter contains a schema but the lakehouse does not have schemas enabled."
+            )
 
     columns = {
         "Id": "string",
@@ -305,7 +368,7 @@ def list_activity_events(
 
     filter_suffix = f"&$filter={' and '.join(conditions)}" if conditions else ""
 
-    events = _get_events(
+    events, completed_windows = _get_events(
         windows=windows,
         filter_suffix=filter_suffix,
         apply_limits=len(windows) > 1 or export == "table",
@@ -363,9 +426,11 @@ def list_activity_events(
     if export == "table":
         if rows:
             _export_events(
+                events=events,
                 rows=rows,
                 columns=columns,
-                run_id=run_id,
+                start_time=_to_utc(windows[0][0]),
+                end_time=_to_utc(windows[completed_windows - 1][1]),
                 schema_name=schema_name,
                 table_name=table_name,
                 lakehouse=export_lakehouse,

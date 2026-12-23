@@ -2,6 +2,7 @@ import sempy.fabric as fabric
 import re
 import json
 import base64
+import inspect
 import time
 import uuid
 from sempy.fabric.exceptions import FabricHTTPException, WorkspaceNotFoundException
@@ -895,6 +896,7 @@ def save_as_delta_table(
     schema: Optional[dict] = None,
     lakehouse: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
+    replace_where: Optional[str] = None,
 ):
     """
     Saves a pandas or spark dataframe as a delta table in a Fabric lakehouse.
@@ -920,6 +922,9 @@ def save_as_delta_table(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    replace_where : str, default=None
+        A SQL condition. If specified, only the rows of the delta table which satisfy the condition are replaced (in a single transaction) instead of the whole table.
+        All rows of the dataframe must satisfy the condition. Requires the 'overwrite' write mode.
     """
     from sempy_labs.lakehouse._schemas import is_schema_enabled
     import pyarrow as pa
@@ -947,6 +952,11 @@ def save_as_delta_table(
     if write_mode not in write_modes:
         raise ValueError(
             f"{icons.red_dot} Invalid 'write_type' parameter. Choose from one of the following values: {write_modes}."
+        )
+
+    if replace_where and write_mode != "overwrite":
+        raise ValueError(
+            f"{icons.red_dot} The 'replace_where' parameter requires the 'overwrite' write mode."
         )
 
     if " " in delta_table_name:
@@ -1067,11 +1077,19 @@ def save_as_delta_table(
             write_args["schema_mode"] = "merge"
             # write_args["engine"] = "rust"
 
+        if replace_where:
+            write_args["predicate"] = replace_where
+            # Older versions of deltalake default to an engine which does not support predicates.
+            if "engine" in inspect.signature(write_deltalake).parameters:
+                write_args["engine"] = "rust"
+
         write_deltalake(**write_args)
     else:
         writer = spark_df.write.mode(write_mode).format("delta")
         if merge_schema:
             writer = writer.option("mergeSchema", "true")
+        if replace_where:
+            writer = writer.option("replaceWhere", replace_where)
 
         writer.save(file_path)
 
@@ -1681,12 +1699,12 @@ def lro(
     return result
 
 
-def pagination(client, response):
-    responses = []
+def _iterate_pages(client, response):
+    """Yields the pages of a paginated response, only requesting a page once it is needed."""
 
     while True:
         response_json = response.json()
-        responses.append(response_json)
+        yield response_json
 
         continuation_token = response_json.get("continuationToken")
         continuation_uri = response_json.get("continuationUri")
@@ -1697,7 +1715,10 @@ def pagination(client, response):
 
         response = client.get(continuation_uri)
 
-    return responses
+
+def pagination(client, response):
+
+    return list(_iterate_pages(client, response))
 
 
 def graph_pagination(response, headers):
@@ -2320,6 +2341,7 @@ def _base_api(
     lro_return_status_code: bool = False,
     lro_return_df: bool = False,
     headers: Optional[dict] = None,
+    lazy_pagination: bool = False,
 ):
     import notebookutils
     from sempy_labs._authentication import _get_headers
@@ -2471,6 +2493,8 @@ def _base_api(
         if uses_pagination:
             if client == "graph":
                 responses = graph_pagination(response, headers)
+            elif lazy_pagination:
+                responses = _iterate_pages(c, response)
             elif client != "keyvault":
                 responses = pagination(c, response)
             return responses
