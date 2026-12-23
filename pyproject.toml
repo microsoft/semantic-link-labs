@@ -43,6 +43,12 @@ where = ["src"]
 test = [
     "pytest>=8.2.1",
 ]
+# The Purview to Fabric migration API outside a Fabric notebook (e.g. a coding agent
+# on a workstation): OneLake state tables through deltalake, sign-in through azure-identity.
+purview-to-fabric = [
+    "deltalake>=1.6",
+    "azure-identity",
+]
 
 [project.urls]
 Repository = "https://github.com/microsoft/semantic-link-labs.git"

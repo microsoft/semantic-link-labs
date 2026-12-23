@@ -39,6 +39,11 @@ TOOLS = {
     ),
     "_delta_analyzer.py": ("sl-theme-btn",),
     "semantic_model/_convert.py": ("sl-theme-btn", "sl-reload-btn"),
+    "migration/_purview_to_fabric/_widget.py": (
+        "sl-theme-btn",
+        "sl-change-btn",
+        "sl-reload-btn",
+    ),
 }
 
 CONTROL_CLASSES = (
@@ -96,6 +101,7 @@ def test_tools_use_the_shared_control_classes(module, controls):
         "semantic_model/_perspective_editor.py",
         "semantic_model/_lineage_view.py",
         "semantic_model/_find_unused_objects.py",
+        "migration/_purview_to_fabric/_widget.py",
     ],
 )
 def test_tools_inject_the_shared_header_css(module):
@@ -115,6 +121,7 @@ def test_pickers_default_to_the_current_workspace():
         "semantic_model/_perspective_editor.py",
         "semantic_model/_lineage_view.py",
         "semantic_model/_find_unused_objects.py",
+        "migration/_purview_to_fabric/_widget.py",
     ):
         assert "resolve_workspace_name_and_id" in _read(module)
 

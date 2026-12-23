@@ -1,0 +1,39 @@
+# Fast lift-and-shift 1.1.0: maximize coverage quickly, accepting reversible mistakes
+# (research report section 7). Safety rules still hold: Highly Confidential items are
+# asked, grants and default labels are never settled, data products stay deferred.
+schema: p2f-policy/1
+id: fast-lift-and-shift
+name: Fast lift-and-shift
+version: 1.1.0
+publisher: Microsoft
+extends: microsoft-default@1.1.0
+description: >-
+  Microsoft default with fewer stops: uncurated and stale items still land, item labels are applied where
+  the Fabric item has none, and the top glossary terms become tags up to the
+  10-per-item budget. Highly Confidential items are still asked; domain admins,
+  default labels and certifiers are never settled.
+refs:
+  - https://learn.microsoft.com/en-us/fabric/onelake/unify-data
+mappings:
+  access_roles:
+    data_curator: {domain: skip, workspace: Contributor, mode: suggest}
+    data_reader: {domain: skip, workspace: Viewer, mode: suggest}
+  concepts:
+    glossary_term: {to: tag}
+    owners: {to: description}
+    data_product: {to: defer, until: "capability:fabric_data_products"}
+  tag_names:
+    glossary_term: "{term}"
+overrides:
+  defer-uncurated: {enabled: false}
+  defer-stale: {enabled: false}
+  defer-glossary-terms: {enabled: false}
+rules:
+  - id: labels-where-none
+    title: Apply the Purview label to Fabric items that have none
+    outcome: settle
+    stage: content
+    priority: 10
+    when: {type: label, fabric_value_empty: true}
+    rationale: Additive only; an existing label is never replaced or weakened, and Highly Confidential items are still asked.
+    refs: [R33, R34, R35]

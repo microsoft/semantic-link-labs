@@ -59,6 +59,9 @@ def test_all_interactive_tools_use_shared_button_press_feedback():
         "src/sempy_labs/report/_report_bpa.py": (
             "scoped_button_press_css(f'#{root_id}')"
         ),
+        "src/sempy_labs/migration/_purview_to_fabric/_widget.py": (
+            '_ui_scoped_button_press_css(".slls-pv2fab")'
+        ),
     }
 
     for relative_path, expected in integrations.items():

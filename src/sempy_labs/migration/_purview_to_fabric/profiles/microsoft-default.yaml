@@ -1,0 +1,321 @@
+# Microsoft default 1.1.0: today's built-in recommendations, made explicit as rules
+# (spec FR-92, AC-92.17), plus the published-guidance rules of the research catalog.
+# A profile is data: it is validated and never executed. See CONTRIBUTING.md.
+schema: p2f-policy/1
+id: microsoft-default
+name: Microsoft default
+version: 1.1.0
+publisher: Microsoft
+description: >-
+  Today's recommendations as rules: reuse what exists, fill empty descriptions,
+  land storage as shortcuts, accept High destinations, make guided work tasks;
+  decide connections, domain admin groups, deep domains, and the domain workspaces
+  the template names; ask for labels, certifiers, Highly Confidential items and
+  anything Medium or Low; defer glossary terms, classifications, data
+  products and CDEs (coming later) and uncurated, stale or scratch items; hide
+  draft/test domains, system objects, empty containers and soft-deleted items.
+refs:
+  - https://techcommunity.microsoft.com/blog/analyticsonazure/from-purview-data-governance-to-the-fabric-onelake-catalog/4573422
+  - https://learn.microsoft.com/en-us/fabric/governance/domains-best-practices
+mappings:
+  access_roles:
+    governance_domain_owner: {domain: Admins, workspace: skip, mode: suggest}
+    data_steward: {domain: Contributors, workspace: skip, mode: suggest}
+rules:
+  # -- Approve automatically (settle) ------------------------------------------------
+  - id: reuse-same-named-domain
+    title: Reuse a Fabric domain that has exactly the same name
+    outcome: settle
+    stage: structure
+    priority: 10
+    when: {type: domain, aspect: reuse}
+    then: {accept: recommendation}
+    rationale: Reusing adds nothing new; the domain's description is kept unless you choose otherwise.
+    refs: [AC-86.2, https://learn.microsoft.com/en-us/fabric/governance/domains]
+  - id: accept-high-destinations
+    title: Land source groups where the recommender is High-confident
+    outcome: settle
+    stage: structure
+    priority: 10
+    when: {type: destination, confidence: high}
+    then: {accept: recommendation}
+    rationale: The template and an exact existing workspace and lakehouse agree.
+    refs: [AC-80.6, AC-86.3]
+  - id: reuse-same-named-tag
+    title: Reuse an existing Fabric tag with the same name
+    outcome: settle
+    stage: content
+    priority: 10
+    when: {type: tag}
+    then: {accept: recommendation}
+    refs: [FR-49]
+  - id: reuse-landing
+    title: Reuse a shortcut, mirror or mirrored catalog that already lands the same source
+    outcome: settle
+    stage: landing
+    priority: 10
+    when: {kind: [reuse_shortcut, reuse_mirror]}
+    refs: [FR-22, https://learn.microsoft.com/en-us/fabric/onelake/unify-data]
+  - id: reuse-mirror-choice
+    title: Reuse the one existing mirror of a database
+    outcome: settle
+    stage: landing
+    priority: 10
+    when: {type: mirror, aspect: reuse}
+    then: {accept: recommendation}
+    refs: [FR-22]
+  - id: shortcuts-as-files
+    title: Land storage as shortcuts under Files, unless the source is verified Delta
+    outcome: settle
+    stage: landing
+    priority: 10
+    when: {kind: create_shortcut}
+    rationale: A shortcut reads in place and is removed with Undo; Tables needs a verified Delta root.
+    refs: [R49, R27, https://learn.microsoft.com/en-us/fabric/onelake/onelake-shortcuts]
+  - id: descriptions-where-empty
+    title: Apply Purview descriptions to Fabric items that have none
+    outcome: settle
+    stage: content
+    priority: 10
+    when: {type: description, fabric_value_empty: true}
+    rationale: Additive only; an existing Fabric description is never overwritten.
+    refs: [R32, FR-24]
+  - id: clean-descriptions
+    title: Strip HTML and Markdown from descriptions, and shorten them to the Fabric limit with a note
+    outcome: settle
+    stage: content
+    priority: 10
+    when: {type: description, fabric_value_empty: true}
+    then: {value: {transform: clean, truncate: true}}
+    rationale: Cleaning only; the full text stays in the migration record and in Purview.
+    refs: [R29, https://learn.microsoft.com/en-us/rest/api/fabric/core/items/update-item]
+  - id: guided-as-tasks
+    title: Work done by hand becomes a manual task in Run, not an open decision
+    outcome: settle
+    stage: landing
+    priority: 5
+    when: {guided_steps: true}
+    then: {task: true}
+    rationale: >-
+      Guided landings and setup steps need someone to act in the Fabric portal or the
+      source, not a decision. They are listed as tasks; acknowledge each once it is done.
+      Nothing is written by the tool for them.
+    refs: [FR-21, AC-80.7]
+  # -- Decide, I'll approve ------------------------------------------------------------
+  - id: connection-by-endpoint
+    title: Use the connection whose endpoint names the storage account
+    outcome: decide
+    stage: landing
+    priority: 20
+    when: {type: [shortcut, mirror]}
+    then: {accept: connection}
+    rationale: Connections carry credentials, so you approve each one; the tool never creates one on its own; you can create one with credentials you enter.
+    refs: [FR-82, AC-82.3]
+  - id: databricks-connection-by-account
+    title: For Databricks, use the ADLS connection of the same storage account
+    outcome: decide
+    stage: landing
+    priority: 21
+    when: {type: [shortcut, mirror], source_family: [azure_databricks_unity_catalog, azure_databricks_hive_metastore]}
+    then: {accept: connection}
+    refs: [R52, https://learn.microsoft.com/en-us/fabric/mirroring/azure-databricks-tutorial]
+  - id: domain-admins-group
+    title: Grant domain admins to the gov-{domain}-admins group when it exists
+    outcome: decide
+    stage: structure
+    priority: 20
+    when: {type: domain_admins, confidence: high}
+    then: {accept: recommendation}
+    refs: [FR-88, R3, R42, https://learn.microsoft.com/en-us/fabric/governance/domains]
+  - id: deep-domains
+    title: Promote level 3 and deeper domains that have their own stewards; tag the others
+    outcome: decide
+    stage: structure
+    priority: 20
+    when: {type: domain, aspect: hierarchy}
+    then: {accept: recommendation}
+    refs: [AC-86.2, R2]
+  - id: workspace-single-domain
+    title: Assign a workspace to the one domain all its assets belong to
+    outcome: decide
+    stage: structure
+    priority: 20
+    when: {type: workspace_domain}
+    refs: [FR-25, R7]
+  - id: domain-workspace-by-template
+    title: Land a source group in its domain's workspace, as the target architecture names it
+    outcome: decide
+    stage: structure
+    priority: 35
+    when: {type: destination, confidence: medium, domain: {glob: "*"}}
+    then: {accept: recommendation}
+    rationale: >-
+      Medium means the group's governance domain is known and the template names its
+      workspace (existing or planned), so shortcuts and mirrored databases land with
+      their domain. You approve the plan before anything is created.
+    refs: [FR-86, AC-86.3, R7, https://learn.microsoft.com/en-us/fabric/governance/domains-best-practices]
+  - id: new-workspace-by-template
+    title: Plan the new workspaces the target architecture names
+    outcome: decide
+    stage: structure
+    priority: 20
+    when: {type: workspace}
+    rationale: The template names each domain's workspaces; you approve the plan before anything is created.
+    refs: [R15, AC-80.7, FR-86]
+  - id: label-mirrored-database
+    title: Label a mirrored database explicitly, because mirroring does not carry source labels
+    outcome: decide
+    stage: content
+    priority: 20
+    when: {type: label, on_mirror: true}
+    refs: [R38, AC-27.7, https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-limitations]
+  - id: promote-certified
+    title: Recommend the Promoted endorsement for assets certified in Purview (a manual task; never Certified)
+    outcome: decide
+    stage: content
+    priority: 5
+    when: {type: [shortcut, mirror], certified: true}
+    then: {note: "Promote it in Fabric after it lands (guided review: there is no endorsement API; never Certified or Master data)."}
+    refs: [R43, R44, R45, https://learn.microsoft.com/en-us/fabric/governance/endorsement-overview]
+  # -- Ask me ----------------------------------------------------------------------------
+  - id: ask-default-label
+    title: Ask me about each domain's default sensitivity label
+    outcome: ask
+    stage: structure
+    priority: 30
+    when: {type: domain_default_label}
+    refs: [FR-88, R9]
+  - id: ask-certifiers
+    title: Ask me about each domain's certifiers
+    outcome: ask
+    stage: structure
+    priority: 30
+    when: {type: domain_certifiers}
+    refs: [FR-88, R44]
+  - id: ask-medium-low
+    title: Ask me about anything the recommender rates Medium or Low
+    outcome: ask
+    priority: 30
+    when: {recommended: true, confidence: [medium, low]}
+    refs: [AC-80.6]
+  - id: ask-duplicates
+    title: Ask me about assets whose qualified name appears more than once
+    outcome: ask
+    priority: 30
+    when: {type: [shortcut, mirror, description, label, item_tags], duplicate: true}
+    refs: [R24]
+  - id: ask-highly-confidential
+    title: Ask me about every item labelled Highly Confidential or above
+    outcome: ask
+    safety: true
+    priority: 90
+    when: {type: [shortcut, mirror, description, label, item_tags, workspace_domain], highly_confidential: true}
+    rationale: The label may carry encryption and access control; it is never settled.
+    refs: [R35, https://learn.microsoft.com/en-us/fabric/governance/information-protection]
+  # -- Defer -----------------------------------------------------------------------------
+  - id: defer-glossary-terms
+    title: Keep glossary terms for later, until Fabric has a glossary
+    outcome: defer
+    stage: triage
+    priority: 40
+    when: {type: concept, concept: glossary_term}
+    then: {review: {status: deferred, until: "capability:fabric_glossary"}}
+    refs: [FR-84, AC-84.6, AC-93.4]
+  - id: defer-coming-later
+    title: Keep classifications and critical data elements for later
+    outcome: defer
+    stage: triage
+    priority: 40
+    when: {type: concept, concept: [classification, cde]}
+    refs: [FR-84, AC-84.6]
+  - id: defer-data-products
+    title: Keep data products for later
+    outcome: defer
+    stage: triage
+    priority: 40
+    when: {type: concept, concept: data_product}
+    then: {review: {status: deferred, until: "capability:fabric_data_products"}}
+    refs: [AC-92.20, FR-84]
+  - id: defer-coexist
+    title: Keep OKRs and access policies in Purview (coexist or redesign; no tag stand-in)
+    outcome: defer
+    stage: triage
+    priority: 40
+    when: {type: concept, concept: [objective, access_policy, data_quality]}
+    refs: [R75, R11]
+  - id: defer-uncurated
+    title: Keep assets nobody curates for later
+    outcome: defer
+    stage: triage
+    priority: 40
+    when: {type: [shortcut, mirror], curated: false}
+    refs: [FR-89, R22]
+  - id: defer-stale
+    title: Keep items Purview has not updated or scanned for {days} days for later, unless someone curates them
+    outcome: defer
+    stage: triage
+    priority: 40
+    params: {days: 365}
+    when: {type: [shortcut, mirror], age_days: {min: $days}, has_owner: false, has_description: false, has_term: false}
+    refs: [R17, https://learn.microsoft.com/en-us/purview/data-map-scan-ingestion]
+  - id: defer-scratch-names
+    title: Keep temporary, staging, scratch, backup and sandbox items for later, unless someone curates them
+    outcome: defer
+    stage: triage
+    priority: 40
+    params: {words: [tmp, temp, stg, staging, scratch, sandbox, personal, archive, bak, backup]}
+    when: {type: [shortcut, mirror], name: {tokens: $words}, has_owner: false, has_description: false, has_term: false}
+    refs: [R21]
+  - id: defer-no-landing
+    title: Keep sources with no Fabric landing in Purview (a gap)
+    outcome: defer
+    stage: triage
+    priority: 40
+    when: {type: [shortcut, mirror, guided], disposition: [Gap]}
+    refs: [R28, R30, https://learn.microsoft.com/en-us/fabric/data-factory/decision-guide-data-movement]
+  # -- Hide ------------------------------------------------------------------------------
+  - id: hide-draft-test-domains
+    title: Leave out draft and test domains
+    outcome: hide
+    stage: structure
+    priority: 50
+    when: {type: domain, aspect: template_rule}
+    refs: [AC-86.2]
+  - id: hide-system-objects
+    title: Leave out system objects (sys, INFORMATION_SCHEMA, cdc, replication, __ names, _delta_log)
+    outcome: hide
+    stage: triage
+    priority: 50
+    when: {type: [shortcut, mirror, description, label, item_tags], system_object: true}
+    refs: [R20]
+  - id: hide-empty
+    title: Leave out empty containers and tables
+    outcome: hide
+    stage: triage
+    priority: 50
+    when: {type: [shortcut, mirror], empty: true}
+    refs: [R23]
+  - id: hide-soft-deleted
+    title: Leave out assets Purview marks as deleted
+    outcome: hide
+    stage: triage
+    priority: 50
+    when: {type: [shortcut, mirror, description, label, item_tags], deleted: true}
+    refs: [R19, https://learn.microsoft.com/en-us/answers/questions/2261968/purview-does-not-reflect-assets-that-are-removed-f]
+  # -- Waves (off by default) ---------------------------------------------------------------
+  - id: pilot-wave
+    title: Pilot one domain first (wave 1), the rest later (wave 2)
+    outcome: decide
+    priority: -10
+    enabled: false
+    when: {type: [shortcut, mirror, description, label, item_tags, workspace_domain]}
+    then: {wave: pilot}
+    refs: [R10, R13, https://techcommunity.microsoft.com/blog/analyticsonazure/from-purview-data-governance-to-the-fabric-onelake-catalog/4573422]
+  - id: wave-by-label
+    title: Migrate the most sensitive items last (waves by label)
+    outcome: decide
+    priority: -10
+    enabled: false
+    when: {type: [shortcut, mirror, description, label, item_tags]}
+    then: {wave: by_label}
+    refs: [R31, R35]
