@@ -396,7 +396,7 @@ def list_data_agent_staged_elements(
     df = _rows_to_dataframe(rows, _element_columns)
     if rows:
         df["Last Sync Date Time"] = pd.to_datetime(
-            df["Last Sync Date Time"], errors="coerce"
+            df["Last Sync Date Time"], format="ISO8601", errors="coerce"
         )
 
     return df
