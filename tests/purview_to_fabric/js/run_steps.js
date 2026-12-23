@@ -25,6 +25,16 @@ const live = require("./live.js");
   ok(traits.plan.stats.applied > 0, "Run approved applies them");
   await click($('[data-run-tab="results"]'));
   ok($$('[data-testid="result-row"]').length === traits.plan.stats.outcomes && $('[data-testid="results-filter-not_ready"]') && $("[data-readiness]"), "Results: one row per change run, Created but not ready and Check readiness");
+  // Training findings: a created workspace or lakehouse has no automatic undo; it says so.
+  const vo = traits.view_outcomes;
+  const madeRow = { ...vo.rows[0], op_id: "lakehouse|new|t", kind: "create_lakehouse", outcome: "applied", outcome_reused: false, outcome_task: "lakehouse|new|t", title: "Create lakehouse 'lh_landing'" };
+  t.apply({ view_outcomes: { ...vo, rows: [madeRow, ...vo.rows] } });
+  await t.settle();
+  const made = $$('[data-testid="result-row"]')[0];
+  ok(made.querySelector('[data-testid="result-cleanup"]') && !made.querySelector('[data-testid="result-undo"]'), "a created lakehouse offers Manual cleanup, not Undo");
+  ok(/never deletes a lakehouse/.test(made.querySelector('[data-testid="result-cleanup"]').textContent), "with what to do by hand");
+  t.apply({ view_outcomes: vo });
+  await t.settle();
   // Live round 2: Results > Undo opened History's Activity tab. It must land on Applied
   // changes with that change listed, ticked for undo and scrolled into view.
   const undoLink = $('[data-testid="result-undo"][data-undo-goto]');

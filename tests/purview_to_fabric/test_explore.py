@@ -132,3 +132,20 @@ def test_a_rule_can_be_drafted_from_the_selection():
         }
     )
     assert ctl.widget.policy.get("new_rule")
+
+
+def test_the_item_list_and_the_root_card_count_the_same_changes():
+    """Training findings (r4-explore): the item pager said 27 changes, the root card 28.
+    Changes on no item (domains, their roles, tags) are named next to the item total."""
+
+    ctl, widget, _ = hp.controller()
+    _open(ctl, lens="source", mode="objects")
+    page = widget.objects
+    elsewhere = page["changes_elsewhere"]
+    assert elsewhere > 0
+    assert page["changes_total"] + elsewhere == page["card"]["changes"] == len(ctl.rows)
+    sales = next(n for n in page["xtree"]["nodes"] if n["n"] == "Sales")
+    _open(ctl, lens="source", mode="objects", src=sales["id"])
+    assert (
+        "changes_elsewhere" not in widget.objects
+    )  # a filtered list has its own total

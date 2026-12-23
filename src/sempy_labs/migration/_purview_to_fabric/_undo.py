@@ -177,7 +177,10 @@ class UndoPlanner:
         planner = getattr(self, f"_undo_{kind}", None)
         if planner is None:
             op["status"] = MANUAL
-            op["blockers"].append(f"No automatic reversal exists for '{kind}'.")
+            op["blockers"].append(
+                MANUAL_CLEANUP.get(kind)
+                or f"No automatic reversal exists for '{kind}'."
+            )
             return op
         planner(op, target)
         if reversed_already and op["status"] != MANUAL:
@@ -928,6 +931,16 @@ class UndoPlanner:
             requires="Contributor on the lakehouse",
             note="Removes only the shortcut object; files and tables at its target are never touched.",
         )
+        # The lakehouse by its name, not its ID (training findings).
+        lakehouse, _ = self._read(
+            f"item|{dest.get('lakehouse_id')}",
+            lambda: self.fabric.get_item(dest["workspace_id"], dest["lakehouse_id"]),
+        )
+        if isinstance(lakehouse, dict) and lakehouse.get("displayName"):
+            op["destination_label"] = (
+                f"{dest.get('path')}/{dest.get('name')} in lakehouse "
+                f"'{lakehouse['displayName']}'"
+            )
         if dest.get("overwrite"):
             op["status"] = MANUAL
             op["blockers"].append(
@@ -961,6 +974,18 @@ class UndoPlanner:
             )
             return
         self._attest(op, "whether anything reads data through this shortcut")
+
+
+# Containers this migration created are never deleted by it: what else lands in them is
+# unknown. Results and the Undo plan show these steps as manual cleanup.
+MANUAL_CLEANUP = {
+    "create_workspace": "Manual cleanup: this tool never deletes a workspace. If it is no "
+    "longer needed, check that nothing else uses it, then in Fabric open the workspace "
+    "settings and select Remove this workspace.",
+    "create_lakehouse": "Manual cleanup: this tool never deletes a lakehouse. If it is no "
+    "longer needed, check that no shortcut, mirror or report uses it, then in Fabric "
+    "select the lakehouse's ... menu in its workspace and choose Delete.",
+}
 
 
 def undo_candidates(state: contract.MigrationState) -> List[Dict[str, Any]]:

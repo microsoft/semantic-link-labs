@@ -581,6 +581,11 @@ def test_undo_removes_only_the_shortcut_object_never_its_target():
     storage = {k: list(v) for k, v in fabric.storage.items()}
     op = session.plan_undo([LAKE])["operations"][0]
     assert op["kind"] == "delete_shortcut" and op["status"] == "blocked"
+    # The Undo plan names the lakehouse, not its ID (training findings).
+    lakehouse = fabric.get_item(fakes.WORKSPACE_ID, fakes.LAKEHOUSE_LANDING)[
+        "displayName"
+    ]
+    assert op["destination_label"] == f"Files/landing in lakehouse '{lakehouse}'"
     _attest(session, session.plan_undo())
     session.approve_undo()
     session.execute_undo()

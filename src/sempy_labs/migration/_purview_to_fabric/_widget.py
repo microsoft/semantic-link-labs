@@ -64,6 +64,7 @@ from sempy_labs.migration._purview_to_fabric._delegation import (
     upn_in,
     wave_summaries,
 )
+from sempy_labs.migration._purview_to_fabric._undo import MANUAL_CLEANUP
 from sempy_labs.migration._purview_to_fabric._outcomes import (
     OUTCOMES as _OUTCOMES,
     SUB_NOTES as _OUTCOME_NOTES,
@@ -1808,6 +1809,7 @@ function render({ model, el }) {
     };
     // Display outcomes from sempy_labs.migration._purview_to_fabric._outcomes.
     const OUTCOMES = __PV2FAB_OUTCOMES__;
+    const MANUAL_CLEANUP = __PV2FAB_MANUAL_CLEANUP__;
     const OUTCOME_NOTES = __PV2FAB_OUTCOME_NOTES__;
     const OUTCOME_ICON = { automatic: I.tick, needs: I.info, write: I.users, blocked: I.alert, manual: I.guided, later: I.later, skipped: I.minus };
     const outcomeCounts = (counts) => OUTCOMES.map((o) => { const parts = {}; o.buckets.forEach((b) => { parts[b] = Number((counts || {})[b] || 0); }); return Object.assign({}, o, { parts, count: Object.values(parts).reduce((a, b) => a + b, 0) }); });
@@ -5083,7 +5085,7 @@ function render({ model, el }) {
         const total = v.rows_total || 0, page = v.page || 25, offset = v.offset || 0, first = total ? offset + 1 : 0, last = Math.min(total, offset + page);
         const unit = p.mode === "changes" ? "changes" : p.mode === "concepts" ? "concepts" : "items";
         const pager = `<button class="slls-pv2fab-btn" data-obj-page="${offset - page}" ${offset ? "" : "disabled"}>Previous</button><button class="slls-pv2fab-btn" data-obj-page="${offset + page}" ${last < total ? "" : "disabled"}>Next</button>`;
-        const range = `<span class="slls-pv2fab-muted" data-testid="plan-range">${esc(num(first))}\u2013${esc(num(last))} of ${esc(num(total))} ${unit}${p.mode === "objects" && v.changes_total != null ? ` \u00b7 ${esc(num(v.changes_total))} changes` : ""}</span>`;
+        const range = `<span class="slls-pv2fab-muted" data-testid="plan-range">${esc(num(first))}\u2013${esc(num(last))} of ${esc(num(total))} ${unit}${p.mode === "objects" && v.changes_total != null ? ` \u00b7 ${esc(num(v.changes_total))} changes` + (v.changes_elsewhere ? ` + ${esc(num(v.changes_elsewhere))} not on an item (domains, tags)` : "") : ""}</span>`;
         const tools = `<div class="slls-pv2fab-toolbar gl-objtools"><div class="slls-pv2fab-search">${I.search}<input class="slls-pv2fab-input" data-obj-search placeholder="Find by name (press Enter)" aria-label="Search" value="${esc(p.query || "")}"></div><span class="sp"></span>${range}${pager}<button class="slls-pv2fab-btn" data-export="objects" ${total ? busyAttr() : "disabled"} title="This list as CSV">${I.download}<span>Export CSV</span></button></div>`;
         const filters = p.mode === "concepts" ? "" : planFiltersHtml(v);
         const foot = total > page ? `<div class="pv2fab-pagerfoot"><div class="slls-pv2fab-toolbar">${range}${pager}</div></div>` : "";
@@ -5289,7 +5291,7 @@ function render({ model, el }) {
         const LANDING = { ready: ["Ready", "done"], not_ready: ["Not ready", "needs"], unchecked: ["Not checked", "later"] };
         const resRows = viewRows("outcomes").map((o) => {
             const l = LANDING[o.landing];
-            const act = ["failed", "blocked", "uncertain", "pending"].includes(o.outcome) ? `<button class="slls-pv2fab-link" data-detail="${esc(o.op_id)}">Fix in Plan</button>` : o.outcome === "applied" && !o.outcome_reused ? `<button class="slls-pv2fab-link" ${o.outcome_task ? `data-undo-goto="${esc(o.outcome_task)}"` : 'data-home-go="history"'} data-testid="result-undo" title="Undo is in History, under Applied changes">Undo</button>` : "";
+            const act = ["failed", "blocked", "uncertain", "pending"].includes(o.outcome) ? `<button class="slls-pv2fab-link" data-detail="${esc(o.op_id)}">Fix in Plan</button>` : o.outcome === "applied" && !o.outcome_reused && MANUAL_CLEANUP[o.kind] ? `<details class="pv2fab-more" data-testid="result-cleanup"><summary>Manual cleanup</summary><p class="pv2fab-fine">${esc(MANUAL_CLEANUP[o.kind].replace(/^Manual cleanup: /, ""))}</p></details>` : o.outcome === "applied" && !o.outcome_reused ? `<button class="slls-pv2fab-link" ${o.outcome_task ? `data-undo-goto="${esc(o.outcome_task)}"` : 'data-home-go="history"'} data-testid="result-undo" title="Undo is in History, under Applied changes">Undo</button>` : "";
             const kindText = o.outcome_reused ? String(KIND_LABEL[o.kind] || o.kind).replace(/^Create /, "Reused existing ") : KIND_LABEL[o.kind] || o.kind;
             return `<tr data-testid="result-row"><td>${objLine(o)}<div class="slls-pv2fab-muted"${o.outcome_reused ? ' data-testid="result-reused"' : ""}>${esc(kindText)}</div></td><td>${pill(o.outcome_reused ? "Reused" : label(o.outcome), OUTCOME_CLASS[o.outcome])}</td><td>${l ? `<span class="ui-chip" data-tone="${l[1]}" data-testid="result-landing">${esc(l[0])}</span>` : '<span class="slls-pv2fab-muted">\u2013</span>'}</td><td>${esc(o.outcome_detail)}</td><td><span class="pv2fab-result-actor" title="${esc(o.outcome_actor)}">${esc(o.outcome_actor)}</span></td><td>${timeTag(o.outcome_at)}</td><td>${act}</td></tr>`;
         });
@@ -5874,12 +5876,15 @@ function render({ model, el }) {
         const cont = r.continuity || [];
         const unsettled = cont.filter((x) => !["confirmed", "not_applicable"].includes(x.status)).length;
         const unver = (c.counts || {}).unverifiable || 0;
+        const closeoutOpen = (c.checks || []).filter((x) => !x.ok && x.key !== "all_verified");
         const applied = [toRun ? `${num(toRun)} not run yet` : "", attention ? `${num(attention)} need attention` : "", landingNot ? `${num(landingNot)} created but not ready` : "", handed && handed.count ? `${num(handed.count)} waiting on ${handed.who} (handed off)` : ""].filter(Boolean);
         return [
             { key: "decided", title: "Everything decided", ok: !qLeft, text: qLeft ? `${num(qLeft)} decision${qLeft === 1 ? "" : "s"} still open` : "No open decisions", fix: `<button class="slls-pv2fab-link" data-plan-questions>Open decisions</button>` },
             { key: "applied", title: "Changes applied and landed", ok: !applied.length, text: applied.length ? applied.join(" \u00b7 ") : `${num(st.applied || 0)} applied, nothing failed or waiting`, fix: `<button class="slls-pv2fab-link" data-home-go="execute" data-run-tab="results">Run \u203a Results</button>` },
             { key: "manual", title: "Manual setup done", ok: !todo, text: todo ? `${num(todo)} manual task${todo === 1 ? "" : "s"} to do` : "No manual task left", fix: `<button class="slls-pv2fab-link" data-home-go="execute" data-run-tab="tasks">Run \u203a Manual tasks</button>` },
-            { key: "lost", title: "Nothing silently lost", ok: !!c.fingerprint && !c.stale && !unver, text: !c.fingerprint ? "No closeout generated yet" : c.stale ? "The closeout is out of date" : unver ? `${num(unver)} field${unver === 1 ? "" : "s"} can't be verified` : `${num(c.total || 0)} fields accounted for`, fix: `<button class="slls-pv2fab-link" data-verify-tab="coverage">Coverage</button>` },
+            // The same checks as the closeout's "Migration complete": a closeout whose kept
+            // fields no one accepted yet is not done, so this gate names that step.
+            { key: "lost", title: "Nothing silently lost", ok: !!c.fingerprint && !c.stale && !unver && !closeoutOpen.length, text: !c.fingerprint ? "No closeout generated yet" : c.stale ? "The closeout is out of date" : unver ? `${num(unver)} field${unver === 1 ? "" : "s"} can't be verified` : closeoutOpen.length ? closeoutOpen.map((x) => x.key === "kept_accepted" ? "Accept the fields kept in Purview (Report \u203a Migration closeout)" : x.title).join(" \u00b7 ") : `${num(c.total || 0)} fields accounted for`, fix: !unver && closeoutOpen.length ? `<button class="slls-pv2fab-link" data-verify-tab="report">Report</button>` : `<button class="slls-pv2fab-link" data-verify-tab="coverage">Coverage</button>` },
             { key: "signoff", title: "Customer sign-off", ok: !!cont.length && !unsettled, text: !r.generated_at ? "Reading the checks\u2026" : unsettled ? `${num(unsettled)} of ${num(cont.length)} checks not confirmed` : "Every check is confirmed or not applicable", fix: `<button class="slls-pv2fab-link" data-verify-tab="signoff">Sign-off</button>` },
         ];
     }
@@ -7887,6 +7892,7 @@ _WIDGET_JS = (
     .replace("__I_VERIFY__", _UI_ICONS["shield_check"])
     .replace("__PV2FAB_OUTCOMES__", json.dumps(_OUTCOMES))
     .replace("__PV2FAB_OUTCOME_NOTES__", json.dumps(_OUTCOME_NOTES))
+    .replace("__PV2FAB_MANUAL_CLEANUP__", json.dumps(MANUAL_CLEANUP))
     .replace("__VIEWS__", json.dumps(list(VIEWS)))
     .replace(
         "__GLANCE_ICONS__",

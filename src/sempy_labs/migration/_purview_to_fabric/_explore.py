@@ -526,6 +526,16 @@ class ExploreMixin:
         if params.get("mode") == "objects":
             rows = self._explore_rows(params)
             page["changes_total"] = len(rows or [])
+            unfiltered = not any(
+                params.get(k) for k in _PARAM_KEYS if k not in ("mode", "lens")
+            )
+            if unfiltered and rows is not None:
+                # The root card counts every change; the item list only those on an
+                # item. Domains, their roles and tags belong to no item: say so rather
+                # than show two totals that disagree (training findings, r4-explore).
+                page["changes_elsewhere"] = max(
+                    0, len(self.rows or []) - page["changes_total"]
+                )
 
     # -- selections ----------------------------------------------------------------------
     def _explore_rows(self, params: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:

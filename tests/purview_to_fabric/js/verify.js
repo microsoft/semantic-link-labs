@@ -34,6 +34,15 @@ const live = require("./live.js");
   await click($("[data-closeout]"));
   ok($('[data-testid="closeout-card"]') && $("[data-readiness-download]"), "Report: the closeout and the downloads");
   ok($$('[data-testid="report-row"]').length === 1, "the generated closeout is listed under past reports");
+  // Training findings: the gate passed while the closeout said Not complete (kept fields not accepted).
+  const lost = () => $('[data-testid="verify-gates"] [data-gate="lost"]');
+  const kept = () => $('[data-closeout-check="kept_accepted"]');
+  ok(kept() && /Not met/.test(kept().textContent), "a fresh closeout waits for a person to accept the kept fields");
+  ok(lost().dataset.ok === "false" && /Accept the fields kept in Purview|can't be verified/.test(lost().textContent), "so Nothing silently lost stays open and names the step: " + lost().textContent);
+  if ($("[data-closeout-accept]")) {
+    await click($("[data-closeout-accept]"));
+    ok(/Met/.test(kept().textContent) && !/Accept the fields kept/.test(lost().textContent), "accepting them clears that step from the gate");
+  }
   await click($('[data-verify-tab="coverage"]'));
   const n = $("[data-cov-open]");
   ok(n, "Coverage lists counts per source type");
