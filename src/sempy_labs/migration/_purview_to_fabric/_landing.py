@@ -109,8 +109,15 @@ MIRROR_FAMILIES: Dict[str, Dict[str, Any]] = {
                 "server_parameters",
                 "Logical replication server parameters and extensions are set",
             ),
+            (
+                "managed_identity",
+                "The server's system-assigned managed identity is enabled",
+            ),
             ("grants", "The connection's role has the permissions mirroring requires"),
         ],
+        # Like Azure SQL, the portal grants the server's managed identity Read and
+        # Write on the mirrored database; a mirror created through the API does not.
+        "source_identity": True,
     },
     "Azure Database for MySQL": {
         "type": "AzureMySql",
@@ -250,8 +257,9 @@ def logical_segments(segments: List[str]) -> List[str]:
 
 
 def source_server(host: Optional[str]) -> str:
-    """An Azure SQL server's (or managed instance's) name: its system-assigned managed
-    identity has the same name (``contoso.database.windows.net`` -> ``contoso``)."""
+    """An Azure SQL server's (managed instance's, PostgreSQL flexible server's) name: its
+    system-assigned managed identity has the same name (``contoso.database.windows.net``
+    -> ``contoso``)."""
 
     return str(host or "").split(".")[0]
 
@@ -2074,9 +2082,9 @@ def source_identity_server(mirror_key: str) -> Optional[str]:
 def source_identity_hint(server: str) -> str:
     return (
         f"The usual cause: '{server}' (the source server's managed identity) has no Read "
-        "and Write on the mirrored database, so the source cannot write to OneLake (SQL "
-        "error 22736, 'Error occurred while interacting with landing zone', on the "
-        "source). A mirror created through the API does not get it automatically: in "
+        "and Write on the mirrored database, so the source cannot write to OneLake (on "
+        "Azure SQL, SQL error 22736, 'Error occurred while interacting with landing "
+        "zone', on the source). A mirror created through the API does not get it automatically: in "
         f"Fabric, open the mirrored database, select Manage permissions and give '{server}' "
         "Read and Write, or give it the Contributor role on the workspace."
     )

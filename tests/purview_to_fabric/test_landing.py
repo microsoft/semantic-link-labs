@@ -800,3 +800,22 @@ def test_a_started_mirror_that_does_not_replicate_names_the_source_server_access
     assert readiness["likely_cause"] == "source_identity"
     assert readiness["detail"].startswith("Started, but no rows have replicated yet.")
     assert "'contoso'" in readiness["detail"] and "22736" in readiness["detail"]
+
+
+def test_a_postgresql_mirror_needs_its_server_identity_like_azure_sql():
+    """Learn: the portal grants a PostgreSQL flexible server's managed identity Read and
+    Write on its mirror, as for Azure SQL; an API-created mirror does not get it.
+    Cosmos DB replicates through its connection and needs no source identity."""
+
+    from sempy_labs.migration._purview_to_fabric._landing import (
+        MIRROR_FAMILIES,
+        source_identity_server,
+    )
+
+    pg = "mirror|azurepostgresql|contoso-pg.postgres.database.azure.com|sales"
+    assert source_identity_server(pg) == "contoso-pg"
+    assert "managed_identity" in dict(
+        MIRROR_FAMILIES["Azure Database for PostgreSQL"]["prereqs"]
+    )
+    cosmos = "mirror|cosmosdb|contoso-cosmos.documents.azure.com|orders"
+    assert source_identity_server(cosmos) is None
