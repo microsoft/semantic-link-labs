@@ -47,3 +47,6 @@ __all__ = [
     "cancel_long_running_queries",
     "list_semantic_views",
 ]
+
+from ._Fix_WholeNumberFormat import fix_whole_number_format
+__all__ += ["fix_whole_number_format"]
