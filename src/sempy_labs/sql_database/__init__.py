@@ -7,6 +7,10 @@ from sempy_labs.sql_database._items import (
     revalidate_cmk,
     list_restorable_deleted_databases,
 )
+from sempy_labs.sql_database._compute_settings import (
+    get_compute_settings,
+    resize_compute,
+)
 from sempy_labs.sql_database._mirroring import (
     start_mirroring,
     stop_mirroring,
@@ -22,4 +26,6 @@ __all__ = [
     "stop_mirroring",
     "revalidate_cmk",
     "list_restorable_deleted_databases",
+    "get_compute_settings",
+    "resize_compute",
 ]
