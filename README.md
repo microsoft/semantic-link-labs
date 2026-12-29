@@ -103,6 +103,7 @@ Check out the [walkthrough videos](https://github.com/microsoft/semantic-link-la
 * [Lineage View](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Lineage%20View.mp4) ([lineage_view](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.semantic_model.html#sempy_labs.semantic_model.lineage_view))
 * [Find Unused Objects](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Find%20Unused%20Objects.mp4) ([find_unused_objects](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.semantic_model.html#sempy_labs.semantic_model.find_unused_objects))
 * [Vertipaq Analyzer](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Vertipaq%20Analyzer.mp4) ([vertipaq_analyzer](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.html#sempy_labs.vertipaq_analyzer))
+* [Delta Analyzer](https://github.com/microsoft/semantic-link-labs/blob/main/videos/Delta%20Analyzer.mp4) ([delta_analyzer](https://semantic-link-labs.readthedocs.io/en/stable/sempy_labs.html#sempy_labs.delta_analyzer))
 
 ## Install the library in a Fabric notebook
 ```python

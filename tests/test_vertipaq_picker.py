@@ -142,14 +142,18 @@ def test_shared_header_keeps_theme_button_rightmost():
     assert "if fullscreen_btn_id:" not in renderer[theme_append:]
 
 
-def test_redraw_keeps_the_fullscreen_root_mounted():
+def test_switching_models_keeps_the_fullscreen_root_mounted():
+    # Detaching the fullscreen element exits native fullscreen, which can only
+    # be re-entered from a user click, so a redraw must never replace the root
+    # or re-enter fullscreen with a delayed synthetic click.
     source = ANALYZER_PATH.read_text(encoding="utf-8")
-    start = source.index("    function draw() {")
-    draw = source[start : source.index("\n    }\n", start)]
+    start = source.index("    function replaceContents(root, html) {")
+    draw_start = source.index("    function draw() {", start)
+    redraw = source[start : source.index("        wireDelta();", draw_start)]
 
-    # Removing the root would exit native full screen, which cannot be entered
-    # again without a user gesture.
-    assert "prev.replaceChildren(...nextRoot.childNodes);" in draw
-    assert "nextFsBtn.replaceWith(fsBtn)" in draw
-    assert "el.innerHTML" not in draw
-    assert ".click()" not in draw
+    assert "root.replaceChildren.apply(root" in redraw
+    assert "if (node !== root) node.remove();" in redraw
+    assert "if (!kept) el.innerHTML = html;" in redraw
+    assert "nextFsBtn.replaceWith(fsBtn);" in redraw
+    assert ".click()" not in redraw
+    assert "setTimeout" not in redraw
