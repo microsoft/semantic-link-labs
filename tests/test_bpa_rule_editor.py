@@ -1,4 +1,5 @@
 import ast
+import re
 from pathlib import Path
 
 
@@ -22,6 +23,17 @@ def test_main_bpa_ui_shows_total_and_enabled_rule_counts():
     assert '`${plural(rules.length, "rule")} \\u2022 ${enabled} enabled`' in BPA_SOURCE
     assert '`${enabled} of ${rules.length} BPA rules are enabled`' in BPA_SOURCE
     assert "renderMainRuleCount();" in BPA_SOURCE
+
+
+def test_header_reserves_room_for_the_pinned_buttons():
+    # The pinned buttons are out of the flow, so the header must be padded past
+    # them or the rule language picker is drawn underneath.
+    buttons = len(re.findall(r"headPin\.(?:appendChild|insertBefore)\(", BPA_SOURCE))
+    header_css = BPA_SOURCE.split(".slls-bpa-header {", 1)[1].split("}", 1)[0]
+    padding = int(re.search(r"padding-right: (\d+)px", header_css)[1])
+
+    assert buttons >= 4
+    assert padding >= buttons * 32 + (buttons - 1) * 8
 
 
 def test_rule_editor_confirms_default_reset():

@@ -689,7 +689,6 @@ def test_run_model_bpa_runs_the_analyzer(monkeypatch):
         extended=True,
         language="it-IT",
         check_dependencies=False,
-        extend=True,
     )
 
     assert result == "df"
@@ -705,6 +704,21 @@ def test_run_model_bpa_runs_the_analyzer(monkeypatch):
             "extended": True,
         }
     ]
+
+
+def test_run_model_bpa_without_a_dataset_opens_the_model_selection(monkeypatch):
+    from sempy_labs import run_model_bpa
+
+    shown = []
+    _offline_bpa(monkeypatch, _FakeTom())
+    monkeypatch.setattr("IPython.display.display", shown.append)
+
+    run_model_bpa(check_dependencies=False)
+
+    assert len(shown) == 1
+    assert shown[0].screen == "select"
+    with pytest.raises(ValueError, match="'dataset' parameter is required"):
+        run_model_bpa(return_dataframe=True)
 
 
 def test_model_bpa_rules_does_not_load_the_analysis_services_client(monkeypatch):

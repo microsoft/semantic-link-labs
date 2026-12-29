@@ -6,7 +6,7 @@ from uuid import UUID
 
 @log
 def run_model_bpa(
-    dataset: str | UUID,
+    dataset: Optional[str | UUID] = None,
     rules: Optional[pd.DataFrame] = None,
     workspace: Optional[str | UUID] = None,
     export: bool = False,
@@ -14,7 +14,7 @@ def run_model_bpa(
     extended: bool = False,
     language: Optional[str] = None,
     check_dependencies: bool = True,
-    **kwargs,
+    dark_mode: bool = False,
 ):
     """
     Runs the Best Practice Analyzer on a semantic model and displays the interactive analyzer with its results.
@@ -27,8 +27,10 @@ def run_model_bpa(
 
     Parameters
     ----------
-    dataset : str | uuid.UUID
+    dataset : str | uuid.UUID, default=None
         Name or ID of the semantic model.
+        Defaults to None which opens the analyzer on the model-selection screen.
+        Required if 'export' or 'return_dataframe' is True.
     rules : pandas.DataFrame, default=None
         A pandas dataframe containing rules to be evaluated, in the format of the dataframe produced by the
         :func:`sempy_labs.model_bpa_rules` function.
@@ -53,6 +55,8 @@ def run_model_bpa(
         Defaults to None which resolves to English.
     check_dependencies : bool, default=True
         If True, leverages the model dependencies from get_model_calc_dependencies to evaluate the rules. Set this parameter to False if running the rules against a semantic model in a shared capacity.
+    dark_mode : bool, default=False
+        If True, displays the analyzer in dark mode. This parameter has no effect if 'export' is True or 'return_dataframe' is True.
 
     Returns
     -------
@@ -64,12 +68,6 @@ def run_model_bpa(
 
     from sempy_labs.semantic_model._bpa import bpa
 
-    if "extend" in kwargs:
-        print(
-            "The 'extend' parameter has been deprecated. Please remove this parameter from the function going forward."
-        )
-        del kwargs["extend"]
-
     return bpa(
         dataset=dataset,
         workspace=workspace,
@@ -79,4 +77,5 @@ def run_model_bpa(
         export=export,
         language=language,
         extended=extended,
+        dark_mode=dark_mode,
     )

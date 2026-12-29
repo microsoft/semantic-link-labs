@@ -130,10 +130,11 @@ _WIDGET_CSS = (
     max-width: none; max-height: none; margin: 0; border: none; border-radius: 0; box-shadow: none; overflow-y: auto; }
 
 /* ---------------- Header ---------------- */
-/* The right padding keeps the wrapping header clear of the pinned theme /
-   full-screen buttons (two 32px buttons and the gap between them). */
+/* The right padding keeps the wrapping header clear of the pinned text-size,
+   info, theme and full-screen buttons (four 32px buttons, the 8px gaps between
+   them and the header's own 12px gap). */
 .slls-bpa-header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap;
-    position: relative; min-height: 44px; padding-right: 84px; }
+    position: relative; min-height: 44px; padding-right: 164px; }
 .slls-bpa-head-pin { position: absolute; top: 0; right: 0; height: 44px; display: flex; align-items: center; gap: 8px; }
 /* Capped beside the 40px title icon, so a narrow header truncates the title
    rather than wrapping it below the icon. */
@@ -1260,8 +1261,9 @@ function render({ model, el }) {
     });
     model.on("change:dark_mode", renderThemeBtn);
     renderThemeBtn();
-    // The theme and full-screen buttons are pinned to the top-right corner, so
-    // they stay there however narrow the analyzer is and the rest wraps.
+    // The text-size, info, theme and full-screen buttons are pinned to the
+    // top-right corner, so they stay there however narrow the analyzer is and the
+    // rest wraps. The header's right padding reserves their width.
     const headPin = document.createElement("div");
     headPin.className = "slls-bpa-head-pin";
     header.appendChild(headPin);
@@ -4995,17 +4997,17 @@ def _bpa_attach(
 @log
 def bpa(
     dataset: Optional[str | UUID] = None,
-    workspace: Optional[str | UUID] = None,
     rules: Optional[pd.DataFrame | list[dict] | dict] = None,
+    workspace: Optional[str | UUID] = None,
     check_dependencies: bool = True,
-    dark_mode: bool = False,
     return_dataframe: bool = False,
     export: bool = False,
     export_table: str = "modelbparesults",
     export_lakehouse: Optional[str | UUID] = None,
     export_workspace: Optional[str | UUID] = None,
-    language: Optional[str] = None,
     extended: bool = False,
+    language: Optional[str] = None,
+    dark_mode: bool = False,
 ):
     """
     Generates an interactive Best Practice Analyzer for semantic models.
@@ -5023,10 +5025,6 @@ def bpa(
     dataset : str | uuid.UUID, default=None
         Name or ID of a semantic model to analyze immediately.
         Defaults to None which opens the analyzer on the model-selection screen.
-    workspace : str | uuid.UUID, default=None
-        The Fabric workspace name or ID.
-        Defaults to None which resolves to the workspace of the attached lakehouse
-        or if no lakehouse attached, resolves to the workspace of the notebook.
     rules : pandas.DataFrame | List[dict] | dict, default=None
         The rules to evaluate. Accepts either a pandas dataframe in the shape produced
         by :func:`sempy_labs.model_bpa_rules`, or a list of dictionaries in the
@@ -5058,14 +5056,15 @@ def bpa(
         fix runs; both are informational and are always taken from the current
         built-in definition.
         Defaults to None which uses the built-in rules.
+    workspace : str | uuid.UUID, default=None
+        The Fabric workspace name or ID.
+        Defaults to None which resolves to the workspace of the attached lakehouse
+        or if no lakehouse attached, resolves to the workspace of the notebook.
     check_dependencies : bool, default=True
         If True, leverages the model dependencies from
         :func:`sempy_labs.get_model_calc_dependencies` to evaluate the rules. Set this
         parameter to False if running the rules against a semantic model in a shared
         capacity.
-    dark_mode : bool, default=False
-        If True, renders the analyzer with a dark color theme. If False, renders with a
-        light color theme.
     return_dataframe : bool, default=False
         If True, no user interface is shown; the rule violations of the semantic model
         given by the 'dataset' parameter are returned as a pandas dataframe instead.
@@ -5087,13 +5086,6 @@ def bpa(
         The Fabric workspace name or ID of the lakehouse to export to.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
-    language : str, default=None
-        Specifying a language name or code (i.e. 'it-IT' for Italian) will
-        auto-translate the Category, Rule Name and Description into the specified
-        language.
-        Defaults to None which resolves to English. The language can also be
-        changed in the analyzer, which lists English and the languages with
-        built-in translations.
     extended : bool, default=False
         If True, collects the Vertipaq Analyzer statistics of each semantic model
         before it is scanned (see :meth:`sempy_labs.tom.TOMWrapper.set_vertipaq_annotations`),
@@ -5101,6 +5093,16 @@ def bpa(
         which reads the tables' row counts) can be evaluated. The statistics are only
         used for the scan and are not saved to the semantic model. This makes each
         scan slower.
+    language : str, default=None
+        Specifying a language name or code (i.e. 'it-IT' for Italian) will
+        auto-translate the Category, Rule Name and Description into the specified
+        language.
+        Defaults to None which resolves to English. The language can also be
+        changed in the analyzer, which lists English and the languages with
+        built-in translations.
+    dark_mode : bool, default=False
+        If True, renders the analyzer with a dark color theme. If False, renders with a
+        light color theme.
 
     Returns
     -------
