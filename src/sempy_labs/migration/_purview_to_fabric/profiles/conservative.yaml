@@ -1,0 +1,61 @@
+# Conservative / regulated 1.1.0: nothing is settled; a person decides every change
+# (spec AC-92.19). Data products stay deferred (AC-92.20).
+schema: p2f-policy/1
+id: conservative
+name: Conservative / regulated
+version: 1.1.0
+publisher: Microsoft
+extends: microsoft-default@1.1.0
+description: >-
+  Nothing is approved automatically: reuse, descriptions and shortcuts are
+  decided by rules for you to approve one by one. Every label, endorsement and
+  domain administrator change is asked, and so are new workspaces and guided
+  work. Stale items are asked rather than
+  deferred, no tags are created for deferred concepts, confidence is capped at
+  Medium, and the first domain is piloted as wave 1. Skipped work is listed in
+  Plan > Explore under the "Later and skipped" view (export it as CSV for the
+  record).
+refs:
+  - https://learn.microsoft.com/en-us/power-bi/guidance/fabric-adoption-roadmap-governance
+mappings:
+  access_roles:
+    governance_domain_owner: {domain: Admins, workspace: skip, mode: ask}
+    data_steward: {domain: Contributors, workspace: skip, mode: ask}
+overrides:
+  reuse-same-named-domain: {outcome: decide, confidence: medium}
+  accept-high-destinations: {outcome: decide, confidence: medium}
+  reuse-same-named-tag: {outcome: decide, confidence: medium}
+  reuse-landing: {outcome: decide, confidence: medium}
+  reuse-mirror-choice: {outcome: decide, confidence: medium}
+  shortcuts-as-files: {outcome: decide, confidence: medium}
+  descriptions-where-empty: {outcome: decide, confidence: medium}
+  clean-descriptions: {outcome: decide, confidence: medium}
+  connection-by-endpoint: {confidence: medium}
+  databricks-connection-by-account: {confidence: medium}
+  deep-domains: {confidence: medium}
+  workspace-single-domain: {confidence: medium}
+  domain-admins-group: {outcome: ask, confidence: medium}
+  label-mirrored-database: {outcome: ask, confidence: medium}
+  promote-certified: {outcome: ask, confidence: medium}
+  defer-stale: {outcome: ask, confidence: medium}
+  pilot-wave: {enabled: true, confidence: medium}
+  ask-default-label: {confidence: medium}
+  ask-certifiers: {confidence: medium}
+  ask-medium-low: {confidence: medium}
+  new-workspace-by-template: {outcome: ask, confidence: medium}
+  domain-workspace-by-template: {outcome: ask, confidence: medium}
+  guided-as-tasks: {outcome: ask, confidence: medium}
+  ask-duplicates: {confidence: medium}
+  ask-highly-confidential: {confidence: medium}
+  defer-glossary-terms: {confidence: medium}
+  defer-coming-later: {confidence: medium}
+  defer-data-products: {confidence: medium}
+  defer-coexist: {confidence: medium}
+  defer-uncurated: {confidence: medium}
+  defer-scratch-names: {confidence: medium}
+  defer-no-landing: {confidence: medium}
+  hide-draft-test-domains: {confidence: medium}
+  hide-system-objects: {confidence: medium}
+  hide-empty: {confidence: medium}
+  hide-soft-deleted: {confidence: medium}
+  wave-by-label: {confidence: medium}

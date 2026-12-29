@@ -1456,6 +1456,94 @@ function sllsInstallColumnResizers(table, config) {
 ICONS["builder"] = ICONS["hammer"]
 
 
+def _glyph(paths: str) -> str:
+    return (
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
+        f'stroke-linejoin="round" aria-hidden="true">{paths}</svg>'
+    )
+
+
+# Catalog objects: Fabric items, Purview sources and governance metadata, so tools can
+# show "this source becomes this Fabric item, here" at a glance.
+ICONS.update(
+    {
+        "fabric_domain": _glyph(
+            '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/>'
+            '<path d="M12 12l8-4.5M12 12v9M12 12 4 7.5"/>'
+        ),
+        "purview_domain": _glyph(
+            '<circle cx="12" cy="12" r="9"/>'
+            '<path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'
+        ),
+        "workspace": _glyph(
+            '<rect x="3" y="3" width="8" height="8" rx="2"/>'
+            '<rect x="13" y="3" width="8" height="8" rx="2"/>'
+            '<rect x="3" y="13" width="8" height="8" rx="2"/>'
+            '<rect x="13" y="13" width="8" height="8" rx="2"/>'
+        ),
+        "lakehouse": _glyph(
+            '<path d="M3 11l9-7 9 7"/><path d="M5 10v9h14v-9"/>'
+            '<path d="M8 16c1.3-1 2.7-1 4 0s2.7 1 4 0"/>'
+        ),
+        "shortcut": _glyph(
+            '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/>'
+            '<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'
+        ),
+        "mirrored_database": _glyph(
+            '<ellipse cx="8" cy="6" rx="5" ry="2.3"/><path d="M3 6v9c0 1.3 2.2 2.3 5 2.3"/>'
+            '<ellipse cx="16" cy="9" rx="5" ry="2.3"/>'
+            '<path d="M11 9v9c0 1.3 2.2 2.3 5 2.3s5-1 5-2.3V9"/>'
+        ),
+        "connection": _glyph(
+            '<path d="M7 12h10"/><circle cx="5" cy="12" r="2.5"/>'
+            '<circle cx="19" cy="12" r="2.5"/>'
+        ),
+        "storage_account": _glyph(
+            '<rect x="3" y="4" width="18" height="6" rx="2"/>'
+            '<rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/>'
+        ),
+        "sql_database": _glyph(
+            '<ellipse cx="12" cy="6" rx="7" ry="3"/>'
+            '<path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/>'
+            '<path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'
+        ),
+        "s3_bucket": _glyph(
+            '<path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/>'
+        ),
+        "sap": _glyph(
+            '<rect x="3" y="5" width="18" height="14" rx="2"/>'
+            '<path d="M7 15l3-6 3 6M15 9v6"/>'
+        ),
+        "glossary": _glyph(
+            '<path d="M4 4h10a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z"/><path d="M8 8h6M8 12h6"/>'
+        ),
+        "classification": _glyph(
+            '<circle cx="12" cy="12" r="8"/><path d="M9 12l2 2 4-4"/>'
+        ),
+        "sensitivity_label": _glyph(
+            '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>'
+        ),
+        "tag": _glyph(
+            '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.3"/>'
+        ),
+        "description": _glyph('<path d="M5 6h14M5 10h14M5 14h9M5 18h6"/>'),
+        "owner": _glyph(
+            '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'
+        ),
+        "data_product": _glyph(
+            '<path d="M21 8l-9-5-9 5 9 5z"/><path d="M3 8v8l9 5 9-5V8"/>'
+        ),
+        "critical_data_element": _glyph(
+            '<path d="M12 3l2.6 5.6 6 .6-4.5 4 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.5-4 6-.6z"/>'
+        ),
+        "later": _glyph('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+        "guided": _glyph('<path d="M4 4h16v12H8l-4 4z"/><path d="M9 9h6M9 12h4"/>'),
+        "arrow_right": _glyph('<path d="M4 12h15M14 6l6 6-6 6"/>'),
+    }
+)
+
+
 # Styles for the handles added by ``sllsInstallColumnResizers`` when it is
 # called with its default class names; inject via
 # :func:`scoped_table_column_resize_css`.
@@ -1650,7 +1738,8 @@ SEARCH_SELECT_CSS: str = """\
 # picker. ``options`` accepts ``placeholder``, ``searchPlaceholder``,
 # ``ariaLabel``, ``emptyLabel`` and ``onChange``; the returned controller
 # exposes ``el``, ``value``, ``label``, ``focus()``, ``setOptions(items, value)``,
-# ``setEmptyLabel(text)`` and ``setDisabled(flag)``. Items are
+# ``setEmptyLabel(text)``, ``setDisabled(flag)`` and ``destroy()`` (for a picker
+# that has been removed from the page). Items are
 # ``{value, label}``; for a hierarchy, an item's ``depth`` (> 0) indents it
 # under the item before it, showing its ``short`` label (the full ``label`` is
 # shown when filtering and on the button). An item's optional ``icon`` (SVG
@@ -1855,6 +1944,8 @@ function createSearchSelect(config) {
         setEmptyLabel(text) { emptyLabel = text; renderValue(); renderList(); },
         setPlaceholder(text) { placeholder = text; renderValue(); },
         setDisabled(flag) { disabled = !!flag; if (disabled) close(); renderValue(); },
+        // Unregisters a picker that is no longer shown, so redraws do not keep it alive.
+        destroy() { close(); __sllsSsOpen.delete(close); },
     };
 }
 """
@@ -3036,6 +3127,7 @@ _FULLSCREEN_BODY: str = r"""
         var label = on ? "Exit full screen" : "Full screen";
         btn.title = label;
         btn.setAttribute("aria-label", label);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
         getRoot().classList.toggle(fullscreenClass, cssFullscreen);
     }
     function enterFullscreen() {
@@ -3987,6 +4079,659 @@ class ProgressBar:
         self._closed = True
         if self._handle is not None:
             self._handle.update(_HTML(""))
+
+
+# ---------------------------------------------------------------------------
+# Design kit (opt-in): tokens, semantic colors, chips, charts, toasts, palette
+# ---------------------------------------------------------------------------
+# Nothing here is applied unless a widget calls design_tokens_css()/kit_css() with
+# its own root selector and embeds KIT_JS, so other tools keep their current look.
+
+
+def _hex_rgb(value: str) -> Tuple[int, int, int]:
+    value = value.lstrip("#")
+    return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
+
+
+def _rgb_hex(rgb: Sequence[float]) -> str:
+    return "#" + "".join(f"{max(0, min(255, round(c))):02x}" for c in rgb)
+
+
+def _mix(a: str, b: str, amount: float) -> str:
+    """Return ``a`` blended toward ``b`` by ``amount`` (0 keeps ``a``)."""
+
+    ra, rb = _hex_rgb(a), _hex_rgb(b)
+    return _rgb_hex([x + (y - x) * amount for x, y in zip(ra, rb)])
+
+
+def contrast_ratio(foreground: str, background: str) -> float:
+    """WCAG 2.x contrast ratio between two ``#rrggbb`` colors."""
+
+    def lum(color: str) -> float:
+        channels = []
+        for c in _hex_rgb(color):
+            c = c / 255
+            channels.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+    hi, lo = sorted((lum(foreground), lum(background)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+# One color per disposition and per status, used by chips, bars and charts alike.
+# name: (label, foreground, background, bar), light theme; dark values are derived.
+_TONES_LIGHT: Dict[str, Tuple[str, str, str, str]] = {
+    "execute": ("Execute", "#0b5cad", "#e1eefb", "#1f6fd1"),
+    "guided": ("Guided", "#5b34b5", "#ece6fb", "#7a4fd8"),
+    "preserve": ("Preserve / defer", "#445165", "#e9edf2", "#6f7d92"),
+    "gap": ("Gap", "#a8204d", "#fce6ed", "#cf2f66"),
+    "stretch": ("Stretch", "#0a645f", "#dcf2ef", "#0f857f"),
+    "needs": ("Needs decision", "#7d4a00", "#fcefd2", "#b86f00"),
+    "ready": ("Ready", "#0a5f78", "#dcf2f8", "#1488ad"),
+    "approved": ("Approved", "#3739ad", "#e6e8fb", "#4f56d8"),
+    "done": ("Done", "#17653a", "#dcf3e4", "#2a9156"),
+    "blocked": ("Blocked", "#a01d17", "#fde4e2", "#d0352d"),
+    "deferred": ("Deferred", "#445165", "#e9edf2", "#6f7d92"),
+    "excluded": ("Excluded", "#555555", "#ececec", "#8a8a8a"),
+    "acknowledged": ("Acknowledged", "#585f12", "#eef0d4", "#838c1d"),
+}
+_DARK_SURFACE = "#12171e"
+
+
+def _dark_tone(bar: str) -> Tuple[str, str, str]:
+    bar_dark = _mix(bar, "#ffffff", 0.18)
+    return (
+        _mix(bar_dark, "#ffffff", 0.55),
+        _mix(bar_dark, _DARK_SURFACE, 0.78),
+        bar_dark,
+    )
+
+
+SEMANTIC_COLORS: Dict[str, Dict[str, Tuple[str, str, str]]] = {
+    name: {"light": values[1:], "dark": _dark_tone(values[3])}
+    for name, values in _TONES_LIGHT.items()
+}
+SEMANTIC_LABELS: Dict[str, str] = {n: v[0] for n, v in _TONES_LIGHT.items()}
+DISPOSITION_TONES = ("execute", "guided", "preserve", "gap", "stretch")
+STATUS_TONES = (
+    "needs",
+    "ready",
+    "approved",
+    "done",
+    "blocked",
+    "deferred",
+    "excluded",
+    "acknowledged",
+)
+
+_TOKENS_COMMON = """\
+--ui-fs-xs: 11px; --ui-fs-sm: 12px; --ui-fs-md: 13px; --ui-fs-lg: 15px; --ui-fs-xl: 20px; --ui-fs-2xl: 28px;
+--ui-sp-h: 4px; --ui-sp-1: 8px; --ui-sp-2: 16px; --ui-sp-3: 24px; --ui-sp-4: 32px;
+--ui-r-sm: 6px; --ui-r-md: 10px; --ui-r-lg: 14px; --ui-r-pill: 999px;
+--ui-ease: cubic-bezier(.2,.8,.2,1); --ui-dur: .18s;
+"""
+_TOKENS_LIGHT = """\
+--ui-accent: #0a63c9; --ui-accent-hover: #0856ad; --ui-accent-soft: rgba(10,99,201,.11); --ui-on-accent: #ffffff;
+--ui-text-tertiary: #666670; --ui-bg-tertiary: #fbfbfd;
+--ui-elev-1: 0 1px 2px rgba(16,24,40,.06), 0 1px 1px rgba(16,24,40,.04);
+--ui-elev-2: 0 4px 12px rgba(16,24,40,.09), 0 2px 4px rgba(16,24,40,.05);
+--ui-elev-3: 0 16px 40px rgba(16,24,40,.18), 0 4px 12px rgba(16,24,40,.08);
+--ui-glass: rgba(255,255,255,.78); --ui-focus: #0a63c9;
+"""
+_TOKENS_DARK = """\
+--ui-bg: #0d1117; --ui-bg-solid: #0d1117; --ui-bg-secondary: #1a2029; --ui-bg-tertiary: #12171e; --ui-bg-hover: #212935;
+--ui-border: rgba(255,255,255,.10); --ui-border-strong: rgba(255,255,255,.20);
+--ui-text: #e8edf4; --ui-text-secondary: #aab5c4; --ui-text-tertiary: #8f9bad;
+--ui-accent: #58a6ff; --ui-accent-hover: #79b8ff; --ui-accent-soft: rgba(88,166,255,.16); --ui-on-accent: #06142b;
+--ui-elev-1: 0 1px 2px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.03);
+--ui-elev-2: 0 6px 16px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.05);
+--ui-elev-3: 0 20px 48px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.08);
+--ui-glass: rgba(13,17,23,.78); --ui-focus: #79b8ff;
+"""
+
+
+def _tone_vars(theme: str) -> str:
+    return "".join(
+        f"--ui-c-{n}-fg: {v[theme][0]}; --ui-c-{n}-bg: {v[theme][1]}; --ui-c-{n}-bar: {v[theme][2]};\n"
+        for n, v in SEMANTIC_COLORS.items()
+    )
+
+
+def design_tokens_css(
+    root: str,
+    dark_class: Optional[str] = None,
+    auto_class: Optional[str] = None,
+) -> str:
+    """Opt-in design tokens scoped to ``root``: type scale, 8px spacing grid, radii,
+    three elevation levels, motion, tuned light/dark surfaces and the semantic colors
+    (``--ui-c-<tone>-fg|bg|bar``). ``dark_class``/``auto_class`` are the root classes that
+    select dark mode (explicit, or following the system setting)."""
+
+    css = f"{root} {{ {_TOKENS_COMMON}{_TOKENS_LIGHT}{_tone_vars('light')} }}\n"
+    dark = f"{_TOKENS_DARK}{_tone_vars('dark')} color-scheme: dark;"
+    if dark_class:
+        css += f"{root}.{dark_class} {{ {dark} }}\n"
+    if auto_class:
+        css += f"@media (prefers-color-scheme: dark) {{ {root}.{auto_class} {{ {dark} }} }}\n"
+    return css
+
+
+_KIT_CSS = """
+__R__ :focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; border-radius: var(--ui-r-sm); }
+__R__ { position: relative; }
+__R__:focus { outline: none; }
+__R__ { font-size: var(--ui-fs-md); }
+__R__ [data-tone] { --tone-fg: var(--ui-text-secondary); --tone-bg: var(--ui-bg-secondary); --tone-bar: var(--ui-text-tertiary); }
+__TONES__
+__R__ .ui-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: var(--ui-r-pill); font-size: var(--ui-fs-sm); font-weight: 600; line-height: 1.5;
+  white-space: nowrap; color: var(--ui-text-secondary); background: var(--ui-bg-secondary); border: 1px solid transparent; }
+__R__ .ui-chip[data-tone] { color: var(--tone-fg); background: var(--tone-bg); }
+__R__ .ui-chip[data-tone]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--tone-bar); flex: none; }
+__R__ .ui-chip[data-tone="excluded"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(128,128,128,.16) 4px 6px); }
+__R__ .ui-chip[data-tone="deferred"], __R__ .ui-chip[data-tone="preserve"] { border-style: dashed; border-color: var(--tone-bar); }
+__R__ .ui-fill { fill: var(--tone-bar); }
+__R__ .ui-stroke { stroke: var(--tone-bar); }
+__R__ .ui-track { stroke: var(--ui-bg-secondary); fill: none; }
+__R__ [data-tone="excluded"].ui-fill { fill: url(#ui-hatch); }
+__R__ .ui-stack { display: block; width: 100%; border-radius: var(--ui-r-pill); overflow: hidden; background: var(--ui-bg-secondary); }
+__R__ .ui-stack rect { transition: width .5s var(--ui-ease); }
+__R__ .ui-donut-n { font-size: 22px; font-weight: 650; fill: var(--ui-text); font-variant-numeric: tabular-nums; }
+__R__ .ui-donut-s { font-size: 10.5px; fill: var(--ui-text-secondary); }
+__R__ .ui-ring text { font-size: 11px; font-weight: 650; fill: var(--ui-text); font-variant-numeric: tabular-nums; }
+__R__ .ui-ring .ui-stroke, __R__ .ui-donut .ui-stroke { transition: stroke-dasharray .6s var(--ui-ease); }
+__R__ .ui-spark { width: 84px; height: 24px; overflow: visible; vertical-align: middle; }
+__R__ .ui-spark-line { fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+__R__ .ui-spark-area { opacity: .16; stroke: none; }
+__R__ .ui-heat { width: 100%; height: auto; display: block; }
+__R__ .ui-heat text { font-size: 10.5px; fill: var(--ui-text-secondary); }
+__R__ .ui-heat .ui-heat-n { fill: var(--ui-text); font-weight: 600; text-anchor: middle; font-variant-numeric: tabular-nums; }
+__R__ .ui-heat rect[data-go] { cursor: pointer; }
+__R__ .ui-heat rect[data-go]:hover { stroke: var(--ui-text); stroke-width: 1.5; }
+__R__ .ui-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: var(--ui-fs-sm); color: var(--ui-text-secondary); margin: 0 0 var(--ui-sp-1); }
+__R__ .ui-legend span { display: inline-flex; align-items: center; gap: 5px; }
+__R__ .ui-legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--tone-bar); display: inline-block; }
+__R__ .ui-lift { transition: transform var(--ui-dur) var(--ui-ease), box-shadow var(--ui-dur) var(--ui-ease), border-color var(--ui-dur); box-shadow: var(--ui-elev-1); }
+__R__ .ui-lift:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--ui-elev-2); }
+__R__ .ui-lift:active:not(:disabled) { transform: translateY(0); box-shadow: inset 0 1px 3px rgba(0,0,0,.18); }
+__R__ .ui-tabs { position: relative; }
+__R__ .ui-tabline { position: absolute; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--ui-accent); transition: left .28s var(--ui-ease), width .28s var(--ui-ease);
+  pointer-events: none; }
+__R__ .ui-sticky { position: sticky; top: 0; z-index: 5; background: var(--ui-glass); -webkit-backdrop-filter: saturate(1.4) blur(12px); backdrop-filter: saturate(1.4) blur(12px);
+  border-bottom: 1px solid var(--ui-border); }
+__R__ .ui-crumbbar { display: flex; flex-wrap: wrap; gap: var(--ui-sp-1); align-items: center; padding: 6px var(--ui-sp-2); font-size: var(--ui-fs-sm); color: var(--ui-text-secondary); }
+__R__ .ui-crumbbar b { color: var(--ui-text); font-weight: 600; }
+__R__ .ui-ico { width: 30px; height: 30px; border-radius: 8px; display: inline-grid; place-items: center; flex: none; background: var(--ui-bg-secondary); color: var(--ui-text-secondary); }
+__R__ .ui-ico svg { width: 16px; height: 16px; }
+__R__ .ui-ico.sm { width: 22px; height: 22px; border-radius: 6px; } __R__ .ui-ico.sm svg { width: 13px; height: 13px; }
+__R__ .ui-ico.fab { background: var(--ui-accent-soft); color: var(--ui-accent); }
+__R__ .ui-ico.later { background: var(--ui-c-preserve-bg); color: var(--ui-c-preserve-fg); }
+__R__ .ui-ico.guided { background: var(--ui-c-guided-bg); color: var(--ui-c-guided-fg); }
+__R__ .ui-map { display: grid; grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1.25fr); align-items: stretch; }
+__R__ .ui-map-obj { border: 1px solid var(--ui-border); border-radius: var(--ui-r-md); padding: 12px 14px; background: var(--ui-bg-secondary); min-width: 0; }
+__R__ .ui-map-obj.fab { background: var(--ui-accent-soft); border-color: var(--ui-accent); }
+__R__ .ui-map-obj.later { background: var(--ui-c-preserve-bg); border-color: var(--ui-c-preserve-bar); }
+__R__ .ui-map-obj.guided { background: var(--ui-c-guided-bg); border-color: var(--ui-c-guided-bar); }
+__R__ .ui-map-side { font-size: var(--ui-fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ui-text-secondary); font-weight: 650; }
+__R__ .ui-map-type { font-size: var(--ui-fs-sm); color: var(--ui-text-secondary); margin-top: 2px; }
+__R__ .ui-map-name { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 650; margin-top: 6px; min-width: 0; }
+__R__ .ui-map-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+__R__ .ui-map-sub { font-size: var(--ui-fs-sm); color: var(--ui-text-secondary); margin-top: 4px; }
+__R__ .ui-map-obj:is(.fab, .later, .guided) :is(.ui-map-side, .ui-map-type, .ui-map-sub) { color: var(--ui-text); }
+__R__ .ui-map-arrow { display: grid; place-items: center; color: var(--ui-text-tertiary); }
+__R__ .ui-map-arrow svg { width: 24px; height: 24px; }
+__R__ .ui-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--ui-fs-sm); }
+__R__ .ui-map-obj .ui-crumb { margin-top: 10px; }
+__R__ .ui-crumb .c { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; background: var(--ui-bg); border: 1px solid var(--ui-border); color: var(--ui-text);
+  white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+__R__ .ui-crumb .c svg { width: 13px; height: 13px; color: var(--ui-text-secondary); flex: none; }
+__R__ .ui-crumb .c.new { border-style: dashed; }
+__R__ .ui-crumb .c.none { color: var(--ui-text-secondary); border-style: dashed; }
+__R__ .ui-crumb .sep { color: var(--ui-text-tertiary); }
+__R__ .ui-crumb .planned { font-size: var(--ui-fs-xs); font-weight: 600; padding: 0 6px; border-radius: var(--ui-r-pill); background: var(--ui-bg-secondary); color: var(--ui-text-secondary); }
+__R__ .ui-mini { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--ui-fs-sm); color: var(--ui-text-secondary); }
+__R__ .ui-mini svg { width: 13px; height: 13px; flex: none; }
+__R__ .ui-mini span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) { __R__ .ui-map { grid-template-columns: 1fr; } __R__ .ui-map-arrow { transform: rotate(90deg); height: 32px; } }
+@keyframes ui-reveal { from { opacity: 0; transform: translateY(-6px); clip-path: inset(0 0 100% 0); } to { opacity: 1; transform: none; clip-path: inset(0 0 -20% 0); } }
+@keyframes ui-hide { to { opacity: 0; transform: translateY(-6px); clip-path: inset(0 0 100% 0); } }
+@keyframes ui-shimmer { 100% { transform: translateX(100%); } }
+@keyframes ui-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+__R__ .ui-enter { animation: ui-reveal .24s var(--ui-ease); }
+__R__ .ui-leave { animation: ui-hide .16s ease-in forwards; }
+__R__ .ui-skel { position: relative; overflow: hidden; border-radius: var(--ui-r-sm); background: var(--ui-bg-secondary); height: 14px; margin: 10px 0; }
+__R__ .ui-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent);
+  animation: ui-shimmer 1.3s infinite; }
+__R__ .ui-skel.w60 { width: 60%; } __R__ .ui-skel.w80 { width: 80%; } __R__ .ui-skel.tall { height: 56px; }
+__R__ .ui-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: var(--ui-sp-3) var(--ui-sp-2); color: var(--ui-text-secondary); }
+__R__ .ui-empty svg { width: 72px; height: 72px; }
+__R__ .ui-empty-t { font-weight: 650; font-size: var(--ui-fs-lg); color: var(--ui-text); }
+__R__ .ui-empty-h { max-width: 44ch; line-height: 1.5; }
+__R__ .ui-ill-a { fill: var(--ui-accent-soft); } __R__ .ui-ill-b { fill: none; stroke: var(--ui-accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  __R__ .ui-ill-c { fill: var(--ui-bg); stroke: var(--ui-text-tertiary); stroke-width: 2; stroke-linejoin: round; }
+__R__ .ui-nba { display: flex; align-items: center; gap: var(--ui-sp-2); padding: var(--ui-sp-2); margin-bottom: var(--ui-sp-2); border-radius: var(--ui-r-md);
+  border: 1px solid var(--ui-accent); background: linear-gradient(135deg, var(--ui-accent-soft), transparent 70%), var(--ui-bg); box-shadow: var(--ui-elev-1); }
+__R__ .ui-nba-ic { width: 36px; height: 36px; border-radius: 50%; background: var(--ui-accent); color: var(--ui-on-accent); display: flex; align-items: center; justify-content: center;
+  flex: none; font-weight: 700; }
+__R__ .ui-nba-b { min-width: 0; margin-right: auto; }
+__R__ .ui-nba-k { font-size: var(--ui-fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--ui-text-secondary); font-weight: 600; }
+__R__ .ui-nba-t { font-size: var(--ui-fs-lg); font-weight: 600; }
+__R__ .ui-nba-go { border: 0; border-radius: var(--ui-r-sm); padding: 8px 16px; background: var(--ui-accent); color: var(--ui-on-accent); font-weight: 600; cursor: pointer;
+  white-space: nowrap; transition: transform var(--ui-dur) var(--ui-ease), background var(--ui-dur); }
+__R__ .ui-nba-go:hover { background: var(--ui-accent-hover); transform: translateY(-1px); } __R__ .ui-nba-go:active { transform: none; }
+__R__ .ui-kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--ui-fs-xs); padding: 1px 6px; border: 1px solid var(--ui-border-strong);
+  border-bottom-width: 2px; border-radius: 5px; background: var(--ui-bg-secondary); color: var(--ui-text); }
+__R__ [data-tip] { position: relative; }
+__R__ [data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%) translateY(2px); width: max-content;
+  max-width: 260px; padding: 6px 10px; border-radius: var(--ui-r-sm); background: var(--ui-text); color: var(--ui-bg); font-size: var(--ui-fs-sm); font-weight: 400; line-height: 1.4;
+  text-align: left; white-space: normal; opacity: 0; pointer-events: none; transition: opacity var(--ui-dur), transform var(--ui-dur); z-index: 30; box-shadow: var(--ui-elev-2); }
+__R__ [data-tip]:hover::after, __R__ [data-tip]:focus-visible::after { opacity: 1; transform: translateX(-50%); }
+__R__ .ui-invalid { border-color: var(--ui-danger-text) !important; }
+__R__ .ui-field-msg { font-size: var(--ui-fs-sm); color: var(--ui-danger-text); margin-top: 4px; }
+__R__ .ui-toasts { position: fixed; left: 50%; bottom: var(--ui-sp-3); transform: translateX(-50%); display: flex; flex-direction: column; gap: var(--ui-sp-1); z-index: 100000;
+  align-items: center; pointer-events: none; max-width: calc(100% - 32px); }
+__R__ .ui-toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: var(--ui-r-md); background: var(--ui-text);
+  color: var(--ui-bg); box-shadow: var(--ui-elev-3); animation: ui-pop .22s var(--ui-ease); font-size: var(--ui-fs-md); }
+__R__ .ui-toast.out { opacity: 0; transform: translateY(8px); transition: opacity .18s, transform .18s; }
+__R__ .ui-toast-ic { width: 18px; height: 18px; border-radius: 50%; background: var(--ui-c-done-bar); color: #04210f; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 800; flex: none; }
+__R__ .ui-toast button { border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; padding: 2px 8px; border-radius: var(--ui-r-sm); }
+__R__ .ui-toast-undo, __R__ .ui-toast-action { font-weight: 700 !important; text-decoration: underline; color: var(--ui-accent-hover) !important; filter: invert(1) hue-rotate(180deg); }
+__R__ .ui-toast button:hover { background: rgba(128,128,128,.25); }
+__R__ .ui-modal { position: fixed; inset: 0; z-index: 100001; display: flex; align-items: flex-start; justify-content: center; padding: 12vh var(--ui-sp-2) var(--ui-sp-2);
+  background: rgba(8,12,20,.45); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: ui-pop .16s var(--ui-ease); }
+__R__ .ui-pal, __R__ .ui-sheet { width: min(580px, 100%); max-height: 70vh; display: flex; flex-direction: column; border-radius: var(--ui-r-lg); background: var(--ui-bg);
+  color: var(--ui-text); border: 1px solid var(--ui-border-strong); box-shadow: var(--ui-elev-3); overflow: hidden; }
+__R__ .ui-pal-in { border: 0; border-bottom: 1px solid var(--ui-border); padding: 14px 16px; font-size: var(--ui-fs-lg); background: transparent; color: inherit; outline: none; }
+__R__ .ui-pal-list { list-style: none; margin: 0; padding: 6px; overflow: auto; }
+__R__ .ui-pal-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--ui-r-sm); cursor: pointer; }
+__R__ .ui-pal-list li[aria-selected="true"] { background: var(--ui-accent-soft); color: var(--ui-accent); }
+__R__ .ui-pal-list .h { margin-left: auto; color: var(--ui-text-secondary); font-size: var(--ui-fs-sm); }
+__R__ .ui-pal-foot { padding: 8px 14px; border-top: 1px solid var(--ui-border); font-size: var(--ui-fs-sm); color: var(--ui-text-secondary); display: flex; gap: 12px; }
+__R__ .ui-sheet { padding: var(--ui-sp-2) var(--ui-sp-3); }
+__R__ .ui-sheet h3 { margin: 0 0 var(--ui-sp-1); font-size: var(--ui-fs-lg); }
+__R__ .ui-sheet dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; align-items: center; }
+__R__ .ui-sheet dd { margin: 0; }
+__R__ .ui-tour { position: absolute; top: var(--ui-sp-2); right: var(--ui-sp-2); width: min(340px, calc(100% - 32px)); z-index: 40; padding: var(--ui-sp-2);
+  border-radius: var(--ui-r-lg); background: var(--ui-bg); color: var(--ui-text); border: 1px solid var(--ui-accent); box-shadow: var(--ui-elev-3); animation: ui-pop .22s var(--ui-ease); }
+__R__ .ui-tour.ui-tour-inline { position: static; width: auto; max-width: 560px; margin: 0 0 var(--ui-sp-2); box-shadow: var(--ui-elev-1); }
+__R__ .ui-tour h4 { margin: 0 0 4px; font-size: var(--ui-fs-lg); }
+__R__ .ui-tour p { margin: 0 0 var(--ui-sp-2); color: var(--ui-text-secondary); line-height: 1.5; }
+__R__ .ui-tour-foot { display: flex; gap: var(--ui-sp-1); align-items: center; }
+__R__ .ui-tour-foot .n { margin-right: auto; color: var(--ui-text-tertiary); font-size: var(--ui-fs-sm); }
+__R__ .ui-tour-foot button { border: 1px solid var(--ui-border-strong); background: var(--ui-bg); color: var(--ui-text); padding: 6px 12px; border-radius: var(--ui-r-sm); cursor: pointer; }
+__R__ .ui-tour-foot button.go { background: var(--ui-accent); border-color: var(--ui-accent); color: var(--ui-on-accent); font-weight: 600; }
+__R__ .ui-tour-hit { background-color: var(--ui-accent-soft) !important; box-shadow: inset 0 0 0 1px var(--ui-accent-soft); border-radius: var(--ui-r-sm); }
+__R__[data-density="compact"] .slls-pv2fab-table td, __R__[data-density="compact"] .slls-pv2fab-table th { padding-top: 3px; padding-bottom: 3px; }
+__R__[data-density="compact"] .ui-dense-pad { padding-top: 4px; padding-bottom: 4px; }
+__R__[data-density="compact"] .slls-pv2fab-card { padding: 12px; margin-bottom: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  __R__ *, __R__ *::before, __R__ *::after, .ui-toasts * { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important;
+    scroll-behavior: auto !important; }
+  __R__ .ui-skel::after { display: none; }
+}
+"""
+
+
+def kit_css(root: str) -> str:
+    """Opt-in component CSS (chips, charts, toasts, skeletons, palette, tour, tooltips,
+    density, reduced-motion) scoped to ``root``. Pair with :func:`design_tokens_css`."""
+
+    tones = "\n".join(
+        f'{root} [data-tone="{n}"] {{ --tone-fg: var(--ui-c-{n}-fg); --tone-bg: var(--ui-c-{n}-bg); --tone-bar: var(--ui-c-{n}-bar); }}'
+        for n in SEMANTIC_COLORS
+    )
+    return _KIT_CSS.replace("__TONES__", tones).replace("__R__", root)
+
+
+KIT_JS: str = r"""
+function sllsKit(root, opt) {
+  opt = opt || {};
+  const K = { seen: {}, mem: {}, n: 0 };
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const num = (n) => Number(n || 0).toLocaleString();
+  K.esc = esc;
+  K.num = num;
+  const reduce = () => { try { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; } };
+  K.reduce = reduce;
+  const ns = opt.storageKey || "sllsKit";
+  K.get = (k, d) => {
+    if (k in K.mem) return K.mem[k];
+    try { const v = window.localStorage.getItem(ns + ":" + k); if (v != null) return JSON.parse(v); } catch (e) {}
+    return d;
+  };
+  K.set = (k, v) => { K.mem[k] = v; try { window.localStorage.setItem(ns + ":" + k, JSON.stringify(v)); } catch (e) {} };
+
+  const TONES = { execute: "execute", guided: "guided", "preserve/defer": "preserve", preserve: "preserve", gap: "gap", stretch: "stretch",
+    needs_decision: "needs", needs: "needs", ready: "ready", approved: "approved", applied: "done", done: "done", blocked: "blocked", failed: "blocked",
+    deferred: "deferred", excluded: "excluded", acknowledged: "acknowledged", noop: "deferred", hidden: "deferred", drifted: "needs", guided_landing: "guided" };
+  K.tone = (name) => TONES[String(name == null ? "" : name).toLowerCase()] || "";
+  K.chip = (text, name, title) => { const t = K.tone(name); return `<span class="ui-chip"${t ? ` data-tone="${t}"` : ""}${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`; };
+  K.legend = (items) => `<div class="ui-legend">${items.map(([tone, label]) => `<span data-tone="${esc(K.tone(tone))}"><i></i>${esc(label)}</span>`).join("")}</div>`;
+  // "What becomes what, and where": an icon tile, a Domain > Workspace > Item breadcrumb and
+  // a source -> destination mapping row. Icons are trusted SVG; every text is escaped.
+  K.ico = (svg, cls, size) => `<span class="ui-ico${size ? ` ${size}` : ""}${cls ? ` ${cls}` : ""}" aria-hidden="true">${svg || ""}</span>`;
+  K.crumb = (parts, empty) => {
+    const list = (parts || []).filter((p) => p && p.name);
+    if (!list.length) return empty ? `<div class="ui-crumb"><span class="c none">${esc(empty)}</span></div>` : "";
+    return `<div class="ui-crumb" aria-label="Lands in ${esc(list.map((p) => p.name).join(" \u203a "))}">${list.map((p, i) =>
+      `${i ? '<span class="sep" aria-hidden="true">\u203a</span>' : ""}<span class="c${p.planned ? " new" : ""}" title="${esc(p.title || p.name)}">` +
+      `${p.svg || ""}${esc(p.name)}${p.planned ? ' <span class="planned">new \u00b7 planned</span>' : ""}</span>`).join("")}</div>`;
+  };
+  K.mapObj = (o, side) => `<div class="ui-map-obj ${o.tone || ""}"><div class="ui-map-side">${esc(side)}</div><div class="ui-map-type">${esc(o.type || "")}</div>
+    <div class="ui-map-name">${K.ico(o.svg, o.tone === "fab" ? "fab" : o.tone || "")}<span title="${esc(o.name)}">${esc(o.name)}</span></div>` +
+    `${o.sub ? `<div class="ui-map-sub">${esc(o.sub)}</div>` : ""}${o.after || ""}</div>`;
+  K.mapping = (from, to, arrow, sides) => `<div class="ui-map" data-testid="mapping-row">${K.mapObj(from, (sides || [])[0] || "In Purview")}` +
+    `<div class="ui-map-arrow" role="img" aria-label="becomes">${arrow || "\u2192"}</div>${K.mapObj(to, (sides || [])[1] || "In Fabric")}</div>`;
+  K.mini = (fromSvg, fromName, toSvg, toName, arrow) => `<span class="ui-mini">${fromSvg || ""}<span>${esc(fromName)}</span>${arrow || "\u2192"}${toSvg || ""}<span>${esc(toName)}</span></span>`;
+
+  K.countUp = (scope) => {
+    (scope || root).querySelectorAll("[data-count-up]").forEach((el) => {
+      const to = Number(el.dataset.countUp), key = (el.dataset.countKey || "") + ":" + to;
+      if (!isFinite(to)) return;
+      el.textContent = num(to);
+      if (K.seen[key] || reduce() || to < 2 || typeof requestAnimationFrame !== "function") { K.seen[key] = 1; return; }
+      K.seen[key] = 1;
+      const t0 = Date.now(), dur = 650;
+      const step = () => {
+        const p = Math.min(1, (Date.now() - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+        el.textContent = num(p < 1 ? Math.round(to * e) : to);
+        if (p < 1 && el.isConnected) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  };
+
+  // ---- inline SVG charts (no libraries) ----
+  const sv = {};
+  const aria = (o, parts) => esc((o.label || "Chart") + ": " + parts.filter((p) => p.n > 0).map((p) => `${p.label || p.tone} ${num(p.n)}`).join(", "));
+  sv.defs = '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><pattern id="ui-hatch" width="6" height="6" patternUnits="userSpaceOnUse" ' +
+      'patternTransform="rotate(45)"><rect width="6" height="6" fill="#8a8a8a"/><rect width="2.4" height="6" fill="#b8b8b8"/></pattern></defs></svg>';
+  sv.stack = (parts, o) => {
+    o = o || {};
+    const h = o.h || 10, tot = parts.reduce((a, p) => a + (p.n || 0), 0) || 1;
+    let x = 0;
+    const rects = parts.filter((p) => p.n > 0).map((p) => {
+      const w = Math.max(100 * p.n / tot, 0.7);
+      const r = `<rect class="ui-fill" data-tone="${esc(K.tone(p.tone))}" x="${x.toFixed(2)}" y="0" width="${w.toFixed(2)}" height="${h}"><title>${esc(p.label || p.tone)}: ${num(p.n)}</title></rect>`;
+      x += w;
+      return r;
+    }).join("");
+    return `<svg class="ui-stack" viewBox="0 0 100 ${h}" preserveAspectRatio="none" role="img" aria-label="${aria(o, parts)}" style="height:${h}px">${rects}</svg>`;
+  };
+  sv.donut = (parts, o) => {
+    o = o || {};
+    const size = o.size || 132, th = o.thickness || 16, r = (size - th) / 2, c = 2 * Math.PI * r, tot = parts.reduce((a, p) => a + (p.n || 0), 0) || 1, mid = size / 2;
+    let off = 0;
+    const arcs = parts.filter((p) => p.n > 0).map((p) => {
+      const len = c * p.n / tot;
+      const a = `<circle class="ui-stroke" data-tone="${esc(K.tone(p.tone))}" cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke-width="${th}" stroke-dasharray="${Math.max(len - 1.5,
+          0.5).toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${mid} ${mid})"><title>${esc(p.label || p.tone)}: ${num(p.n)}</title></circle>`;
+      off += len;
+      return a;
+    }).join("");
+    return `<svg class="ui-donut" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${aria(o,
+        parts)}"><circle class="ui-track" cx="${mid}" cy="${mid}" r="${r}" stroke-width="${th}"/>${arcs}<text class="ui-donut-n" x="${mid}" y="${mid}" text-anchor="middle" ` +
+        `dy=".1em">${esc(o.center == null ? "" : o.center)}</text><text class="ui-donut-s" x="${mid}" y="${mid}" text-anchor="middle" dy="1.8em">${esc(o.sub || "")}</text></svg>`;
+  };
+  sv.ring = (frac, o) => {
+    o = o || {};
+    const size = o.size || 46, th = o.thickness || 5, r = (size - th) / 2, c = 2 * Math.PI * r, mid = size / 2, f = Math.max(0, Math.min(1, frac || 0));
+    return `<svg class="ui-ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${esc(o.label || "Progress")}: ${Math.round(f * 100)}%"><circle ` +
+        `class="ui-track" cx="${mid}" cy="${mid}" r="${r}" stroke-width="${th}"/><circle class="ui-stroke" data-tone="${esc(K.tone(o.tone || "done"))}" cx="${mid}" cy="${mid}" r="${r}" ` +
+        `fill="none" stroke-width="${th}" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 ${mid} ${mid})"/><text x="${mid}" y="${mid}" ` +
+        `text-anchor="middle" dy=".35em">${Math.round(f * 100)}%</text></svg>`;
+  };
+  sv.spark = (values, o) => {
+    o = o || {};
+    if (!values || values.length < 2) return "";
+    const w = 84, h = 24, mn = Math.min.apply(null, values), mx = Math.max.apply(null, values), span = mx - mn || 1;
+    const pts = values.map((v, i) => [2 + (w - 4) * i / (values.length - 1), h - 3 - (h - 6) * (v - mn) / span]);
+    const line = pts.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" "), last = pts[pts.length - 1];
+    return `<svg class="ui-spark" data-tone="${esc(K.tone(o.tone || "done"))}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(o.label || "Trend")}: ${num(values[0])} ` +
+        `to ${num(values[values.length - 1])}"><path class="ui-spark-area ui-fill" d="M2,${h} L${line.replace(/ /g,
+        " L")} L${w - 2},${h} Z"/><polyline class="ui-spark-line ui-stroke" points="${line}"/><circle class="ui-fill" cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.6"/></svg>`;
+  };
+  // rows: [{key,label}], cols: [{key,label,tone}], get(row,col) -> count, o.attrs(row,col) -> extra attributes
+  sv.heat = (rows, cols, get, o) => {
+    o = o || {};
+    const lw = o.labelW || 150, cw = o.cellW || 66, ch = o.cellH || 26, hh = 22;
+    let mx = 0;
+    rows.forEach((r) => cols.forEach((c) => { mx = Math.max(mx, get(r, c) || 0); }));
+    const width = lw + cw * cols.length, height = hh + ch * rows.length;
+    let out = cols.map((c, j) => `<text x="${lw + cw * j + cw / 2}" y="14" text-anchor="middle">${esc(c.label)}</text>`).join("");
+    rows.forEach((r, i) => {
+      const y = hh + ch * i, label = String(r.label);
+      out += `<text x="${lw - 8}" y="${y + ch / 2 + 4}" text-anchor="end">${esc(label.length > 24 ? label.slice(0, 23) + "\u2026" : label)}<title>${esc(label)}</title></text>`;
+      cols.forEach((c, j) => {
+        const v = get(r, c) || 0, x = lw + cw * j;
+        const op = v ? 0.12 + 0.5 * Math.sqrt(v / (mx || 1)) : 0;
+        out += `<rect class="ui-fill" data-tone="${esc(K.tone(c.tone))}" x="${x + 1}" y="${y + 1}" width="${cw - 2}" height="${ch - 2}" rx="5" ` +
+            `fill-opacity="${v ? op.toFixed(2) : 0}" ${v ? "" : 'style="fill:var(--ui-bg-secondary);fill-opacity:.6"'} ${v && o.attrs ? o.attrs(r,
+            c) : ""}><title>${esc(label)} \u00b7 ${esc(c.label)}: ${num(v)}</title></rect>${v ? `<text class="ui-heat-n" x="${x + cw / 2}" ` +
+            `y="${y + ch / 2 + 4}">${v >= 10000 ? Math.round(v / 1000) + "k" : num(v)}</text>` : ""}`;
+      });
+    });
+    return `<svg class="ui-heat" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(o.label || "Heat map")}">${out}</svg>`;
+  };
+  K.svg = sv;
+
+  // ---- skeletons and empty states ----
+  K.skeleton = (n) => '<div role="status" aria-busy="true" aria-label="Loading">' + Array.from({ length: n || 3 }, (_,
+      i) => `<div class="ui-skel ${i % 3 === 1 ? "w80" : i % 3 === 2 ? "w60" : ""}"></div>`).join("") + "</div>";
+  const ART = {
+    inbox: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle class="ui-ill-a" cx="36" cy="38" r="28"/><path class="ui-ill-c" d="M14 40l8-16h28l8 16v14a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4z"/>' +
+        '<path class="ui-ill-b" d="M14 40h14l3 6h10l3-6h14"/></svg>',
+    done: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle class="ui-ill-a" cx="36" cy="36" r="28"/><circle class="ui-ill-c" cx="36" cy="36" r="19"/><path class="ui-ill-b" d="M27 37l7 ' +
+        '7 12-14"/></svg>',
+    search: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle class="ui-ill-a" cx="36" cy="36" r="28"/><circle class="ui-ill-c" cx="32" cy="32" r="14"/><path class="ui-ill-b" d="M42 ' +
+        '42l12 12M26 30a7 7 0 0 1 6-6"/></svg>',
+    clock: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle class="ui-ill-a" cx="36" cy="36" r="28"/><circle class="ui-ill-c" cx="36" cy="36" r="19"/><path class="ui-ill-b" d="M36 ' +
+        '25v12l8 5"/></svg>',
+    agent: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle class="ui-ill-a" cx="36" cy="36" r="28"/><rect class="ui-ill-c" x="20" y="26" width="32" height="24" rx="8"/><path ' +
+        'class="ui-ill-b" d="M36 26v-7M30 38v2M42 38v2M31 45h10"/><circle class="ui-ill-b" cx="36" cy="17" r="2"/></svg>',
+    play: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle class="ui-ill-a" cx="36" cy="36" r="28"/><circle class="ui-ill-c" cx="36" cy="36" r="19"/><path class="ui-ill-b" d="M31 27l15 ' +
+        '9-15 9z"/></svg>',
+  };
+  K.empty = (kind, title, hint) => `<div class="ui-empty">${ART[kind] || ART.inbox}<div class="ui-empty-t">${esc(title)}</div>${hint ? `<div class="ui-empty-h">${esc(hint)}</div>` : ""}</div>`;
+  K.nba = (title, label, attrs) => `<div class="ui-nba" role="region" aria-label="Next best action"><div class="ui-nba-ic" aria-hidden="true">\u2192</div><div class="ui-nba-b"><div ` +
+      `class="ui-nba-k">Next best action</div><div class="ui-nba-t">${title}</div></div><button type="button" class="ui-nba-go" ${attrs || ""}>${esc(label)}</button></div>`;
+
+  // ---- toast with Undo ----
+  K.toast = (msg, o) => {
+    o = o || {};
+    let h = root.querySelector(".ui-toasts");
+    if (!h) { h = document.createElement("div"); h.className = "ui-toasts"; h.setAttribute("role", "status"); h.setAttribute("aria-live", "polite"); root.appendChild(h); }
+    // The same message again within moments is one toast, not a stack of copies.
+    const twin = [...h.children].find((x) => !x.classList.contains("out") && x.dataset.msg === String(msg) && Date.now() - (x.bornAt || 0) < 2000);
+    if (twin) return twin;
+    const el = document.createElement("div");
+    el.className = "ui-toast";
+    el.dataset.msg = String(msg);
+    el.bornAt = Date.now();
+    el.innerHTML = `<span class="ui-toast-ic" aria-hidden="true">\u2713</span><span>${esc(msg)}</span>` +
+        `${o.action ? `<button type="button" class="ui-toast-action">${esc(o.action.label || "View")}</button>` : ""}` +
+        `${o.undo ? '<button type="button" class="ui-toast-undo">Undo</button>' : ""}<button ` +
+        `type="button" class="ui-toast-x" aria-label="Dismiss">\u00d7</button>`;
+    const kill = () => { if (!el.isConnected) return; el.classList.add("out"); setTimeout(() => el.remove(), reduce() ? 0 : 180); };
+    el.querySelector(".ui-toast-x").onclick = kill;
+    if (o.undo) el.querySelector(".ui-toast-undo").onclick = () => { kill(); try { o.undo(); } catch (e) {} };
+    if (o.action) el.querySelector(".ui-toast-action").onclick = () => { kill(); o.action.run(); };
+    if (o.undo) el.dataset.undo = "1";
+    h.appendChild(el);
+    // Over the limit, plain messages go first so an Undo stays reachable.
+    while (h.children.length > 3) (h.querySelector(".ui-toast:not([data-undo])") || h.firstChild).remove();
+    // The countdown pauses while the person hovers or focuses the toast, and while
+    // o.hold() says the work it reports has not finished.
+    const duration = o.ms || (o.undo ? 30000 : 4000);
+    let left = duration;
+    const message = el.children[1];
+    el.updateMessage = (next) => {
+      if (!el.isConnected || el.classList.contains("out")) return false;
+      el.dataset.msg = message.textContent = String(next);
+      left = duration;
+      return true;
+    };
+    const tick = () => {
+      if (!el.isConnected) return;
+      const paused = el.matches(":hover") || el.contains(document.activeElement) || (o.hold && o.hold());
+      if (!paused) left -= 250;
+      if (left <= 0) kill(); else setTimeout(tick, 250);
+    };
+    setTimeout(tick, 250);
+    el.kill = kill;
+    return el;
+  };
+
+  // ---- dialogs: palette, cheat sheet, tour ----
+  const modal = (inner, label, cls) => {
+    const prev = document.activeElement;
+    const w = document.createElement("div");
+    w.className = "ui-modal";
+    w.innerHTML = `<div class="${cls}" role="dialog" aria-modal="true" aria-label="${esc(label)}">${inner}</div>`;
+    root.appendChild(w);
+    const close = () => { w.remove(); if (prev && prev.focus && prev.isConnected) prev.focus(); };
+    w.addEventListener("mousedown", (e) => { if (e.target === w) close(); });
+    w.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); close(); return; }
+      if (e.key === "Tab") {
+        const f = [...w.querySelectorAll("button,input,[href],select,textarea")].filter((x) => !x.disabled);
+        if (!f.length) return;
+        const i = f.indexOf(document.activeElement), n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i === f.length - 1 ? 0 : i + 1);
+        e.preventDefault(); f[n].focus();
+      }
+    });
+    return { w, close };
+  };
+  K.open = (cls) => !!root.querySelector(cls);
+  K.palette = (commands) => {
+    if (root.querySelector(".ui-pal")) return;
+    const id = "ui-pal-" + (++K.n);
+    const m = modal(`<input class="ui-pal-in" role="combobox" aria-expanded="true" aria-controls="${id}" aria-autocomplete="list" aria-label="Command" placeholder="Type a command or ` +
+        `search\u2026"><ul class="ui-pal-list" id="${id}" role="listbox"></ul><div class="ui-pal-foot"><span><span class="ui-kbd">\u2191</span> <span class="ui-kbd">\u2193</span> ` +
+        `move</span><span><span class="ui-kbd">Enter</span> run</span><span><span class="ui-kbd">Esc</span> close</span></div>`, "Command palette", "ui-pal");
+    const input = m.w.querySelector("input"), list = m.w.querySelector("ul");
+    let shown = [], at = 0;
+    const paint = () => {
+      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      shown = commands.filter((c) => { const t = (c.label + " " + (c.hint || "")).toLowerCase(); return words.every((x) => t.includes(x)); }).slice(0, 40);
+      at = Math.min(at, Math.max(shown.length - 1, 0));
+      list.innerHTML = shown.length ? shown.map((c, i) => `<li role="option" id="${id}-${i}" data-i="${i}" aria-selected="${i === at}">${esc(c.label)}<span ` +
+          `class="h">${esc(c.hint || "")}</span></li>`).join("") : '<li role="option" aria-selected="false">No matching command</li>';
+      input.setAttribute("aria-activedescendant", shown.length ? `${id}-${at}` : "");
+      const sel = list.querySelector('[aria-selected="true"]'); if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: "nearest" });
+    };
+    const run = (i) => { const c = shown[i]; if (!c) return; m.close(); try { c.run(); } catch (e) {} };
+    input.addEventListener("input", () => { at = 0; paint(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); at = Math.min(at + 1, shown.length - 1); paint(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); at = Math.max(at - 1, 0); paint(); }
+      else if (e.key === "Enter") { e.preventDefault(); run(at); }
+    });
+    list.addEventListener("click", (e) => { const li = e.target.closest("li[data-i]"); if (li) run(Number(li.dataset.i)); });
+    paint(); input.focus();
+  };
+  K.sheet = (rows, title) => {
+    if (root.querySelector(".ui-sheet")) return;
+    const m = modal(`<h3>${esc(title || "Keyboard shortcuts")}</h3><dl>${rows.map(([k,
+        d]) => `<dt>${k.split(" ").map((x) => `<span class="ui-kbd">${esc(x)}</span>`).join(" ")}</dt><dd>${esc(d)}</dd>`).join("")}</dl><div class="ui-tour-foot" style="margin-top:16px">` +
+        `<span class="n">Esc to close</span><button type="button" class="go" data-ui-close>Close</button></div>`, title || "Keyboard shortcuts", "ui-sheet");
+    m.w.querySelector("[data-ui-close]").onclick = m.close;
+    m.w.querySelector("[data-ui-close]").focus();
+  };
+  K.tour = (steps, o) => {
+    o = o || {};
+    const key = o.key || "tour-done";
+    if (!o.force && K.get(key, false)) return false;
+    if (root.querySelector(".ui-tour")) return true;
+    let i = 0, hit = null;
+    const card = document.createElement("div");
+    card.className = "ui-tour"; card.setAttribute("role", "dialog"); card.setAttribute("aria-label", "Quick tour");
+    // In a container, the card takes its place in the flow and never covers the tool.
+    const inline = !!(o.container && root.contains(o.container));
+    if (inline) { card.classList.add("ui-tour-inline"); o.container.prepend(card); } else root.appendChild(card);
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); end(true); } };
+    const onDown = (e) => { if (!card.contains(e.target)) end(true); };
+    const end = (remember) => {
+      if (hit) hit.classList.remove("ui-tour-hit");
+      card.remove();
+      root.removeEventListener("keydown", onKey, true);
+      root.removeEventListener("mousedown", onDown, true);
+      K.tourClose = null;
+      if (remember) K.set(key, true);
+    };
+    root.addEventListener("keydown", onKey, true);
+    root.addEventListener("mousedown", onDown, true);
+    K.tourClose = () => end(true);
+    // Inside the tool, next to what it describes; a notebook page has no fixed corner of its own.
+    const place = () => {
+      if (inline) return;
+      const rr = root.getBoundingClientRect(), w = card.offsetWidth || 340;
+      const hr = hit ? hit.getBoundingClientRect() : null;
+      if (!hr || !rr.width) { card.style.top = ""; card.style.left = ""; card.style.right = ""; return; }
+      const left = Math.max(16, Math.min(hr.left - rr.left, rr.width - w - 16));
+      card.style.top = Math.max(8, hr.bottom - rr.top + 10) + "px";
+      card.style.left = left + "px";
+      card.style.right = "auto";
+    };
+    const show = () => {
+      if (hit) hit.classList.remove("ui-tour-hit");
+      const s = steps[i];
+      hit = s.sel ? root.querySelector(s.sel) : null;
+      if (hit) { hit.classList.add("ui-tour-hit"); if (!inline && hit.scrollIntoView) hit.scrollIntoView({ block: "nearest" }); }
+      card.innerHTML = `<h4>${esc(s.title)}</h4><p>${esc(s.text)}</p><div class="ui-tour-foot"><span class="n">${i + 1} of ${steps.length}</span><button type="button" data-t="skip">Skip ` +
+          `tour</button>${i ? '<button type="button" data-t="back">Back</button>' : ""}<button type="button" class="go" data-t="next">${i === steps.length - 1 ? "Done" : "Next"}</button></div>`;
+      place();
+      card.querySelector(".go").focus();
+    };
+    card.addEventListener("click", (e) => {
+      const t = e.target.closest("[data-t]"); if (!t) return;
+      if (t.dataset.t === "skip") end(true);
+      else if (t.dataset.t === "back") { i = Math.max(0, i - 1); show(); }
+      else if (i === steps.length - 1) end(true); else { i += 1; show(); }
+    });
+    show();
+    return true;
+  };
+
+  // ---- keyboard: handler(name, event); Ctrl+K -> "palette"; ignores typing in fields ----
+  K.keys = (handler) => {
+    if (!root.hasAttribute("tabindex")) root.setAttribute("tabindex", "-1");
+    root.addEventListener("mousedown", () => {
+      setTimeout(() => {
+        const a = document.activeElement;
+        if (!a || a === document.body || !root.contains(a)) { try { root.focus({ preventScroll: true }); } catch (e) {} }
+      }, 0);
+    });
+    const handled = (e, r) => { if (r) { e.preventDefault(); e.stopPropagation(); } };
+    root.addEventListener("keydown", (e) => {
+      if (e.target && e.target.closest && e.target.closest(".ui-modal,.ui-tour")) return;
+      const typing = e.target && e.target.closest && e.target.closest("input,textarea,select,[contenteditable]");
+      if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === "k") { e.preventDefault(); handler("palette", e); return; }
+      if (typing) { if (e.key === "Escape") handler("escape", e); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      handled(e, handler(e.key, e));
+    });
+  };
+
+  // ---- density, sliding tab underline, collapse ----
+  K.density = (v) => { if (v) { root.setAttribute("data-density", v); K.set("density", v); } return root.getAttribute("data-density") || "comfortable"; };
+  root.setAttribute("data-density", K.get("density", "comfortable"));
+  K.tabline = (tabs) => {
+    if (!tabs) return;
+    tabs.classList.add("ui-tabs");
+    const a = tabs.querySelector(".active");
+    let ln = tabs.querySelector(".ui-tabline");
+    if (!ln) { ln = document.createElement("span"); ln.className = "ui-tabline"; ln.setAttribute("aria-hidden", "true"); tabs.appendChild(ln); }
+    if (!a) { ln.style.opacity = "0"; return; }
+    const l = a.offsetLeft, w = a.offsetWidth;
+    if (K.tl && !reduce()) { ln.style.transition = "none"; ln.style.left = K.tl.l + "px"; ln.style.width = K.tl.w + "px"; void ln.offsetWidth; ln.style.transition = ""; }
+    ln.style.left = l + "px"; ln.style.width = w + "px";
+    K.tl = { l, w };
+  };
+  K.leave = (el, done) => { if (!el || reduce()) { done(); return; } el.classList.add("ui-leave"); setTimeout(done, 170); };
+  return K;
+}
+"""
 
 
 def _HTML(html: str):
