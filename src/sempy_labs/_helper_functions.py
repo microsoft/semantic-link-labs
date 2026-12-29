@@ -2,6 +2,7 @@ import sempy.fabric as fabric
 import re
 import json
 import base64
+import inspect
 import time
 import uuid
 from sempy.fabric.exceptions import FabricHTTPException, WorkspaceNotFoundException
@@ -836,11 +837,12 @@ def generate_embedded_filter(filter: str) -> str:
         A filter expression usable by a Power BI embedded URL.
     """
 
-    pattern = r"'[^']+'\[[^\[]+\]"
-    matches = re.findall(pattern, filter)
-    for match in matches:
-        matchReplace = (
-            match.replace("'", "")
+    # Tokens which are not operators: 'Table'[Column], [Column] and 'string values'
+    token_pattern = r"('(?:[^']|'')*'\[[^\[\]]+\]|\[[^\[\]]+\]|'(?:[^']|'')*')"
+
+    def convert_name(name: str) -> str:
+        return (
+            name.replace("'", "")
             .replace("[", "/")
             .replace("]", "")
             .replace(" ", "_x0020_")
@@ -849,39 +851,34 @@ def generate_embedded_filter(filter: str) -> str:
             .replace("{", "_007B_")
             .replace("}", "_007D_")
         )
-        filter = filter.replace(match, matchReplace)
 
-    pattern = r"\[[^\[]+\]"
-    matches = re.findall(pattern, filter)
-    for match in matches:
-        matchReplace = (
-            match.replace("'", "")
-            .replace("[", "/")
-            .replace("]", "")
-            .replace(" ", "_x0020_")
-            .replace("@", "_00x40_")
-            .replace("+", "_0x2B_")
-            .replace("{", "_007B_")
-            .replace("}", "_007D_")
+    def convert_operators(expression: str) -> str:
+        return (
+            expression.replace("<=", "le")
+            .replace(">=", "ge")
+            .replace("<>", "ne")
+            .replace("!=", "ne")
+            .replace("==", "eq")
+            .replace("=", "eq")
+            .replace("<", "lt")
+            .replace(">", "gt")
+            .replace(" && ", " and ")
+            .replace(" & ", " and ")
+            .replace(" || ", " or ")
+            .replace(" | ", " or ")
+            .replace("{", "(")
+            .replace("}", ")")
         )
-        filter = filter.replace(match, matchReplace)
 
-    revised_filter = (
-        filter.replace("<=", "le")
-        .replace(">=", "ge")
-        .replace("<>", "ne")
-        .replace("!=", "ne")
-        .replace("==", "eq")
-        .replace("=", "eq")
-        .replace("<", "lt")
-        .replace(">", "gt")
-        .replace(" && ", " and ")
-        .replace(" & ", " and ")
-        .replace(" || ", " or ")
-        .replace(" | ", " or ")
-        .replace("{", "(")
-        .replace("}", ")")
-    )
+    parts = re.split(token_pattern, filter)
+    # re.split places the tokens at the odd positions
+    for i, part in enumerate(parts):
+        if i % 2 == 0:
+            parts[i] = convert_operators(part)
+        elif part.endswith("]"):
+            parts[i] = convert_name(part)
+
+    revised_filter = "".join(parts)
 
     return revised_filter
 
@@ -895,6 +892,7 @@ def save_as_delta_table(
     schema: Optional[dict] = None,
     lakehouse: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
+    replace_where: Optional[str] = None,
 ):
     """
     Saves a pandas or spark dataframe as a delta table in a Fabric lakehouse.
@@ -920,6 +918,9 @@ def save_as_delta_table(
         The Fabric workspace name or ID.
         Defaults to None which resolves to the workspace of the attached lakehouse
         or if no lakehouse attached, resolves to the workspace of the notebook.
+    replace_where : str, default=None
+        A SQL condition. If specified, only the rows of the delta table which satisfy the condition are replaced (in a single transaction) instead of the whole table.
+        All rows of the dataframe must satisfy the condition. Requires the 'overwrite' write mode.
     """
     from sempy_labs.lakehouse._schemas import is_schema_enabled
     import pyarrow as pa
@@ -947,6 +948,11 @@ def save_as_delta_table(
     if write_mode not in write_modes:
         raise ValueError(
             f"{icons.red_dot} Invalid 'write_type' parameter. Choose from one of the following values: {write_modes}."
+        )
+
+    if replace_where and write_mode != "overwrite":
+        raise ValueError(
+            f"{icons.red_dot} The 'replace_where' parameter requires the 'overwrite' write mode."
         )
 
     if " " in delta_table_name:
@@ -1067,11 +1073,19 @@ def save_as_delta_table(
             write_args["schema_mode"] = "merge"
             # write_args["engine"] = "rust"
 
+        if replace_where:
+            write_args["predicate"] = replace_where
+            # Older versions of deltalake default to an engine which does not support predicates.
+            if "engine" in inspect.signature(write_deltalake).parameters:
+                write_args["engine"] = "rust"
+
         write_deltalake(**write_args)
     else:
         writer = spark_df.write.mode(write_mode).format("delta")
         if merge_schema:
             writer = writer.option("mergeSchema", "true")
+        if replace_where:
+            writer = writer.option("replaceWhere", replace_where)
 
         writer.save(file_path)
 
@@ -1681,12 +1695,12 @@ def lro(
     return result
 
 
-def pagination(client, response):
-    responses = []
+def _iterate_pages(client, response):
+    """Yields the pages of a paginated response, only requesting a page once it is needed."""
 
     while True:
         response_json = response.json()
-        responses.append(response_json)
+        yield response_json
 
         continuation_token = response_json.get("continuationToken")
         continuation_uri = response_json.get("continuationUri")
@@ -1697,7 +1711,10 @@ def pagination(client, response):
 
         response = client.get(continuation_uri)
 
-    return responses
+
+def pagination(client, response):
+
+    return list(_iterate_pages(client, response))
 
 
 def graph_pagination(response, headers):
@@ -2320,6 +2337,7 @@ def _base_api(
     lro_return_status_code: bool = False,
     lro_return_df: bool = False,
     headers: Optional[dict] = None,
+    lazy_pagination: bool = False,
 ):
     import notebookutils
     from sempy_labs._authentication import _get_headers
@@ -2419,6 +2437,7 @@ def _base_api(
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/xml",
             "x-ms-version": "2025-05-05",
+            **(headers or {}),
         }
 
         response = requests.request(
@@ -2471,6 +2490,8 @@ def _base_api(
         if uses_pagination:
             if client == "graph":
                 responses = graph_pagination(response, headers)
+            elif lazy_pagination:
+                responses = _iterate_pages(c, response)
             elif client != "keyvault":
                 responses = pagination(c, response)
             return responses
@@ -3274,6 +3295,13 @@ def get_upstream_relations(
 
     workspace_id = resolve_workspace_id(workspace)
     item_id = resolve_item_id(item=item, type=type, workspace=workspace_id)
+
+    return _get_upstream_relations(workspace_id, item_id)
+
+
+def _get_upstream_relations(workspace_id: str | UUID, item_id: str | UUID) -> dict:
+    """The upstream relations of an item given by IDs, without resolving or
+    validating them first (see get_upstream_relations)."""
 
     response = _base_api(
         request=f"/v1/workspaces/{workspace_id}/items/{item_id}/relations/upstream?beta=True",

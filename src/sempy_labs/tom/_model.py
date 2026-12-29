@@ -37,7 +37,7 @@ from sempy_labs._list_functions import list_relationships
 from sempy_labs._refresh_semantic_model import refresh_semantic_model
 from sempy_labs.directlake._dl_helper import check_fallback_reason
 from contextlib import contextmanager
-from typing import List, Iterator, Optional, Union, TYPE_CHECKING, Literal
+from typing import List, Iterator, Optional, Tuple, Union, TYPE_CHECKING, Literal
 from sempy._utils._log import log
 import sempy_labs._icons as icons
 import ast
@@ -97,6 +97,138 @@ def _set_expression_context(model, column, expression_context: str):
         model.Database.CompatibilityLevel = _EXPRESSION_CONTEXT_MIN_COMPAT
 
     column.ExpressionContext = System.Enum.Parse(TOM.ExpressionContext, value)
+
+
+def _m_identifier(name: str) -> str:
+    """An M identifier: as is when it is a plain name, else quoted (#"...")."""
+
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        return name
+    return '#"' + name.replace('"', '""') + '"'
+
+
+def _polling_expression(table_name: str, column_name: str) -> str:
+    """
+    The M polling expression of an incremental refresh policy which detects
+    data changes by the latest value of a column.
+    """
+
+    column = (
+        column_name
+        if re.fullmatch(r"[^\[\]\"]+", column_name)
+        else '#"' + column_name.replace('"', '""') + '"'
+    )
+    latest = "Max" + re.sub(r"[^A-Za-z0-9_]", "", column_name)
+    return (
+        f"let\n    {latest} = List.Max({_m_identifier(table_name)}[{column}]),\n"
+        f"    accountForNull = if {latest} = null then #datetime(1901, 01, 01, 00, 00, 00) else {latest}\n"
+        "in\n    accountForNull"
+    )
+
+
+def _m_tokens(text: str) -> List[Tuple[str, int, int]]:
+    """The significant tokens of an M expression as (text, start, end):
+    names and keywords, numbers, punctuation, and strings or quoted
+    identifiers (#"...") as a whole ('"' / '#"'). Comments are skipped, so a
+    keyword inside a string, a quoted identifier or a comment isn't one."""
+
+    tokens = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+        elif text.startswith("//", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end + 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+        elif ch == '"' or text.startswith('#"', i):
+            start = i
+            i += 2 if ch == "#" else 1
+            # A doubled quote is an escaped quote.
+            while i < n:
+                if text[i] == '"':
+                    if text.startswith('""', i):
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            tokens.append(('#"' if ch == "#" else '"', start, i))
+        elif ch.isalnum() or ch == "_":
+            # Names may contain dots (e.g. Table.SelectRows).
+            m = re.compile(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*").match(text, i)
+            end = m.end() if m else i + 1
+            tokens.append((text[i:end], i, end))
+            i = end
+        else:
+            tokens.append((ch, i, i + 1))
+            i += 1
+    return tokens
+
+
+def _add_range_filter(expression: str, column_name: str) -> str:
+    """
+    Adds a step to an M query which keeps the rows whose ``column_name`` falls
+    between the RangeStart (inclusive) and RangeEnd (exclusive) parameters, as
+    incremental refresh requires.
+    """
+
+    text = (expression or "").strip()
+    tokens = _m_tokens(text)
+    if not tokens:
+        raise ValueError(f"{icons.red_dot} Invalid M-partition expression.")
+    if tokens[0][0] == "let":
+        # The 'in' which closes the outer 'let' ends the steps; nested
+        # let ... in expressions are balanced on the way.
+        depth, close = 0, None
+        for i, (word, _, _) in enumerate(tokens):
+            if word == "let":
+                depth += 1
+            elif word == "in":
+                depth -= 1
+                if depth == 0:
+                    close = i
+                    break
+        if close is None or close < 2 or close == len(tokens) - 1:
+            raise ValueError(f"{icons.red_dot} Invalid M-partition expression.")
+        last = close - 1
+        in_start = tokens[close][1]
+        # A trailing comma before 'in' is dropped.
+        if tokens[last][0] == ",":
+            comma_start, comma_end = tokens[last][1], tokens[last][2]
+            last -= 1
+        else:
+            comma_start = comma_end = tokens[last][2]
+        # The new step's comma follows the last step's last token, so a
+        # comment after that token stays a comment.
+        cut = tokens[last][2]
+        tail = text[cut:comma_start] + text[comma_end:in_start]
+        steps = text[:cut] + "," + tail.rstrip()
+        result_start, result_end = tokens[close + 1][1], tokens[-1][2]
+        result = text[result_start:result_end]
+    else:
+        end = tokens[-1][2]
+        steps = f"let\n    Source = {text[:end]}," + text[end:].rstrip()
+        result = "Source"
+
+    step = '#"Filtered Rows IR"'
+    i = 1
+    while step in steps:
+        step = f'#"Filtered Rows IR {i}"'
+        i += 1
+    column = (
+        column_name
+        if re.fullmatch(r"[^\[\]\"]+", column_name)
+        else '#"' + column_name.replace('"', '""') + '"'
+    )
+    return (
+        f"{steps}\n"
+        f"    {step} = Table.SelectRows({result}, each [{column}] >= RangeStart and [{column}] < RangeEnd)\n"
+        f"in\n    {step}"
+    )
 
 
 class TOMWrapper:
@@ -4219,16 +4351,18 @@ class TOMWrapper:
             TOM.RefreshGranularityType, rolling_window_granularity
         )
         rp.SourceExpression = t.RefreshPolicy.SourceExpression
+        # A hybrid policy (real-time DirectQuery partition) stays hybrid.
+        rp.Mode = t.RefreshPolicy.Mode
 
         if only_refresh_complete_days:
             rp.IncrementalPeriodsOffset = -1
         else:
-            rp.IncrementalPeriodOffset = 0
+            rp.IncrementalPeriodsOffset = 0
 
         if detect_data_changes_column is not None:
-            fullDC = format_dax_object_name(table_name, detect_data_changes_column)
-            ddcExpr = f"let Max{detect_data_changes_column} = List.Max({fullDC}), accountForNull = if Max{detect_data_changes_column} = null then #datetime(1901, 01, 01, 00, 00, 00) else Max{detect_data_changes_column} in accountForNull"
-            rp.PollingExpression = ddcExpr
+            rp.PollingExpression = _polling_expression(
+                table_name, detect_data_changes_column
+            )
         else:
             rp.PollingExpression = None
 
@@ -4309,14 +4443,7 @@ class TOMWrapper:
         date_format = "%m/%d/%Y"
 
         date_obj_start = datetime.strptime(start_date, date_format)
-        start_year = date_obj_start.year
-        start_month = date_obj_start.month
-        start_day = date_obj_start.day
-
         date_obj_end = datetime.strptime(end_date, date_format)
-        end_year = date_obj_end.year
-        end_month = date_obj_end.month
-        end_day = date_obj_end.day
 
         if date_obj_end <= date_obj_start:
             raise ValueError(
@@ -4346,45 +4473,34 @@ class TOMWrapper:
         # Start changes:
 
         # Update partition expression
-        i = 0
-        for p in t.Partitions:
-            if p.SourceType != TOM.PartitionSourceType.M:
-                raise ValueError(
-                    f"{icons.red_dot} Invalid partition source type. Incremental refresh can only be set up if the table's partition is an M-partition."
-                )
-
-            elif i == 0:
-                text = p.Expression
-                text = text.rstrip()
-
-                ind = text.rfind(" ") + 1
-                obj = text[ind:]
-                pattern = r"in\s*[^ ]*"
-                matches = list(re.finditer(pattern, text))
-
-                if matches:
-                    last_match = matches[-1]
-                    text_before_last_match = text[: last_match.start()]
-
-                    print(text_before_last_match)
-                else:
-                    raise ValueError(f"{icons.red_dot} Invalid M-partition expression.")
-
-                endExpr = f'#"Filtered Rows IR" = Table.SelectRows({obj}, each [{column_name}] >= RangeStart and [{column_name}] <= RangeEnd)\n#"Filtered Rows IR"'
-                finalExpr = text_before_last_match + endExpr
-
-                p.Expression = finalExpr
-            i += 1
-
-        # Add expressions
-        self.add_expression(
-            name="RangeStart",
-            expression=f'datetime({start_year}, {start_month}, {start_day}, 0, 0, 0) meta [IsParameterQuery=true, Type="DateTime", IsParameterQueryRequired=true]',
+        partitions = list(t.Partitions)
+        if not partitions or any(
+            p.SourceType != TOM.PartitionSourceType.M for p in partitions
+        ):
+            raise ValueError(
+                f"{icons.red_dot} Invalid partition source type. Incremental refresh can only be set up if the table's partition is an M-partition."
+            )
+        # The M query knows the column by its source column name.
+        source_expression = _add_range_filter(
+            str(partitions[0].Source.Expression or ""),
+            str(getattr(c, "SourceColumn", "") or column_name),
         )
-        self.add_expression(
-            name="RangeEnd",
-            expression=f'datetime({end_year}, {end_month}, {end_day}, 0, 0, 0) meta [IsParameterQuery=true, Type="DateTime", IsParameterQueryRequired=true]',
-        )
+        partitions[0].Source.Expression = source_expression
+
+        # Add (or update) the RangeStart and RangeEnd parameters, which are
+        # shared by every table with an incremental refresh policy.
+        for parameter, date_obj in (
+            ("RangeStart", date_obj_start),
+            ("RangeEnd", date_obj_end),
+        ):
+            parameter_expression = (
+                f"#datetime({date_obj.year}, {date_obj.month}, {date_obj.day}, 0, 0, 0) "
+                'meta [IsParameterQuery=true, Type="DateTime", IsParameterQueryRequired=true]'
+            )
+            if self.model.Expressions.ContainsName(parameter):
+                self.model.Expressions[parameter].Expression = parameter_expression
+            else:
+                self.add_expression(name=parameter, expression=parameter_expression)
 
         # Update properties
         rp = TOM.BasicRefreshPolicy()
@@ -4396,20 +4512,75 @@ class TOMWrapper:
         rp.RollingWindowGranularity = System.Enum.Parse(
             TOM.RefreshGranularityType, rolling_window_granularity
         )
+        rp.SourceExpression = source_expression
 
         if only_refresh_complete_days:
             rp.IncrementalPeriodsOffset = -1
         else:
-            rp.IncrementalPeriodOffset = 0
+            rp.IncrementalPeriodsOffset = 0
 
         if detect_data_changes_column is not None:
-            fullDC = format_dax_object_name(table_name, detect_data_changes_column)
-            ddcExpr = f"let Max{detect_data_changes_column} = List.Max({fullDC}), accountForNull = if Max{detect_data_changes_column} = null then #datetime(1901, 01, 01, 00, 00, 00) else Max{detect_data_changes_column} in accountForNull"
-            rp.PollingExpression = ddcExpr
+            rp.PollingExpression = _polling_expression(
+                table_name, detect_data_changes_column
+            )
 
         t.RefreshPolicy = rp
 
         self.show_incremental_refresh_policy(table_name=table_name)
+
+    def remove_incremental_refresh_policy(self, table_name: str):
+        """
+        Removes the `incremental refresh <https://learn.microsoft.com/power-bi/connect-data/incremental-refresh-overview>`_ policy of a table within a semantic model.
+
+        The partitions created by the policy (policy range partitions) are replaced by a single
+        M partition which uses the policy's source expression. That expression still filters the
+        data by the RangeStart and RangeEnd parameters, so adjust it as needed.
+
+        Parameters
+        ----------
+        table_name : str
+            Name of the table.
+        """
+        import Microsoft.AnalysisServices.Tabular as TOM
+
+        t = self.model.Tables[table_name]
+        rp = t.RefreshPolicy
+        if rp is None:
+            print(
+                f"{icons.yellow_dot} The '{table_name}' table does not have an incremental refresh policy."
+            )
+            return
+
+        source_expression = str(rp.SourceExpression or "")
+        policy_partitions = [
+            p
+            for p in t.Partitions
+            if p.SourceType == TOM.PartitionSourceType.PolicyRange
+        ]
+        if policy_partitions:
+            if not source_expression:
+                raise ValueError(
+                    f"{icons.red_dot} The incremental refresh policy of the '{table_name}' table has no source expression, so its partitions cannot be replaced."
+                )
+            for p in policy_partitions:
+                t.Partitions.Remove(p)
+            partition = TOM.Partition()
+            name = table_name
+            i = 1
+            while t.Partitions.ContainsName(name):
+                name = f"{table_name} {i}"
+                i += 1
+            partition.Name = name
+            partition.Mode = TOM.ModeType.Import
+            source = TOM.MPartitionSource()
+            source.Expression = source_expression
+            partition.Source = source
+            t.Partitions.Add(partition)
+
+        t.RefreshPolicy = None
+        print(
+            f"{icons.green_dot} The incremental refresh policy of the '{table_name}' table has been removed."
+        )
 
     def apply_refresh_policy(
         self,

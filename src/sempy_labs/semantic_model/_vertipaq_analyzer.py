@@ -19,6 +19,7 @@ from sempy_labs._helper_functions import (
 from sempy_labs.lakehouse._get_lakehouse_tables import get_lakehouse_tables
 from typing import Optional, Literal
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 import sempy_labs._icons as icons
 from pathlib import Path
 from uuid import UUID
@@ -37,6 +38,8 @@ from sempy_labs._ui_components import (
     theme_toggle_script as _ui_theme_toggle_script,
     fullscreen_css as _ui_fullscreen_css,
     fullscreen_toggle_script as _ui_fullscreen_toggle_script,
+    tool_info_script as _ui_tool_info_script,
+    scale_font_sizes as _ui_scale_font_sizes,
     list_picker_datasets as _list_picker_datasets,
     list_picker_workspaces as _list_picker_workspaces,
     SEARCH_SELECT_CSS as _UI_SEARCH_SELECT_CSS,
@@ -54,6 +57,8 @@ function render({ model, el }) {
     let uid = model.get("uid");
     let deltaRunning = false;
     let statusTimer = null;
+    // The fullscreen toggle, kept (with the root element) across re-renders.
+    let fsBtn = null;
     // Workspace / semantic model picker selections (kept across re-renders).
     let pickWs = "";
     let pickDs = "";
@@ -103,56 +108,53 @@ function render({ model, el }) {
         }
     }
 
+    // Swap in the markup of another model without ever detaching the root:
+    // removing the fullscreen element exits native fullscreen, and it cannot be
+    // re-entered from code because requestFullscreen() needs a recent user
+    // click, which has long expired once an analysis finishes.
+    function replaceContents(root, html) {
+        const incoming = document.createElement("template");
+        incoming.innerHTML = html;
+        const container = incoming.content.querySelector(".vpx-container");
+        const next = container ? container.parentElement : null;
+        const nextFsBtn = next ? next.querySelector('[id^="vpx-fs-"]') : null;
+        if (!nextFsBtn || !fsBtn) return false;
+        // Keep the wired button too: it holds the fullscreen state, and wiring
+        // a new one would leave the old one's document listener behind, still
+        // toggling the shared root.
+        nextFsBtn.replaceWith(fsBtn);
+        ["vpx-dark", "vpx-fs"].forEach(function (cls) {
+            next.classList.toggle(cls, root.classList.contains(cls));
+        });
+        root.className = next.className;
+        root.removeAttribute("aria-busy");
+        root.replaceChildren.apply(root, Array.from(next.childNodes));
+        root.scrollTop = 0;
+        Array.from(el.childNodes).forEach(function (node) {
+            if (node !== root) node.remove();
+        });
+        next.remove();
+        el.insertBefore(incoming.content, root);
+        return true;
+    }
+
     function draw() {
-        // Re-rendering (e.g. switching semantic models) replaces the whole
-        // markup, so remember the view state and re-apply it afterwards.
         const prev = rootEl();
-        // Native fullscreen drops the "vpx-fs" overlay class (it is only the
-        // fallback), so also check whether the outgoing root is the fullscreen
-        // element; replacing it below makes the browser exit fullscreen.
-        const wasNativeFs = !!prev && document.fullscreenElement === prev;
-        const wasFs = !!(prev && (prev.classList.contains("vpx-fs") || wasNativeFs));
-        const wasDark = !!(prev && prev.classList.contains("vpx-dark"));
+        const html = model.get("html_content") || "";
         uid = model.get("uid");
-        el.innerHTML = model.get("html_content") || "";
+        const kept = !!prev && replaceContents(prev, html);
+        if (!kept) el.innerHTML = html;
         // innerHTML-injected <script> tags never execute, so run the collected
         // widget JS (tab switching, sorting, filtering, resizing, theme +
         // fullscreen toggles) via a dynamically created <script> element.
         const s = document.createElement("script");
         s.textContent = model.get("script_content") || "";
         el.appendChild(s);
-        const root = rootEl();
-        // Only on a re-render (prev exists): on the first draw the markup
-        // already carries the requested theme.
-        if (root && prev) {
-            // Click the wired buttons so the toggles keep their placeholder /
-            // icon bookkeeping in sync.
-            const themeBtn = el.querySelector("#vpx-theme-" + uid);
-            if (themeBtn && wasDark !== root.classList.contains("vpx-dark")) {
-                themeBtn.click();
-            }
-            const fsBtn = el.querySelector("#vpx-fs-" + uid);
-            if (wasFs && fsBtn && !wasNativeFs) fsBtn.click();
-            if (wasFs && fsBtn && wasNativeFs) {
-                // Removing the old fullscreen root makes the browser exit
-                // fullscreen asynchronously (possibly over several
-                // fullscreenchange events), which would undo an immediate
-                // re-request; re-enter once those events have settled.
-                let restored = false;
-                const restore = function () {
-                    if (restored) return;
-                    restored = true;
-                    document.removeEventListener("fullscreenchange", settle);
-                    if (document.fullscreenElement !== rootEl()) fsBtn.click();
-                };
-                // Fallback in case no fullscreenchange event arrives.
-                let timer = setTimeout(restore, 1000);
-                const settle = function () {
-                    clearTimeout(timer);
-                    timer = setTimeout(restore, 200);
-                };
-                document.addEventListener("fullscreenchange", settle);
-            }
+        if (!kept) {
+            fsBtn = el.querySelector("#vpx-fs-" + uid);
+            // Switching back to this model re-runs its script, which looks the
+            // button up by id; without one the kept button is not wired twice.
+            if (fsBtn) fsBtn.removeAttribute("id");
         }
         wireDelta();
         wirePicker();
@@ -2046,6 +2048,7 @@ def _show_vertipaq_picker(
     )
 
 
+@silent_ui
 def visualize_vertipaq(
     dataframes,
     dataset_name,
@@ -2102,6 +2105,7 @@ def visualize_vertipaq(
     root_selector = f".vpx-{uid}"
     theme_btn_id = f"vpx-theme-{uid}"
     fullscreen_btn_id = f"vpx-fs-{uid}"
+    info_btn_id = f"vpx-info-{uid}"
     picker_btn_id = f"vpx-picker-{uid}"
     # The workspace / semantic model picker re-runs the analysis in Python, so
     # it is only available on the interactive (anywidget) render, which in turn
@@ -3163,6 +3167,7 @@ def visualize_vertipaq(
         theme_btn_id=theme_btn_id,
         dark_mode=dark_mode,
         fullscreen_btn_id=fullscreen_btn_id,
+        info_btn_id=info_btn_id,
         title_icon=_UI_ICONS["vertipaq"],
         # The picker calls back into Python to re-run the analysis, so it is
         # only offered on the interactive (anywidget) render. It sits directly
@@ -3787,15 +3792,18 @@ def visualize_vertipaq(
         fullscreen_class="vpx-fs",
     )
 
-    static_html = styles + "\n".join(html_parts)
-    static_scripts = script + theme_script + fullscreen_script
+    # Re-rendered through the html_content trait rather than display_widget.
+    static_html = _ui_scale_font_sizes(styles) + "\n".join(html_parts)
+    info_script = _ui_tool_info_script(info_btn_id, root_selector, "vertipaq_analyzer")
+
+    static_scripts = script + theme_script + fullscreen_script + info_script
 
     # Raw JS (without the <script> wrappers) so the frontend can execute it via
     # a dynamically created <script> element (innerHTML-injected scripts do not
     # run).
     raw_static_js = "\n".join(
         s.replace("<script>", "").replace("</script>", "")
-        for s in (script, theme_script, fullscreen_script)
+        for s in (script, theme_script, fullscreen_script, info_script)
     )
 
     # Re-render in place (the workspace / semantic model picker switched the
@@ -4139,7 +4147,7 @@ def visualize_vertipaq(
     # Keep a reference on the widget so the Python-side observer is not garbage
     # collected after this function returns. We intentionally do NOT return the
     # widget to avoid Jupyter auto-displaying it a second time after display().
-    display(widget)
+    display_widget(widget)
 
 
 @log

@@ -15,6 +15,7 @@ SRC = Path(__file__).parents[1] / "src" / "sempy_labs"
 
 WIDGET_MODULES = [
     "_delta_analyzer.py",
+    "migration/_purview_to_fabric/_widget.py",
     "semantic_model/_bpa.py",
     "semantic_model/_dax_perf.py",
     "semantic_model/_direct_lake_migration.py",

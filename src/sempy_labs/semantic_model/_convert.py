@@ -3,6 +3,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 from sempy_labs._helper_functions import resolve_workspace_name_and_id
 from sempy_labs._ui_components import (
     ICONS as _UI_ICONS,
@@ -22,6 +23,7 @@ from sempy_labs._ui_components import (
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
     scoped_header_css as _ui_scoped_header_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 
@@ -403,6 +405,7 @@ def _model_view(bim: dict) -> Dict[str, Any]:
 
 
 @log
+@silent_ui
 def semantic_model_converter(
     workspace: Optional[str | UUID] = None,
     dark_mode: bool = False,
@@ -438,8 +441,6 @@ def semantic_model_converter(
             "The 'semantic_model_converter' function requires the 'anywidget' "
             "package. Install it with: pip install anywidget"
         ) from e
-
-    from IPython.display import display
 
     workspace_name, workspace_id = resolve_workspace_name_and_id(workspace)
     workspace_id = str(workspace_id)
@@ -605,7 +606,7 @@ def semantic_model_converter(
     widget.observe(_on_run, names=["run"])
 
     # The observer closure keeps the widget alive; returning it would render it twice.
-    display(widget)
+    display_widget(widget)
 
 
 _WIDGET_CSS = """
@@ -932,6 +933,8 @@ function render({ model, el }) {
                 <button class="sl-reload-btn" data-r="reload" type="button"
                     title="Reload workspaces, semantic models and items"
                     aria-label="Reload workspaces, semantic models and items">${IC.refresh}</button>
+                ${sllsFontSizeButtonHtml()}
+                <button class="sl-info-btn" data-r="info" type="button" title="About this tool" aria-label="About this tool"></button>
                 <button class="sl-theme-btn" data-r="fs" type="button"></button>
                 <button class="sl-theme-btn" data-r="theme" type="button"></button>
             </div>
@@ -1001,6 +1004,9 @@ function render({ model, el }) {
         applyTheme();
     });
     sllsSetupFullscreen(root, q("fs"), "slls-cv-fs", FS, FSX);
+    q("info").innerHTML = SLLS_INFO_ICON;
+    q("info").addEventListener("click", () => sllsShowToolInfo(root, SLLS_TOOL_INFO));
+    sllsApplyFontSize(root);
 
     // ---- Python actions (sent one at a time; see action_done) ----
     const queue = [];
@@ -1781,7 +1787,7 @@ _WIDGET_CSS += _ui_scoped_button_press_css(".slls-cv")
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-cv")
 _WIDGET_CSS += _ui_fullscreen_css(".slls-cv", "slls-cv-fs")
 
-_WIDGET_JS = (
+_WIDGET_JS = _ui_tool_info_js("semantic_model_converter") + (
     _WIDGET_JS.replace("__SEARCH_SELECT_JS__", _UI_SEARCH_SELECT_JS)
     .replace("__FULLSCREEN_JS__", _ui_fullscreen_setup_js())
     .replace("__ATTRIBUTION__", _ui_render_attribution_html())

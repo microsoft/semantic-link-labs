@@ -1,0 +1,35 @@
+// Migration closeout (FR-90, TS-66): the account, the gate, a person's acceptance and STALE.
+const live = require("./live.js");
+(async () => {
+  const t = await live();
+  const { $, $$, click, errors } = t;
+  const doc = t.dom.window.document;
+  const downloads = [];
+  t.W.URL.createObjectURL = () => "blob:closeout";
+  t.W.URL.revokeObjectURL = () => {};
+  t.W.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+  const results = [];
+  const out = (ok, what) => { results.push(ok); console.log((ok ? "OK   " : "BUG  ") + what); };
+  const text = (s) => (($(s) || {}).textContent || "");
+  [...doc.querySelectorAll("button")].filter((b) => /Skip tour/.test(b.textContent)).forEach((b) => b.click());
+  await click($('[data-step="verify"]'));
+  await click($('[data-verify-tab="report"]'));
+  out(/Generate closeout/.test(text('[data-closeout]')), "Readiness offers the closeout");
+  await click($("[data-closeout]"));
+  const card = text('[data-testid="closeout-card"]');
+  out(["Migrated", "Transformed", "Kept in Purview", "Unverifiable", "Intentionally excluded", "fields accounted for"].every((x) => card.includes(x)), "it counts the five outcomes and the total");
+  out(/Not complete/.test(text('[data-testid="closeout-gate"]')), "the gate is not complete before acceptance");
+  out(/Not met/.test(text('[data-closeout-check="kept_accepted"]')), "kept fields are not accepted yet");
+  out(!/retire/i.test(text('[data-testid="closeout-gate"]')) || /not/i.test(text('[data-testid="closeout-gate"]')), "it never claims Purview can be retired");
+  await click($('[data-closeout-export="summary"]'));
+  out(/^purview-to-fabric-closeout-[0-9a-f]{16}\.csv$/.test(downloads.pop() || ""), "the summary CSV is named by its content");
+  await click($('[data-closeout-export="html"]'));
+  out(/\.html$/.test(downloads.pop() || ""), "the HTML summary downloads");
+  await click($("[data-closeout-accept]"));
+  const sent = t.sent.filter((m) => m.action === "closeout_accept").pop() || {};
+  out(!!sent.fingerprint, "Accept sends the closeout's fingerprint");
+  out(t.traits.closeout.checks.some(c => c.key === "kept_accepted" && c.ok) && /Kept fields accepted by Adi\b(?!@)/.test(text('[data-testid="closeout-card"]')), "the acceptance is recorded and shown with the person's identity");
+  out(!$("[data-closeout-accept]"), "and cannot be given twice");
+  console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "no errors");
+  t.close(); process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
+})().catch((e) => { console.log("HARNESS", e.stack); process.exit(1); });

@@ -121,7 +121,7 @@ def test_picker_lists_are_seeded_before_the_widget_is_displayed():
     assert "_list_picker_workspaces(workspace_id, workspace_name)" in source
     assert "_list_picker_datasets(target_workspace_id)" in source
     seed_index = source.index("initial_workspaces = (")
-    display_index = source.index("display(widget)")
+    display_index = source.index("display_widget(widget)")
     assert seed_index < display_index
     assert "else list_workspaces()" in source
     assert "{workspace_id: list_datasets(workspace_id)}" in source

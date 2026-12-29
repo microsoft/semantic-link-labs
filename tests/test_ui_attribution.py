@@ -15,6 +15,7 @@ TOOLS = (
     "_app.py",
     "_delta_analyzer.py",
     "lakehouse/_lakehouse_manager.py",
+    "migration/_purview_to_fabric/_widget.py",
     "semantic_model/_bpa.py",
     "semantic_model/_dax_perf.py",
     "semantic_model/_direct_lake_manager.py",

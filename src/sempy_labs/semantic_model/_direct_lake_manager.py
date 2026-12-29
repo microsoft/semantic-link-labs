@@ -1,6 +1,7 @@
 from typing import Optional
 from uuid import UUID
 from sempy._utils._log import log
+from sempy_labs._ui_components import display_widget, silent_ui
 
 _SOURCE_TYPES = [
     "Lakehouse",
@@ -426,6 +427,8 @@ function render({ model, el }) {
     });
     model.on("change:dark_mode", renderThemeBtn);
     renderThemeBtn();
+    header.appendChild(sllsFontSizeButton(root, "slls-dle-btn slls-dle-btn-icon"));
+    header.appendChild(sllsToolInfoButton(root, SLLS_TOOL_INFO, "slls-dle-btn slls-dle-btn-icon"));
     header.appendChild(themeBtn);
 
     // Full-screen toggle button (expands the manager to fill the screen).
@@ -4099,19 +4102,27 @@ export default { render };
 # ``sempy_labs._ui_components.ICONS``).
 from sempy_labs._ui_components import (  # noqa: E402
     ICONS as _UI_ICONS,
+    fullscreen_setup_js as _ui_fullscreen_setup_js,
     list_picker_datasets as _list_picker_datasets,
     list_picker_workspaces as _list_picker_workspaces,
     render_attribution_html as _ui_render_attribution_html,
     scoped_attribution_css as _ui_scoped_attribution_css,
     scoped_button_press_css as _ui_scoped_button_press_css,
+    tool_info_js as _ui_tool_info_js,
 )
 
 _WIDGET_CSS += _ui_scoped_button_press_css(".slls-dle")
 _WIDGET_CSS += _ui_scoped_attribution_css(".slls-dle")
-_WIDGET_JS = _WIDGET_JS.replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
+_WIDGET_JS = (
+    _ui_tool_info_js("direct_lake_manager")
+    + _ui_fullscreen_setup_js()
+    + _WIDGET_JS.replace("__SLLS_ATTRIBUTION__", _ui_render_attribution_html())
+)
 
 _WIDGET_JS = (
     _WIDGET_JS.replace("__SLLS_ICON_PLUS__", _UI_ICONS["plus"])
+    .replace("__SLLS_ICON_FULLSCREEN_EXIT__", _UI_ICONS["fullscreen_exit"])
+    .replace("__SLLS_ICON_FULLSCREEN__", _UI_ICONS["fullscreen"])
     .replace("__SLLS_ICON_BACK__", _UI_ICONS["back"])
     .replace("__SLLS_ICON_REFRESH__", _UI_ICONS["refresh"])
     .replace("__SLLS_ICON_SUN__", _UI_ICONS["sun"])
@@ -4319,7 +4330,54 @@ def _list_source_columns(
         return {"error": str(e)}
 
 
+def _list_source_tables(workspace_id, source_type, source_id, use_sql_endpoint=False):
+    """Return ``{"items": [{"schema", "table"}, ...]}`` for the given source.
+
+    For Lakehouse sources this uses
+    :func:`sempy_labs.lakehouse.get_lakehouse_tables`; for other source
+    types (Warehouse, SQLDatabase, MirroredDatabase, etc.) it queries
+    ``INFORMATION_SCHEMA.TABLES`` through :class:`sempy_labs._sql.ConnectBase`.
+    Returns ``{"error": "..."}`` if listing fails.
+    """
+    from sempy_labs._sql import ConnectBase
+
+    try:
+        if source_type == "Lakehouse":
+            from sempy_labs.lakehouse import get_lakehouse_tables
+
+            dfT = get_lakehouse_tables(lakehouse=source_id, workspace=workspace_id)
+            items = []
+            for _, r in dfT.iterrows():
+                schema = str(r.get("Schema Name") or "")
+                table = str(r.get("Table Name") or "")
+                if not table:
+                    continue
+                items.append({"schema": schema, "table": table})
+        else:
+            with ConnectBase(
+                item=source_id, type=source_type, workspace=workspace_id
+            ) as conn:
+                df = conn.query(
+                    "SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
+                    "WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW') "
+                    "ORDER BY TABLE_SCHEMA, TABLE_NAME"
+                )
+            items = []
+            if df is not None and not df.empty:
+                for _, r in df.iterrows():
+                    schema = str(r.get("TABLE_SCHEMA") or "")
+                    table = str(r.get("TABLE_NAME") or "")
+                    if not table:
+                        continue
+                    items.append({"schema": schema, "table": table})
+        items.sort(key=lambda x: ((x["schema"] or "").lower(), x["table"].lower()))
+        return {"items": items}
+    except Exception as e:
+        return {"error": str(e)}
+
+
 @log
+@silent_ui
 def direct_lake_manager(
     dataset: Optional[str | UUID] = None,
     workspace: Optional[str | UUID] = None,
@@ -4358,7 +4416,6 @@ def direct_lake_manager(
             "Install it with: pip install anywidget"
         ) from e
 
-    from IPython.display import display
     from sempy_labs._helper_functions import (
         resolve_workspace_name_and_id,
         resolve_dataset_name_and_id,
@@ -4389,52 +4446,7 @@ def direct_lake_manager(
 
     _list_source_items_payload = _list_source_items
 
-    def _list_source_tables_payload(
-        workspace_id, source_type, source_id, use_sql_endpoint=False
-    ):
-        """Return ``{"items": [{"schema", "table"}, ...]}`` for the given source.
-
-        For Lakehouse sources this uses
-        :func:`sempy_labs.lakehouse.get_lakehouse_tables`; for other source
-        types (Warehouse, SQLDatabase, MirroredDatabase, etc.) it queries
-        ``INFORMATION_SCHEMA.TABLES`` through :class:`sempy_labs._sql.ConnectBase`.
-        Returns ``{"error": "..."}`` if listing fails.
-        """
-        from sempy_labs._sql import ConnectBase
-
-        try:
-            if source_type == "Lakehouse":
-                from sempy_labs.lakehouse import get_lakehouse_tables
-
-                dfT = get_lakehouse_tables(lakehouse=source_id, workspace=workspace_id)
-                items = []
-                for _, r in dfT.iterrows():
-                    schema = str(r.get("Schema Name") or "")
-                    table = str(r.get("Table Name") or "")
-                    if not table:
-                        continue
-                    items.append({"schema": schema, "table": table})
-            else:
-                with ConnectBase(
-                    item=source_id, type=source_type, workspace=workspace_id
-                ) as conn:
-                    df = conn.query(
-                        "SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
-                        "WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW') "
-                        "ORDER BY TABLE_SCHEMA, TABLE_NAME"
-                    )
-                items = []
-                if df is not None and not df.empty:
-                    for _, r in df.iterrows():
-                        schema = str(r.get("TABLE_SCHEMA") or "")
-                        table = str(r.get("TABLE_NAME") or "")
-                        if not table:
-                            continue
-                        items.append({"schema": schema, "table": table})
-            items.sort(key=lambda x: ((x["schema"] or "").lower(), x["table"].lower()))
-            return {"items": items}
-        except Exception as e:
-            return {"error": str(e)}
+    _list_source_tables_payload = _list_source_tables
 
     _list_source_columns_payload = _list_source_columns
 
@@ -5343,4 +5355,4 @@ def direct_lake_manager(
 
     # Keep a reference on the widget so the Python-side observer is not garbage
     # collected after this function returns.
-    display(widget)
+    display_widget(widget)
