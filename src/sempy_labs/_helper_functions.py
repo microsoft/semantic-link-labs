@@ -837,11 +837,12 @@ def generate_embedded_filter(filter: str) -> str:
         A filter expression usable by a Power BI embedded URL.
     """
 
-    pattern = r"'[^']+'\[[^\[]+\]"
-    matches = re.findall(pattern, filter)
-    for match in matches:
-        matchReplace = (
-            match.replace("'", "")
+    # Tokens which are not operators: 'Table'[Column], [Column] and 'string values'
+    token_pattern = r"('(?:[^']|'')*'\[[^\[\]]+\]|\[[^\[\]]+\]|'(?:[^']|'')*')"
+
+    def convert_name(name: str) -> str:
+        return (
+            name.replace("'", "")
             .replace("[", "/")
             .replace("]", "")
             .replace(" ", "_x0020_")
@@ -850,39 +851,34 @@ def generate_embedded_filter(filter: str) -> str:
             .replace("{", "_007B_")
             .replace("}", "_007D_")
         )
-        filter = filter.replace(match, matchReplace)
 
-    pattern = r"\[[^\[]+\]"
-    matches = re.findall(pattern, filter)
-    for match in matches:
-        matchReplace = (
-            match.replace("'", "")
-            .replace("[", "/")
-            .replace("]", "")
-            .replace(" ", "_x0020_")
-            .replace("@", "_00x40_")
-            .replace("+", "_0x2B_")
-            .replace("{", "_007B_")
-            .replace("}", "_007D_")
+    def convert_operators(expression: str) -> str:
+        return (
+            expression.replace("<=", "le")
+            .replace(">=", "ge")
+            .replace("<>", "ne")
+            .replace("!=", "ne")
+            .replace("==", "eq")
+            .replace("=", "eq")
+            .replace("<", "lt")
+            .replace(">", "gt")
+            .replace(" && ", " and ")
+            .replace(" & ", " and ")
+            .replace(" || ", " or ")
+            .replace(" | ", " or ")
+            .replace("{", "(")
+            .replace("}", ")")
         )
-        filter = filter.replace(match, matchReplace)
 
-    revised_filter = (
-        filter.replace("<=", "le")
-        .replace(">=", "ge")
-        .replace("<>", "ne")
-        .replace("!=", "ne")
-        .replace("==", "eq")
-        .replace("=", "eq")
-        .replace("<", "lt")
-        .replace(">", "gt")
-        .replace(" && ", " and ")
-        .replace(" & ", " and ")
-        .replace(" || ", " or ")
-        .replace(" | ", " or ")
-        .replace("{", "(")
-        .replace("}", ")")
-    )
+    parts = re.split(token_pattern, filter)
+    # re.split places the tokens at the odd positions
+    for i, part in enumerate(parts):
+        if i % 2 == 0:
+            parts[i] = convert_operators(part)
+        elif part.endswith("]"):
+            parts[i] = convert_name(part)
+
+    revised_filter = "".join(parts)
 
     return revised_filter
 
