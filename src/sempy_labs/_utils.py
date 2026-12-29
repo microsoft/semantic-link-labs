@@ -93,4 +93,8 @@ items = {
     "DeploymentPlan": "deploymentPlans",
     "Monitoring": "monitoringItems",
     "CustomStreamConnector": "customStreamConnectors",
+    "Playbook": "playbooks",
+    "PostgreSQLDatabase": "postgreSqlDatabases",
+    "Share": "shares",
+    "ShareSubscription": "shareSubscriptions",
 }
