@@ -282,7 +282,7 @@ def list_deployment_pipeline_role_assignments(
                 {
                     "Role": v.get("role"),
                     "Principal Id": principal.get("id"),
-                    "Principal Type Name": principal.get("type"),
+                    "Principal Type": principal.get("type"),
                 }
             )
 

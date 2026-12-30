@@ -269,6 +269,7 @@ def list_ml_model_endpoint_versions(
     columns = {
         "Version Name": "string",
         "Status": "string",
+        "Signature Type": "string",
         "Type": "string",
         "Name": "string",
         "Required": "bool",
