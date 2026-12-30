@@ -32,6 +32,10 @@ def test_generate_embedded_filter_converts_operators():
         ("'2TableName'[2025]", "_x0032_TableName/_x0032_025"),
         ("'Year''s Sales'[a_b]", "Year_x0027_s_x0020_Sales/a_b"),
         ("[Col A]", "/Col_x0020_A"),
+        ("'T'[Status😀]", "T/Status_xD83D__xDE00_"),
+        ("'T'[a-b]", "T/a_x002D_b"),
+        ("'T'[a_x002D_b]", "T/a_x005F_x002D_b"),
+        ("'T'[a_x002D-b]", "T/a_x005F_x002D_x002D_b"),
     ],
 )
 def test_generate_embedded_filter_encodes_names(name, expected):

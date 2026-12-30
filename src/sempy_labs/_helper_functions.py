@@ -842,9 +842,16 @@ def generate_embedded_filter(filter: str) -> str:
 
     # Special characters and a leading digit are written as _xHHHH_:
     # https://learn.microsoft.com/power-bi/collaborate-share/service-url-filters#special-characters-in-table-and-column-names
+    # An underscore that starts such a code in the name itself is encoded as well.
+    def encode_char(match: re.Match) -> str:
+        code = match.group().encode("utf-16-be").hex().upper()
+        return "".join(f"_x{code[i:i + 4]}_" for i in range(0, len(code), 4))
+
     def encode_name(name: str) -> str:
         return re.sub(
-            r"[^A-Za-z0-9_]|^[0-9]", lambda m: f"_x{ord(m.group()):04X}_", name
+            r"[^A-Za-z0-9_]|^[0-9]|_(?=x[0-9A-Fa-f]{4}[^A-Za-z0-9])",
+            encode_char,
+            name,
         )
 
     def convert_name(name: str) -> str:
