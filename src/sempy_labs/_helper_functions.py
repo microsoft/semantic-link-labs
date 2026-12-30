@@ -840,17 +840,17 @@ def generate_embedded_filter(filter: str) -> str:
     # Tokens which are not operators: 'Table'[Column], [Column] and 'string values'
     token_pattern = r"('(?:[^']|'')*'\[[^\[\]]+\]|\[[^\[\]]+\]|'(?:[^']|'')*')"
 
-    def convert_name(name: str) -> str:
-        return (
-            name.replace("'", "")
-            .replace("[", "/")
-            .replace("]", "")
-            .replace(" ", "_x0020_")
-            .replace("@", "_00x40_")
-            .replace("+", "_0x2B_")
-            .replace("{", "_007B_")
-            .replace("}", "_007D_")
+    # Special characters and a leading digit are written as _xHHHH_:
+    # https://learn.microsoft.com/power-bi/collaborate-share/service-url-filters#special-characters-in-table-and-column-names
+    def encode_name(name: str) -> str:
+        return re.sub(
+            r"[^A-Za-z0-9_]|^[0-9]", lambda m: f"_x{ord(m.group()):04X}_", name
         )
+
+    def convert_name(name: str) -> str:
+        table, column = name[:-1].rsplit("[", 1)
+        table = table[1:-1].replace("''", "'")
+        return f"{encode_name(table)}/{encode_name(column)}"
 
     def convert_operators(expression: str) -> str:
         return (
