@@ -2901,6 +2901,12 @@ def get_jsonpath_value(
     return result
 
 
+def _get_path_index(path) -> int:
+    """The list position of a match. jsonpath_ng 1.8 renamed Index.index to Index.indices."""
+
+    return path.indices[0] if hasattr(path, "indices") else path.index
+
+
 def set_json_value(payload: dict, json_path: str, json_value: str | dict | List):
 
     jsonpath_expr = parse(json_path)
@@ -2914,7 +2920,7 @@ def set_json_value(payload: dict, json_path: str, json_value: str | dict | List)
             if isinstance(path, Fields):
                 parent[path.fields[0]] = json_value
             elif isinstance(path, Index):
-                parent[path.index] = json_value
+                parent[_get_path_index(path)] = json_value
     else:
         # Handle creation
         parts = json_path.lstrip("$").strip(".").split(".")
@@ -2970,7 +2976,8 @@ def remove_json_value(path: str, payload: dict, json_path: str, verbose: bool = 
         )
         return payload
 
-    for match in matches:
+    # Last match first, so removing a list item does not move the ones still to be removed.
+    for match in reversed(matches):
         parent = match.context.value
         path_expr = match.path
 
@@ -2981,7 +2988,7 @@ def remove_json_value(path: str, payload: dict, json_path: str, verbose: bool = 
                 if verbose:
                     print(f"{icons.green_dot} Removed key '{key}' from '{path}'.")
         elif isinstance(path_expr, Index):
-            index = path_expr.index
+            index = _get_path_index(path_expr)
             if isinstance(parent, list) and 0 <= index < len(parent):
                 parent.pop(index)
                 if verbose:
