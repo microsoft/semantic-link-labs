@@ -2976,8 +2976,8 @@ def remove_json_value(path: str, payload: dict, json_path: str, verbose: bool = 
         )
         return payload
 
-    # Last match first, so removing a list item does not move the ones still to be removed.
-    for match in reversed(matches):
+    list_items = {}
+    for match in matches:
         parent = match.context.value
         path_expr = match.path
 
@@ -2989,10 +2989,19 @@ def remove_json_value(path: str, payload: dict, json_path: str, verbose: bool = 
                     print(f"{icons.green_dot} Removed key '{key}' from '{path}'.")
         elif isinstance(path_expr, Index):
             index = _get_path_index(path_expr)
-            if isinstance(parent, list) and 0 <= index < len(parent):
-                parent.pop(index)
-                if verbose:
-                    print(f"{icons.green_dot} Removed index [{index}] from '{path}'.")
+            if isinstance(parent, list):
+                if index < 0:
+                    index += len(parent)
+                if 0 <= index < len(parent):
+                    list_items[(id(parent), index)] = parent
+
+    # Highest index first, so removing an item does not move the ones still to be removed.
+    for (_, index), parent in sorted(
+        list_items.items(), key=lambda item: item[0][1], reverse=True
+    ):
+        parent.pop(index)
+        if verbose:
+            print(f"{icons.green_dot} Removed index [{index}] from '{path}'.")
 
     return payload
 
