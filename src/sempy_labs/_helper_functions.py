@@ -1670,7 +1670,7 @@ def lro(
                 1
             ]
             status = None
-            while status not in ["Completed", "Failed"]:
+            while status not in ["Completed", "Failed", "Cancelled", "Deduped"]:
                 response = _base_api(request=status_url)
                 status = response.json().get("status")
                 time.sleep(3)

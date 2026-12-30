@@ -587,7 +587,7 @@ def cancel_item_job_instance(
 
         status_url = response.headers.get("Location").split("fabric.microsoft.com")[1]
         status = None
-        while status not in ["Completed", "Failed", "Cancelled"]:
+        while status not in ["Completed", "Failed", "Cancelled", "Deduped"]:
             response = _base_api(request=status_url)
             status = response.json().get("status")
             time.sleep(3)
@@ -605,5 +605,10 @@ def cancel_item_job_instance(
         elif status == "Completed":
             print(
                 f"{icons.info} The job instance '{job_instance_id}' for the '{item_name}' {type.lower()} has already completed before it could be cancelled."
+            )
+            return
+        elif status == "Deduped":
+            print(
+                f"{icons.info} The job instance '{job_instance_id}' for the '{item_name}' {type.lower()} was skipped because a job of the same type is already running."
             )
             return
