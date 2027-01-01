@@ -1971,7 +1971,7 @@ class ReportWrapper:
                 with open(theme_file_path, "r", encoding="utf-8-sig") as file:
                     theme_json = json.load(file)
             else:
-                ValueError(
+                raise ValueError(
                     f"{icons.red_dot} Incorrect theme file path value '{theme_file_path}'."
                 )
 
