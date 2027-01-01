@@ -5279,16 +5279,6 @@ class TOMWrapper:
         elif isinstance(measure_name, list):
             measures = measure_name
 
-        payload = {
-            "scenarioDefinition": {
-                "generateModelItemDescriptions": {
-                    "modelItems": [],
-                },
-            },
-            "workspaceId": self._workspace_id,
-            "artifactInfo": {"artifactType": "SemanticModel"},
-        }
-
         measure_mapping = {}
         for m in self.all_measures():
             measure_mapping[m.Name] = (m.Parent.Name, m.Expression)
@@ -5296,16 +5286,22 @@ class TOMWrapper:
         for m in measures:
             table_name, expr = measure_mapping.get(m, (None, None))
 
-            payload["scenarioDefinition"]["generateModelItemDescriptions"][
-                "modelItems"
-            ].append(
-                {
-                    "urn": m,
-                    "type": 1,
-                    "name": m,
-                    "expression": expr,
-                }
-            )
+            payload = {
+                "scenarioDefinition": {
+                    "generateModelItemDescriptions": {
+                        "modelItems": [
+                            {
+                                "urn": m,
+                                "type": 1,
+                                "name": m,
+                                "expression": expr,
+                            }
+                        ],
+                    },
+                },
+                "workspaceId": self._workspace_id,
+                "artifactInfo": {"artifactType": "SemanticModel"},
+            }
 
             response = _base_api(
                 request="explore/v202304/nl2nl/completions",
