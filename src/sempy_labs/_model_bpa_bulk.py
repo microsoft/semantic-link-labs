@@ -66,7 +66,8 @@ def run_model_bpa_bulk(
     if isinstance(skip_models, str):
         skip_models = [skip_models]
 
-    skip_models.extend(["ModelBPA", "Fabric Capacity Metrics"])
+    # A new list, so neither the caller's list nor the default value is changed
+    skip_models = list(skip_models or []) + ["ModelBPA", "Fabric Capacity Metrics"]
 
     now = datetime.datetime.now()
     schema_enabled = is_schema_enabled()
@@ -105,7 +106,7 @@ def run_model_bpa_bulk(
         if skip_models_in_workspace is not None and isinstance(
             skip_models_in_workspace, dict
         ):
-            skip_models_wkspc = skip_models_in_workspace.get(wksp)
+            skip_models_wkspc = skip_models_in_workspace.get(wksp, [])
             dfD = dfD[~dfD["Dataset Name"].isin(skip_models_wkspc)]
 
         # Exclude default semantic models
@@ -116,8 +117,9 @@ def run_model_bpa_bulk(
                 or set(["Lakehouse", "SemanticModel"]).issubset(set(x["Type"]))
             )
             default_semantic_models = filtered_df["Display Name"].unique().tolist()
-            skip_models.extend(default_semantic_models)
-            dfD_filt = dfD[~dfD["Dataset Name"].isin(skip_models)]
+            dfD_filt = dfD[
+                ~dfD["Dataset Name"].isin(skip_models + default_semantic_models)
+            ]
 
             if not dfD_filt.empty:
                 for _, r2 in dfD_filt.iterrows():
